@@ -336,7 +336,8 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
   // PE-250: the header's review group, with the queue on. Completed and unavailable pages show it too.
   const group = loaded.queueOn ? classify(signalsOf(loaded.screening)).group : undefined;
   const usernameSuffix = auth.status === "ready" ? auth.user.usernameSuffix : undefined;
-  // A page the hold locks shows the empty form rather than the viewer's own unsent draft, which stays stored.
+  // A page the hold locks never shows the viewer's own unsent draft, which stays stored. With the queue on such a page
+  // shows no form at all (showsReviewForm), so the empty form here is only a guard.
   const effectiveForm = formToShow(access, { stored: prefilled, draft: form, empty: emptyForm });
   // A completed review shows what was RECORDED. Re-deriving from the current
   // diagnosisMapping would silently rewrite how past reviews read whenever the

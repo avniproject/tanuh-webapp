@@ -116,7 +116,8 @@ export function decideSubmit(
 /**
  * The answers a case page shows: a completed review's recorded ones; else, on a page the hold locks (someone else
  * has the case, or it is waiting), the empty form, so the viewer's unsent draft is not read as the holder's work;
- * else the viewer's draft. The draft itself is kept, and comes back when the viewer takes the case again.
+ * else the viewer's draft. The draft itself is kept, and comes back when the viewer takes the case again. Since PE-305
+ * a page the hold locks shows no form at all (showsReviewForm), so the empty form is only a guard.
  */
 export function formToShow<F>(access: CaseAccess, forms: { stored: F | null; draft: F | null; empty: F }): F {
   if (forms.stored) return forms.stored;
