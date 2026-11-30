@@ -33,7 +33,7 @@ Avni server, so the org you log in with is the only data boundary.
    do not cherry-pick between release branches.
 2. **New work:** a feature branch from the open minor branch, merged back into it.
 3. **Staging:** run the `deploy` workflow with `site=staging` and the branch, tag or commit
-   (`gh workflow run deploy.yml -f site=staging -f ref=<ref>`) to put a feature branch in front of
+   (`gh workflow run deploy.yml --ref <a branch that has deploy/> -f site=staging -f ref=<ref>`) to put a feature branch in front of
    the staging org before it is merged. `make deploy-staging REF=<ref>` does the same from a laptop.
 4. **UAT:** every push to the open minor branch (`UAT_REF`) is checked and deployed to UAT by the
    `deploy` workflow. To deploy another ref, run the workflow with `site=uat` and the ref, or

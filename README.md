@@ -83,7 +83,7 @@ routes to Avni's prod server and `/dqs/` to its own DQS tenant.
 GitHub Actions runs `deploy/deploy.sh` (`.github/workflows/deploy.yml`): every push to the open
 minor branch (`UAT_REF` in `deploy/deploy.sh`) is checked and deployed to UAT, and the workflow
 can be run by hand, from the Actions tab or with
-`gh workflow run deploy.yml -f site=staging -f ref=<ref>`, to deploy any ref to staging or UAT.
+`gh workflow run deploy.yml --ref <a branch that has deploy/> -f site=staging -f ref=<ref>`, to deploy any ref to staging or UAT.
 It signs in as the `tanuh-webapp-deploy` role, which `tanuh-samanvay-infra` creates and which
 trusts only this repository's `staging` and `uat` environments.
 
