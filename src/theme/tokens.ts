@@ -1,45 +1,47 @@
-// The Clinician Review design ("Clinician Review v3 - TANUH"): the colours, radii and font of the
-// programme shell and the Breast Cancer Screening screens. Used in `sx` props; the app's MUI theme
-// stays as the oral review screens were built on it.
+// The colours, radii and fonts of the programme shell and the Breast Cancer Screening screens, used
+// in `sx` props. The header keeps the Clinician Review design ("Clinician Review v3 - TANUH"). The
+// page values below it repeat the app's MUI theme (src/theme/index.ts), so the breast screens look
+// like the oral review screens (PE-316).
 
 export const CR = {
-  font: '"Poppins", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
-  page: "#e9f7f6",
+  shellFont: '"Poppins", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+  font: '-apple-system, BlinkMacSystemFont, Inter, "Segoe UI", Roboto, sans-serif',
+  page: "#f3f4f6",
   surface: "#ffffff",
-  text: "#12262a",
-  textSecondary: "#53676a",
-  textTertiary: "#32474a",
-  textMuted: "#9fb4b6",
-  brand: "#168a8d",
-  brandPressed: "#10686b",
-  heading: "#13797c",
-  border: "#d9e8e8",
-  inputBorder: "#c3d8d8",
-  divider: "#e4f1f1",
-  tableHead: "#f2f8f8",
-  hover: "#f6fbfb",
-  selected: "#e1f4f3",
-  navHover: "#eef7f7",
-  segment: "#d6ecea",
+  text: "rgba(0,0,0,0.87)",
+  textSecondary: "rgba(0,0,0,0.6)",
+  textTertiary: "rgba(0,0,0,0.75)",
+  textMuted: "rgba(0,0,0,0.38)",
+  brand: "#2563eb",
+  brandPressed: "#1d4ed8",
+  heading: "rgba(0,0,0,0.87)",
+  border: "rgba(0,0,0,0.12)",
+  inputBorder: "rgba(0,0,0,0.23)",
+  divider: "rgba(0,0,0,0.08)",
+  tableHead: "#f9fafb",
+  hover: "#f9fafb",
+  selected: "#eff6ff",
+  navHover: "#f3f4f6",
+  segment: "#e5e7eb",
   headerFrom: "#11303a",
   headerTo: "#123f42",
   avatar: "#4fc2a2",
   avatarText: "#0f3b40",
-  error: "#b42323",
-  errorSubtle: "#fdecec",
-  shadow: "0 10px 30px rgba(15,59,64,.16)",
-  radius: { card: "22px", panel: "16px", pill: "999px" },
+  error: "#d32f2f",
+  errorSubtle: "#fdeded",
+  shadow: "0 4px 16px rgba(0,0,0,.12)",
+  radius: { card: "6px", panel: "6px", input: "6px", pill: "999px" },
 } as const;
 
 export type Tone = "high" | "low" | "submitted" | "draft" | "idle";
 
 /** Background and text of a status pill. */
 export const TONES: Record<Tone, { bg: string; fg: string }> = {
-  high: { bg: "#fde3e1", fg: "#9b2a20" },
-  low: { bg: "#dff3e8", fg: "#17603b" },
-  submitted: { bg: "#dff3e8", fg: "#17603b" },
-  draft: { bg: "#fff4e0", fg: "#8a5a00" },
-  idle: { bg: "#e4f1f1", fg: "#53676a" },
+  high: { bg: "rgba(211,47,47,0.12)", fg: "#c62828" },
+  low: { bg: "rgba(46,125,50,0.12)", fg: "#1b5e20" },
+  submitted: { bg: "rgba(46,125,50,0.12)", fg: "#1b5e20" },
+  draft: { bg: "rgba(237,108,2,0.12)", fg: "#e65100" },
+  idle: { bg: "rgba(117,117,117,0.12)", fg: "#424242" },
 };
 
 /** The base text style of a Clinician Review screen. */

@@ -1,24 +1,28 @@
-import { Box, ButtonBase, type SxProps, type Theme } from "@mui/material";
+import { Box, Button, Paper, type SxProps, type Theme } from "@mui/material";
 import type { ReactNode } from "react";
+import { StatusBadge } from "@/components/StatusBadge";
 import { CR, TONES, type Tone } from "@/theme/tokens";
 import { HIGH_RISK } from "./breastConcepts";
 import type { FormStatus } from "./breastList";
 
+// The breast screens' small parts, drawn with the oral review screens' own: StatusBadge for a
+// status, MUI's Button and outlined Paper for the rest (PE-316).
+
+/** A plain label, such as where she was referred. A status is a RiskPill or a FormStatusPill. */
 export function Pill({ tone, children }: { tone: Tone; children: ReactNode }) {
   return (
     <Box
       component="span"
       sx={{
         display: "inline-block",
-        px: 1.5,
-        py: 0.5,
+        px: 1,
+        py: 0.25,
         borderRadius: CR.radius.pill,
         bgcolor: TONES[tone].bg,
         color: TONES[tone].fg,
-        fontFamily: CR.font,
-        fontSize: 13,
+        fontSize: "0.8rem",
         fontWeight: 600,
-        lineHeight: 1.4,
+        lineHeight: 1.6,
         whiteSpace: "nowrap",
       }}
     >
@@ -27,38 +31,48 @@ export function Pill({ tone, children }: { tone: Tone; children: ReactNode }) {
   );
 }
 
-export function RiskPill({ risk, prefix = "" }: { risk: string | null; prefix?: string }) {
-  if (!risk) return <Pill tone="idle">{prefix}No result</Pill>;
+/** The risk class the screening form's model worked out, marked as a model's result. */
+export function RiskPill({ risk }: { risk: string | null }) {
+  if (!risk) {
+    return (
+      <StatusBadge
+        tone="neutral"
+        label="No result"
+        tooltip="The risk model gave no result: some of the answers it needs were not recorded."
+        testId="breast-risk"
+        state="none"
+      />
+    );
+  }
   const high = risk === HIGH_RISK;
   return (
-    <Pill tone={high ? "high" : "low"}>
-      {prefix}
-      {high ? "High risk" : "Low risk"}
-    </Pill>
+    <StatusBadge
+      tone={high ? "concern" : "good"}
+      label={high ? "High risk" : "Low risk"}
+      tooltip="Worked out by the risk model from the answers recorded at screening."
+      ai
+      testId="breast-risk"
+      state={high ? "high" : "low"}
+    />
   );
 }
 
-const STATUS_LABEL: Record<FormStatus, string> = {
-  not_started: "Not started",
-  draft: "Draft",
-  submitted: "Submitted",
+const STATUS: Record<FormStatus, { label: string; tone: "neutral" | "caution" | "good"; tooltip: string }> = {
+  not_started: { label: "Not started", tone: "neutral", tooltip: "This form has not been started." },
+  draft: { label: "Draft", tone: "caution", tooltip: "Started in this browser and not yet submitted." },
+  submitted: { label: "Submitted", tone: "good", tooltip: "This form has been submitted." },
 };
-const STATUS_TONE: Record<FormStatus, Tone> = { not_started: "idle", draft: "draft", submitted: "submitted" };
 
 export function FormStatusPill({ status }: { status: FormStatus }) {
-  return <Pill tone={STATUS_TONE[status]}>{STATUS_LABEL[status]}</Pill>;
+  const s = STATUS[status];
+  return <StatusBadge tone={s.tone} label={s.label} tooltip={s.tooltip} testId="breast-form-status" state={status} />;
 }
 
 export function Card({ children, sx }: { children: ReactNode; sx?: SxProps<Theme> }) {
   return (
-    <Box
-      sx={[
-        { bgcolor: CR.surface, border: `1px solid ${CR.border}`, borderRadius: CR.radius.card, overflow: "hidden" },
-        ...(Array.isArray(sx) ? sx : [sx]),
-      ]}
-    >
+    <Paper variant="outlined" sx={[{ overflow: "hidden" }, ...(Array.isArray(sx) ? sx : [sx])]}>
       {children}
-    </Box>
+    </Paper>
   );
 }
 
@@ -75,29 +89,16 @@ export function PillButton({
   disabled?: boolean;
   type?: "button" | "submit";
 }) {
-  const filled = variant === "filled";
   return (
-    <ButtonBase
+    <Button
       type={type ?? "button"}
       onClick={onClick}
       disabled={disabled}
-      sx={{
-        px: 2.5,
-        height: 42,
-        borderRadius: CR.radius.pill,
-        border: `1.5px solid ${CR.brand}`,
-        bgcolor: filled ? CR.brand : CR.surface,
-        color: filled ? "#fff" : CR.heading,
-        fontFamily: CR.font,
-        fontSize: 14,
-        fontWeight: 600,
-        whiteSpace: "nowrap",
-        "&:hover": { bgcolor: filled ? CR.brandPressed : CR.navHover },
-        "&:focus-visible": { outline: `2px solid ${CR.brand}`, outlineOffset: 2 },
-        "&.Mui-disabled": { opacity: 0.5 },
-      }}
+      variant={variant === "filled" ? "contained" : "outlined"}
+      disableElevation
+      sx={{ whiteSpace: "nowrap" }}
     >
       {children}
-    </ButtonBase>
+    </Button>
   );
 }

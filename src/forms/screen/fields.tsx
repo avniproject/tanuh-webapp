@@ -33,7 +33,7 @@ const inputSx = {
   px: 2,
   bgcolor: CR.surface,
   border: `1px solid ${CR.inputBorder}`,
-  borderRadius: CR.radius.pill,
+  borderRadius: CR.radius.input,
   fontFamily: CR.font,
   fontSize: 14,
   color: CR.text,
@@ -67,7 +67,7 @@ function OptionPill({
         borderRadius: CR.radius.pill,
         border: `1.5px solid ${selected ? CR.brand : CR.inputBorder}`,
         bgcolor: selected ? CR.selected : CR.surface,
-        color: selected ? CR.heading : CR.textTertiary,
+        color: selected ? CR.brandPressed : CR.textTertiary,
         fontFamily: CR.font,
         fontSize: 14,
         fontWeight: selected ? 600 : 500,
@@ -336,7 +336,7 @@ export function Field(props: FieldProps) {
         </Typography>
       )}
       {status?.failed && (
-        <Typography role="status" sx={{ mb: 0.75, fontFamily: CR.font, fontSize: 13, color: "#8a5a00" }}>
+        <Typography role="status" sx={{ mb: 0.75, fontFamily: CR.font, fontSize: 13, color: "#e65100" }}>
           This question's rule could not be run, so it is shown in case it applies. Tell your administrator.
         </Typography>
       )}

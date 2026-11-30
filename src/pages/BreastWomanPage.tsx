@@ -1,4 +1,4 @@
-import { Box, ButtonBase, CircularProgress, Stack, Typography } from "@mui/material";
+import { Alert, Box, ButtonBase, CircularProgress, Stack, Typography } from "@mui/material";
 import { format } from "date-fns";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link as RouterLink, useParams } from "react-router-dom";
@@ -15,7 +15,7 @@ import type { Answers } from "@/forms/engine/answers";
 import { allElements } from "@/forms/engine/formDef";
 import type { FormView } from "@/forms/engine/formState";
 import type { VisitDraft } from "@/forms/engine/ruleRunner";
-import { FormAnswers } from "@/forms/readonly/FormAnswers";
+import { FormAnswers, Line } from "@/forms/readonly/FormAnswers";
 import { AvniForm } from "@/forms/screen/AvniForm";
 import { CR, crText } from "@/theme/tokens";
 
@@ -35,15 +35,6 @@ function Crumbs({ subjectId }: { subjectId: string }) {
   );
 }
 
-function ModelLine({ label, value }: { label: string; value: React.ReactNode }) {
-  return (
-    <Stack direction={{ xs: "column", sm: "row" }} spacing={{ xs: 0.25, sm: 2 }} sx={{ py: 1.1, borderTop: `1px solid ${CR.divider}` }}>
-      <Typography sx={{ flex: "0 0 52%", fontFamily: CR.font, fontSize: 14, color: CR.textSecondary }}>{label}</Typography>
-      <Box sx={{ fontFamily: CR.font, fontSize: 14, fontWeight: 500, color: CR.text, overflowWrap: "anywhere" }}>{value}</Box>
-    </Stack>
-  );
-}
-
 /** What the screening form worked out by rule, apart from what the field worker answered. */
 function ModelPanel({ woman }: { woman: WomanCase }) {
   const obs = woman.screening.observations ?? {};
@@ -55,11 +46,11 @@ function ModelPanel({ woman }: { woman: WomanCase }) {
       <Typography component="h3" sx={{ mb: 0.5, fontFamily: CR.font, fontSize: 16, fontWeight: 600, color: CR.heading }}>
         Risk and referral · calculated by form rule
       </Typography>
-      <ModelLine label="PS Risk Class" value={<RiskPill risk={riskClassOf(obs)} />} />
-      <ModelLine label="PS Risk Probability" value={typeof probability === "number" ? `${(probability * 100).toFixed(1)}%` : "Not calculated"} />
-      <ModelLine label="PS Risk Model" value={typeof model === "string" ? model : "Not recorded"} />
-      <ModelLine label="Referral decision" value={obs[BREAST_OBS.refer] === "Yes" ? "Referred" : "Not referred"} />
-      <ModelLine label="Referred to" value={hospital || "Not recorded"} />
+      <Line label="PS Risk Class" text={<RiskPill risk={riskClassOf(obs)} />} />
+      <Line label="PS Risk Probability" text={typeof probability === "number" ? `${(probability * 100).toFixed(1)}%` : "Not calculated"} />
+      <Line label="PS Risk Model" text={typeof model === "string" ? model : "Not recorded"} />
+      <Line label="Referral decision" text={obs[BREAST_OBS.refer] === "Yes" ? "Referred" : "Not referred"} />
+      <Line label="Referred to" text={hospital || "Not recorded"} />
     </Box>
   );
 }
@@ -112,7 +103,7 @@ export function BreastWomanPage() {
       <Box sx={crText}>
         <Crumbs subjectId="" />
         <Card sx={{ p: 4 }}>
-          <Typography sx={{ fontFamily: CR.font, color: CR.error }}>This woman's record could not be opened: {loadError}</Typography>
+          <Alert severity="error">This woman's record could not be opened: {loadError}</Alert>
           <Box sx={{ mt: 2 }}>
             <PillButton onClick={() => setReload((n) => n + 1)}>Try again</PillButton>
           </Box>
@@ -123,7 +114,7 @@ export function BreastWomanPage() {
   if (!woman || !registry || !subject) {
     return (
       <Box sx={{ display: "grid", placeItems: "center", height: "50vh" }}>
-        <CircularProgress sx={{ color: CR.brand }} />
+        <CircularProgress />
       </Box>
     );
   }
@@ -212,6 +203,7 @@ export function BreastWomanPage() {
   const formStep = (formKey: ClinicianFormKey) => {
     const submitted = woman.submitted[formKey];
     const kept = submitted ? null : loadDraft(window.localStorage, scope, screeningUuid, formKey);
+    const referredTo = placeName(woman.screening.observations?.[BREAST_OBS.facility]);
     const visit = (drafts.current[formKey] ??= {
       uuid: submitted?.ID ?? woman.booked[formKey]?.ID ?? `new-${formKey}`,
       encounterType: BREAST_VISITS[formKey].name,
@@ -228,10 +220,10 @@ export function BreastWomanPage() {
         initialAnswers={
           // A draft kept from before her institution was filled in for her gets it now.
           kept
-            ? prefillPlaces(allElements(woman.forms[formKey]), woman.placesOf, kept.answers)
+            ? prefillPlaces(allElements(woman.forms[formKey]), woman.placesOf, kept.answers, referredTo)
             : submitted
               ? visitAnswers(submitted, registry).answers
-              : prefillPlaces(allElements(woman.forms[formKey]), woman.placesOf, {})
+              : prefillPlaces(allElements(woman.forms[formKey]), woman.placesOf, {}, referredTo)
         }
         placesOf={woman.placesOf}
         placesFailed={woman.placesFailed}
@@ -267,15 +259,15 @@ export function BreastWomanPage() {
   ];
 
   return (
-    <Box sx={{ ...crText, maxWidth: 1280, mx: "auto" }}>
+    <Box sx={crText}>
       <Crumbs subjectId={subjectId} />
 
       <Card sx={{ p: { xs: 2, sm: 3 }, mb: 2 }}>
         <Stack direction="row" alignItems="center" spacing={1.5} sx={{ flexWrap: "wrap", rowGap: 1 }}>
-          <Typography component="h1" sx={{ fontFamily: CR.font, fontSize: 24, fontWeight: 600, color: CR.heading }}>
+          <Typography variant="h5" component="h1">
             Subject {subjectId}
           </Typography>
-          <RiskPill risk={riskClassOf(obs)} prefix="AI · " />
+          <RiskPill risk={riskClassOf(obs)} />
           {hospital && <Pill tone="idle">Referred to {hospital}</Pill>}
         </Stack>
         <Typography sx={{ mt: 0.75, fontFamily: CR.font, fontSize: 14, color: CR.textSecondary }}>
@@ -285,16 +277,16 @@ export function BreastWomanPage() {
           {encounterId ? ` · ${encounterId}` : ""}
         </Typography>
         {woman.newerScreening && (
-          <Box role="status" sx={{ mt: 1.5, px: 2, py: 1, borderRadius: CR.radius.panel, bgcolor: "#fff4e0", color: "#8a5a00", fontFamily: CR.font, fontSize: 14 }}>
+          <Alert severity="warning" sx={{ mt: 1.5 }}>
             She has been screened again since this screening.
-          </Box>
+          </Alert>
         )}
       </Card>
 
       {notice && (
-        <Box role="status" sx={{ mb: 2, px: 2.5, py: 1.25, borderRadius: CR.radius.panel, bgcolor: "#dff3e8", color: "#17603b", fontFamily: CR.font, fontSize: 14 }}>
+        <Alert severity="success" sx={{ mb: 2 }}>
           {notice}
-        </Box>
+        </Alert>
       )}
 
       <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} role="tablist" aria-label="Steps" sx={{ mb: 2.5 }}>
@@ -338,7 +330,7 @@ export function BreastWomanPage() {
                 {i + 1}
               </Box>
               <Box sx={{ minWidth: 0 }}>
-                <Typography sx={{ fontFamily: CR.font, fontSize: 15, fontWeight: 600, color: on ? CR.heading : CR.text }}>{s.title}</Typography>
+                <Typography sx={{ fontFamily: CR.font, fontSize: 15, fontWeight: 600, color: on ? CR.brandPressed : CR.text }}>{s.title}</Typography>
                 <Typography sx={{ fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>{s.line}</Typography>
               </Box>
             </ButtonBase>
@@ -349,7 +341,7 @@ export function BreastWomanPage() {
       {step === "responses" && (
         <Card sx={{ p: { xs: 2, sm: 3 } }}>
           <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2, flexWrap: "wrap", rowGap: 1 }}>
-            <Typography component="h2" sx={{ fontFamily: CR.font, fontSize: 20, fontWeight: 600, color: CR.heading }}>
+            <Typography variant="h6" component="h2">
               {woman.forms.screening.name}
             </Typography>
             <Pill tone="idle">TANUH SAMVIT mobile app</Pill>
@@ -368,7 +360,7 @@ export function BreastWomanPage() {
       {step !== "responses" && (
         <Box>
           <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mb: 2, flexWrap: "wrap", rowGap: 1 }}>
-            <Typography component="h2" sx={{ fontFamily: CR.font, fontSize: 20, fontWeight: 600, color: CR.heading }}>
+            <Typography variant="h6" component="h2">
               {CLINICIAN_FORMS[step].title}
             </Typography>
             <FormStatusPill status={statusOf(step)} />

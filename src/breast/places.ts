@@ -25,18 +25,22 @@ export function placesFor(concept: ConceptDef, nodes: CatchmentLocationNode[], t
 /**
  * A new form starts with each place question already answered when the clinician's area holds
  * exactly one place of the kind the question asks for: the institution she works at. With several
- * to choose from, or none, the question is left for her to answer.
+ * to choose from, the one the woman was referred to is filled in when it is among them, and she
+ * can change it. Otherwise the question is left for her to answer.
  */
 export function prefillPlaces(
   elements: ElementDef[],
   placesOf: (element: ElementDef) => PlaceOption[],
   answers: Answers,
+  referredTo?: string | null,
 ): Answers {
   const out: Answers = { ...answers };
   for (const e of elements) {
     if (e.parentUuid || e.concept.dataType !== "Location" || out[e.concept.uuid] !== undefined) continue;
     const places = placesOf(e);
+    const named = referredTo ? places.filter((p) => p.name === referredTo) : [];
     if (places.length === 1) out[e.concept.uuid] = places[0].uuid;
+    else if (named.length === 1) out[e.concept.uuid] = named[0].uuid;
   }
   return out;
 }

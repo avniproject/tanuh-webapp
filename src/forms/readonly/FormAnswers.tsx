@@ -4,7 +4,7 @@ import type { FormDef } from "@/forms/engine/formDef";
 import { answeredSections } from "./answered";
 import { CR } from "@/theme/tokens";
 
-function Line({ label, text }: { label: string; text: string }) {
+export function Line({ label, text }: { label: string; text: React.ReactNode }) {
   return (
     <Stack
       direction={{ xs: "column", sm: "row" }}
@@ -12,9 +12,7 @@ function Line({ label, text }: { label: string; text: string }) {
       sx={{ py: 1.1, borderTop: `1px solid ${CR.divider}` }}
     >
       <Typography sx={{ flex: "0 0 52%", fontFamily: CR.font, fontSize: 14, color: CR.textSecondary }}>{label}</Typography>
-      <Typography sx={{ fontFamily: CR.font, fontSize: 14, fontWeight: 500, color: CR.text, overflowWrap: "anywhere" }}>
-        {text}
-      </Typography>
+      <Box sx={{ fontFamily: CR.font, fontSize: 14, fontWeight: 500, color: CR.text, overflowWrap: "anywhere" }}>{text}</Box>
     </Stack>
   );
 }

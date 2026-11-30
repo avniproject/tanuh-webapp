@@ -50,6 +50,11 @@ describe("prefillPlaces", () => {
   it("fills it in a draft that was kept before it was answered, and keeps the draft's other answers", () => {
     expect(prefillPlaces([el("inst", ["MC"])], placesOf, { notes: "seen", inst: undefined })).toEqual({ notes: "seen", inst: "m1" });
   });
+  it("with several places, fills the one she was referred to, and nothing when that is not among them", () => {
+    const els = [el("inst", ["MC", "DH"])];
+    expect(prefillPlaces(els, placesOf, {}, "Victoria Hospital")).toEqual({ inst: "d1" });
+    expect(prefillPlaces(els, placesOf, {}, "Some other hospital")).toEqual({});
+  });
   it("never replaces an answer already there, and ignores other kinds of question", () => {
     expect(prefillPlaces([el("inst", ["MC"]), el("n", ["MC"], "Numeric")], placesOf, { inst: "d1" })).toEqual({ inst: "d1" });
   });

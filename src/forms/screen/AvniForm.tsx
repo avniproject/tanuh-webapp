@@ -1,4 +1,4 @@
-import { Box, ButtonBase, Stack, Typography } from "@mui/material";
+import { Alert, Box, Button, ButtonBase, Stack, Typography } from "@mui/material";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AnswerValue, Answers, FieldValue, Row } from "@/forms/engine/answers";
 import type { ElementDef, FormDef, PageDef } from "@/forms/engine/formDef";
@@ -214,12 +214,12 @@ export function AvniForm({
               mt: 1.5,
               px: 2,
               height: 38,
-              borderRadius: CR.radius.pill,
+              borderRadius: CR.radius.input,
               border: `1.5px dashed ${CR.brand}`,
               fontFamily: CR.font,
               fontSize: 14,
               fontWeight: 600,
-              color: CR.heading,
+              color: CR.brandPressed,
               "&:focus-visible": { outline: `2px solid ${CR.brand}`, outlineOffset: 2 },
             }}
           >
@@ -333,20 +333,14 @@ export function AvniForm({
         }}
       >
         {error && (
-          <Box
-            role="alert"
-            sx={{ mb: 1.25, px: 2, py: 1, borderRadius: CR.radius.panel, bgcolor: CR.errorSubtle, color: CR.error, fontFamily: CR.font, fontSize: 14 }}
-          >
+          <Alert severity="error" sx={{ mb: 1.25 }}>
             {error}
-          </Box>
+          </Alert>
         )}
         {attempted && missing.length > 0 && (
-          <Box
-            role="alert"
-            sx={{ mb: 1.25, px: 2, py: 1, borderRadius: CR.radius.panel, bgcolor: CR.errorSubtle, color: CR.error, fontFamily: CR.font, fontSize: 14 }}
-          >
+          <Alert severity="error" sx={{ mb: 1.25 }}>
             {missing.length} required {missing.length === 1 ? "answer is" : "answers are"} missing. They are marked in the form.
-          </Box>
+          </Alert>
         )}
         <Stack direction={{ xs: "column", sm: "row" }} spacing={2} alignItems={{ sm: "center" }}>
           <Box sx={{ flexGrow: 1, minWidth: 0 }}>
@@ -373,26 +367,9 @@ export function AvniForm({
             </Typography>
           </Box>
           {!readOnly && (
-            <ButtonBase
-              onClick={submit}
-              disabled={submitting}
-              sx={{
-                px: 3,
-                height: 46,
-                borderRadius: CR.radius.pill,
-                bgcolor: CR.brand,
-                color: "#fff",
-                fontFamily: CR.font,
-                fontSize: 15,
-                fontWeight: 600,
-                whiteSpace: "nowrap",
-                "&:hover": { bgcolor: CR.brandPressed },
-                "&:focus-visible": { outline: `2px solid ${CR.brand}`, outlineOffset: 2 },
-                "&.Mui-disabled": { opacity: 0.6 },
-              }}
-            >
+            <Button variant="contained" size="large" disableElevation onClick={submit} disabled={submitting} sx={{ whiteSpace: "nowrap" }}>
               {submitting ? "Saving…" : submitLabel}
-            </ButtonBase>
+            </Button>
           )}
         </Stack>
       </Box>

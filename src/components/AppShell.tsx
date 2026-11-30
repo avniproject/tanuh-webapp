@@ -19,8 +19,7 @@ export function AppShell() {
   const programmes = state.status === "ready" ? allocatedProgrammes(state.user) : [];
   const programmeManager = state.status === "ready" && isProgrammeManager(state.user);
   const active = programmeOfPath(pathname);
-  // The breast screens are drawn on the Clinician Review design's page colour and width.
-  const breast = active === "breast";
+  const breastList = pathname === "/breast";
   // Each module opens directly; someone with more than one section gets a switch in the header.
   const sections = [
     ...programmes.map((key) => ({ label: PROGRAMMES[key].name, to: PROGRAMMES[key].home, on: active === key })),
@@ -32,7 +31,7 @@ export function AppShell() {
     <Box
       sx={{
         minHeight: "100vh",
-        bgcolor: breast ? CR.page : "background.default",
+        bgcolor: "background.default",
         display: "flex",
         flexDirection: "column",
       }}
@@ -44,7 +43,7 @@ export function AppShell() {
         sx={{
           background: `linear-gradient(90deg, ${CR.headerFrom}, ${CR.headerTo})`,
           color: "#fff",
-          fontFamily: CR.font,
+          fontFamily: CR.shellFont,
         }}
       >
         <Toolbar sx={{ minHeight: { xs: 56, sm: 72 }, gap: 1, px: { xs: 1.5, sm: 3 } }}>
@@ -71,7 +70,7 @@ export function AppShell() {
             <Typography
               variant="h5"
               sx={{
-                fontFamily: CR.font,
+                fontFamily: CR.shellFont,
                 color: "#fff",
                 fontWeight: 500,
                 fontSize: { xs: "1rem", sm: "1.5rem" },
@@ -91,7 +90,7 @@ export function AppShell() {
                   aria-current={section.on ? "page" : undefined}
                   onClick={() => navigate(section.to)}
                   sx={{
-                    fontFamily: CR.font,
+                    fontFamily: CR.shellFont,
                     color: "#fff",
                     borderColor: "rgba(255,255,255,.6)",
                     borderRadius: CR.radius.pill,
@@ -107,7 +106,7 @@ export function AppShell() {
           {username && (
             <Stack direction="row" alignItems="center" spacing={{ xs: 0.5, sm: 1.5 }}>
               <Avatar sx={{ width: 36, height: 36, fontSize: 15, bgcolor: CR.avatar, color: CR.avatarText, fontWeight: 600 }}>{username.charAt(0).toUpperCase()}</Avatar>
-              <Typography variant="body2" sx={{ display: { xs: "none", sm: "block" }, fontFamily: CR.font, fontWeight: 600 }}>
+              <Typography variant="body2" sx={{ display: { xs: "none", sm: "block" }, fontFamily: CR.shellFont, fontWeight: 600 }}>
                 {username}
               </Typography>
               <Button
@@ -115,7 +114,7 @@ export function AppShell() {
                 variant="outlined"
                 onClick={signOut}
                 sx={{
-                  fontFamily: CR.font,
+                  fontFamily: CR.shellFont,
                   color: "#fff",
                   borderColor: "rgba(255,255,255,.6)",
                   borderRadius: CR.radius.pill,
@@ -133,7 +132,7 @@ export function AppShell() {
         component="main"
         sx={{
           p: { xs: 1.5, sm: 3 },
-          maxWidth: dataQuality || isList ? 1600 : breast ? 1280 : 1200,
+          maxWidth: dataQuality || isList || breastList ? 1600 : 1200,
           mx: "auto",
           width: "100%",
           flexGrow: 1,
