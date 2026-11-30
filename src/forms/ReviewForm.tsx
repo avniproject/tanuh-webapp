@@ -1106,21 +1106,16 @@ function ModelPanel({ screening }: { screening: EncounterApiResponse }) {
           High-risk model
         </Typography>
         <DetailRow label="Worker's opinion" value={opinion ?? "—"} />
-        <DetailRow label="Model result" value={<ModelResultBadge value={result} />} />
-        <DetailRow label="Group" value={<CategoryBadge value={group} />} />
         <DetailRow
-          label="Model version"
+          label="Model result"
           value={
-            version ? (
-              <>
-                {version}
-                {version === "stub" && <Chip size="small" label="Test result" data-testid="test-result-label" />}
-              </>
-            ) : (
-              "—"
-            )
+            <>
+              <ModelResultBadge value={result} />
+              {version === "stub" && <Chip size="small" label="Test result" data-testid="test-result-label" />}
+            </>
           }
         />
+        <DetailRow label="Group" value={<CategoryBadge value={group} />} />
         <DetailRow label="Scored at" value={runTime ? format(parseISO(runTime), "dd MMM yyyy, h:mm a") : "—"} />
         {note && (
           <Typography variant="body2" sx={{ mt: 1.5 }} data-testid="model-panel-note">

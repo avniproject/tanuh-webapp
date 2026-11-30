@@ -81,8 +81,6 @@ export function ScreeningSignals({ screening }: { screening: EncounterApiRespons
           </Grid>
           <Grid size={{ xs: 12, md: 4 }}>
             <SignalCard title="OCSHR model result" value={ocshr.resultText} valueColor={ocshrColor} testId="signal-ocshr">
-              {ocshr.probability && <Row label="Probability" value={ocshr.probability} />}
-              {ocshr.version && <Row label="Model version" value={ocshr.version} />}
               <Row label="Status" value={ocshr.statusLine} testId="ocshr-status" />
             </SignalCard>
           </Grid>

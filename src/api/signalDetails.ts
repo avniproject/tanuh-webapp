@@ -6,11 +6,9 @@ import {
   OCSHR_ERROR_CODE_CONCEPT,
   OCSHR_ERROR_CONCEPT,
   OCSHR_FAILED_STATUSES,
-  OCSHR_PROBABILITY_CONCEPT,
   OCSHR_PROCESSED_TIME_CONCEPT,
   OCSHR_RESULT_VALUES,
   OCSHR_STATUS_CONCEPT,
-  OCSHR_VERSION_CONCEPT,
   PLACE_OF_REFERRAL_CONCEPT,
   QC_STATUS_CONCEPT,
   QC_STATUS_VALUES,
@@ -33,8 +31,6 @@ export interface SignalDetails {
     resultText: string;
     statusLine: string;
     highRisk: boolean;
-    probability?: string;
-    version?: string;
   };
   safetySample: boolean; // group is Safety sample and ocshr.state is "scored"
 }
@@ -47,12 +43,6 @@ function text(v: unknown): string | undefined {
 // A Coded or text value stored as a one-element array reads as its element, as codedAnswerName reads it.
 function codedText(v: unknown): string | undefined {
   return text(Array.isArray(v) ? v[0] : v);
-}
-
-// Up to four decimals, trailing zeros dropped: 0.4999 stays "0.4999" rather than rounding to "0.50".
-function probabilityOf(v: unknown): string | undefined {
-  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
-  return Number.isFinite(n) && n >= 0 && n <= 1 ? String(Number(n.toFixed(4))) : undefined;
 }
 
 function processedAt(v: unknown): string | undefined {
@@ -80,16 +70,11 @@ function ocshrOf(obs: Record<string, unknown>, hasResult: boolean, resultValue?:
   const qcFail = codedText(readObs(obs, QC_STATUS_CONCEPT))?.toLowerCase() === QC_STATUS_VALUES.fail.toLowerCase();
   const callMade = codedAnswerName(readObs(obs, OCSHR_CALL_MADE_CONCEPT));
 
-  const probability = probabilityOf(readObs(obs, OCSHR_PROBABILITY_CONCEPT));
-  const version = text(readObs(obs, OCSHR_VERSION_CONCEPT));
-  const versionOnly = version !== undefined ? { version } : {};
   const row = (state: OcshrState, resultText: string, statusLine: string, highRisk = false): SignalDetails["ocshr"] => ({
     state,
     resultText,
     statusLine,
     highRisk,
-    ...versionOnly,
-    ...(state === "scored" && probability !== undefined && { probability }),
   });
 
   if (failed) {

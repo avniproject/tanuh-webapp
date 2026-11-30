@@ -79,22 +79,15 @@ describe("OCSHR rules", () => {
     expect(D({ "OCSHR Model Result": "High Risk", "OCSHR Model Processed Time": "garbage" }).statusLine).toBe("Scored"));
 });
 
-describe("probability and version", () => {
-  const p = (v: unknown) => D({ "OCSHR Model Result": "High Risk", "OCSHR Model Probability": v }).probability;
-  it("shows up to four decimals, trailing zeros dropped, for numbers and numeric text", () => {
-    expect(p(0.8214)).toBe("0.8214");
-    expect(p(0.82)).toBe("0.82");
-    expect(p(0.4999)).toBe("0.4999");
-    expect(p(0.5)).toBe("0.5");
-    expect(p(0)).toBe("0");
-    expect(p(1)).toBe("1");
-    expect(p("0.7312")).toBe("0.7312");
-    expect(p(0.123456)).toBe("0.1235");
+describe("no probability or model version (PE-305)", () => {
+  it("a scored row carries neither, even when the screening has both", () => {
+    const o = D({ "OCSHR Model Result": "High Risk", "OCSHR Model Probability": 0.91, "OCSHR Model Version": "v2.1" });
+    expect(o).not.toHaveProperty("probability");
+    expect(o).not.toHaveProperty("version");
+    expect(o.resultText).toBe("High Risk: Yes");
   });
-  it("leaves out anything else", () => {
-    for (const v of ["abc", 1.4, -0.1, undefined]) expect(p(v)).toBeUndefined();
-  });
-  it("passes the version through", () => expect(D({ "OCSHR Model Version": "v2.1" }).version).toBe("v2.1"));
+  it("a failure row carries no version", () =>
+    expect(D({ "OCSHR Model Status": "REJECTED", "OCSHR Model Version": "v2.1" })).not.toHaveProperty("version"));
 });
 
 describe("FLW, Edge and safety sample", () => {
@@ -140,22 +133,4 @@ describe("the High Risk flag, for the red result", () => {
     expect(D({ "OCSHR Call Made": "No" }).highRisk).toBe(false);
     expect(D({ "QC status": "QC Fail" }).highRisk).toBe(false);
   });
-});
-
-describe("probability only on a scored card", () => {
-  it("a failure row carries no probability but keeps the version", () => {
-    const o = D({
-      "OCSHR Model Result": "High Risk",
-      "OCSHR Model Probability": 0.91,
-      "OCSHR Model Version": "v2.1",
-      "OCSHR Model Status": "FAILED",
-    });
-    expect(o.state).toBe("unavailable");
-    expect(o.probability).toBeUndefined();
-    expect(o.version).toBe("v2.1");
-  });
-  it("a pending row carries no probability", () =>
-    expect(D({ "OCSHR Call Made": "Yes", "OCSHR Model Probability": 0.5 }).probability).toBeUndefined());
-  it("a scored row keeps it", () =>
-    expect(D({ "OCSHR Model Result": "High Risk", "OCSHR Model Probability": 0.91 }).probability).toBe("0.91"));
 });
