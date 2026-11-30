@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EncounterApiResponse } from "@/api/types";
-import { caseNoticeText, decideCaseAccess, decideSubmit, formToShow, noticeWaitingFor } from "./caseAccess";
+import { caseNoticeText, decideCaseAccess, decideSubmit, formToShow, noticeWaitingFor, showsReviewForm } from "./caseAccess";
 
 const t0 = new Date("2026-11-23T10:00:00Z");
 const later = (min: number) => new Date(t0.getTime() + min * 60_000);
@@ -256,5 +256,40 @@ describe("decideSubmit", () => {
       kind: "send",
       markers: { "In review by": "dr.a", "In review since": later(6).toISOString() },
     });
+  });
+});
+
+describe("showsReviewForm", () => {
+  const shows = (queueOn: boolean, page: Parameters<typeof decideCaseAccess>[1], viewer = "dr.a", now = t0) =>
+    showsReviewForm(queueOn, decideCaseAccess(queueOn, page, viewer, now).notice, !!page.unavailable);
+
+  it("a waiting case shows without the form", () => {
+    expect(shows(true, {})).toBe(false);
+  });
+
+  it("a case a colleague holds shows without the form", () => {
+    expect(shows(true, { review: heldBy("dr.b", t0) }, "dr.a", later(1))).toBe(false);
+  });
+
+  it("the viewer's own held case keeps the form", () => {
+    expect(shows(true, { review: heldBy("dr.a", t0) }, "dr.a", later(1))).toBe(true);
+  });
+
+  it("the viewer's own lapsed hold shows without the form", () => {
+    expect(shows(true, { review: heldBy("dr.a", t0) }, "dr.a", later(10))).toBe(false);
+  });
+
+  it("a page that cannot be reviewed shows without the form, with the queue on", () => {
+    expect(showsReviewForm(true, null, true)).toBe(false);
+    expect(showsReviewForm(false, null, true)).toBe(true);
+  });
+
+  it("a completed review keeps its recorded form", () => {
+    expect(shows(true, { review: completedBy("dr.a", t0) }, "dr.a", later(1))).toBe(true);
+  });
+
+  it("with the queue off the form shows", () => {
+    expect(shows(false, { review: heldBy("dr.b", t0) })).toBe(true);
+    expect(shows(false, {})).toBe(true);
   });
 });

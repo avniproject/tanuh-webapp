@@ -54,6 +54,19 @@ export function decideCaseAccess(
   return { locked: status.kind !== "mine", notice: status.kind === "waiting" ? waiting(page.screening) : status };
 }
 
+/**
+ * PE-305: whether the page shows the review form, meaning the per-photo review controls and the Diagnosis card. With the
+ * queue on, a case the viewer does not hold opens as the case alone: the patient, the signals and the photos. That is a
+ * waiting case, a colleague's case, the viewer's own lapsed hold, and a page that cannot be reviewed. The viewer's own
+ * live hold keeps the form, and so does a completed review, which shows what was recorded. With the queue off the page
+ * is as before.
+ */
+export function showsReviewForm(queueOn: boolean, notice: CaseNotice | null, unavailable: boolean): boolean {
+  if (!queueOn) return true;
+  if (unavailable) return false;
+  return notice === null || notice.kind === "mine";
+}
+
 export function caseNoticeText(notice: CaseNotice): string {
   switch (notice.kind) {
     case "mine": {

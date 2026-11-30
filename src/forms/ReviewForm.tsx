@@ -68,7 +68,7 @@ import {
 } from "@/constants/tanuhConcepts";
 import { CategoryBadge, HoldStatusBadge, ModelResultBadge, QueueGroupBadge } from "@/components/StatusBadge";
 import { computeAgreement } from "./agreement";
-import { caseNoticeText, decideCaseAccess, decideSubmit, formToShow, noticeWaitingFor } from "./caseAccess";
+import { caseNoticeText, decideCaseAccess, decideSubmit, formToShow, noticeWaitingFor, showsReviewForm } from "./caseAccess";
 import { caseHeading } from "./caseHeading";
 import { bookHighRiskFollowUps, type FollowUp } from "./followUps";
 import { reviewDraftKey } from "./reviewDrafts";
@@ -331,6 +331,8 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
   const readOnly = completed || isLegacy || saved !== null || !!loaded.unavailable || access.locked;
   // Once saved, the hold is over: the review is completed.
   const notice = saved === null ? access.notice : null;
+  // PE-305: a case the viewer does not hold shows the patient, the signals and the photos, without the review form.
+  const caseOnly = !showsReviewForm(loaded.queueOn, notice, !!loaded.unavailable);
   // PE-250: the header's review group, with the queue on. Completed and unavailable pages show it too.
   const group = loaded.queueOn ? classify(signalsOf(loaded.screening)).group : undefined;
   const usernameSuffix = auth.status === "ready" ? auth.user.usernameSuffix : undefined;
@@ -752,6 +754,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
               highestRiskDisabled={highestRiskDisabled}
               highestRiskMissing={!readOnly && highestRiskMissing}
               readOnly={readOnly}
+              controls={!caseOnly}
               missing={!readOnly && assessable && !effectiveForm.photoVerdicts[photo.slot]}
               onHighestRiskChange={(checked) =>
                 updateForm({ ...effectiveForm, highestRiskSlot: checked ? photo.slot : null })
@@ -800,136 +803,138 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
         })}
       </Stack>
 
-      <Card variant="outlined">
-        <CardContent>
-          <Stack spacing={2}>
-            <Typography variant="h6">Diagnosis</Typography>
+      {!caseOnly && (
+        <Card variant="outlined">
+          <CardContent>
+            <Stack spacing={2}>
+              <Typography variant="h6">Diagnosis</Typography>
 
-            {/* Classification — auto-computed from the photo verdicts above. */}
-            <Box>
-              <Typography variant="body2" sx={{ mb: 0.5 }}>
-                Suspicious / Non-suspicious
-              </Typography>
-              <Typography
-                variant="h6"
-                color={classification === VERDICT_VALUES.suspicious ? "error.main" : "text.primary"}
-              >
-                {classification || "—"}
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                {limitedMouthFixed
-                  ? "Pre-populated — patient unable to open mouth."
-                  : "Auto-computed from photo verdicts above."}
-              </Typography>
-            </Box>
-
-            {/* Provisional diagnosis — single-select, filtered by classification.
-                Limited-mouth reviews fix it to N/A (read-only). */}
-            {limitedMouthFixed ? (
+              {/* Classification — auto-computed from the photo verdicts above. */}
               <Box>
                 <Typography variant="body2" sx={{ mb: 0.5 }}>
-                  Provisional diagnosis
+                  Suspicious / Non-suspicious
                 </Typography>
-                <Typography variant="h6">{LIMITED_MOUTH_REVIEW.diagnosis}</Typography>
+                <Typography
+                  variant="h6"
+                  color={classification === VERDICT_VALUES.suspicious ? "error.main" : "text.primary"}
+                >
+                  {classification || "—"}
+                </Typography>
                 <Typography variant="caption" color="text.secondary">
-                  Pre-populated — patient unable to open mouth.
+                  {limitedMouthFixed
+                    ? "Pre-populated — patient unable to open mouth."
+                    : "Auto-computed from photo verdicts above."}
                 </Typography>
               </Box>
-            ) : (
+
+              {/* Provisional diagnosis — single-select, filtered by classification.
+                  Limited-mouth reviews fix it to N/A (read-only). */}
+              {limitedMouthFixed ? (
+                <Box>
+                  <Typography variant="body2" sx={{ mb: 0.5 }}>
+                    Provisional diagnosis
+                  </Typography>
+                  <Typography variant="h6">{LIMITED_MOUTH_REVIEW.diagnosis}</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    Pre-populated — patient unable to open mouth.
+                  </Typography>
+                </Box>
+              ) : (
+                <TextField
+                  select
+                  label="Provisional diagnosis"
+                  value={effectiveForm.provisionalDiagnosis}
+                  disabled={readOnly}
+                  required
+                  error={diagnosisMissing}
+                  helperText={diagnosisMissing ? "Select a provisional diagnosis." : ""}
+                  onChange={(e) => {
+                    const dx = e.target.value;
+                    updateForm({
+                      ...effectiveForm,
+                      provisionalDiagnosis: dx,
+                      ...(dx === NON_HOMOGENEOUS_LEUKOPLAKIA ? {} : { provisionalSubType: "" }),
+                    });
+                  }}
+                >
+                  <MenuItem value="">—</MenuItem>
+                  {storedDiagnosisNotInOptions && (
+                    <MenuItem value={effectiveForm.provisionalDiagnosis}>
+                      {effectiveForm.provisionalDiagnosis}
+                    </MenuItem>
+                  )}
+                  {diagnosisOptions.map((a) => (
+                    <MenuItem key={a.uuid} value={a.name}>
+                      {a.name}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
+
+              {/* Dependent sub-type — only for Non-homogeneous leukoplakia. */}
+              {needsSubType && (
+                <TextField
+                  select
+                  label="Provisional diagnosis sub-type"
+                  value={effectiveForm.provisionalSubType}
+                  disabled={readOnly}
+                  required
+                  error={subTypeMissing}
+                  helperText={subTypeMissing ? "Select a sub-type." : ""}
+                  onChange={(e) => updateForm({ ...effectiveForm, provisionalSubType: e.target.value })}
+                >
+                  <MenuItem value="">—</MenuItem>
+                  {loaded.subTypeAnswers.map((a) => (
+                    <MenuItem key={a.uuid} value={a.name}>
+                      {a.name}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
+
+              {/* Risk band — auto-derived from the diagnosis (read-only). */}
+              <Box>
+                <Typography variant="body2" sx={{ mb: 0.5 }}>
+                  High-risk / Low-risk
+                </Typography>
+                <Typography
+                  variant="h6"
+                  color={riskDisplay === RISK.high ? "error.main" : "text.primary"}
+                >
+                  {riskDisplay}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {limitedMouthFixed
+                    ? "Pre-populated — patient unable to open mouth."
+                    : "Auto-derived from the diagnosis."}
+                </Typography>
+              </Box>
+
+              {/* Recommended action — auto-derived from the diagnosis (read-only). */}
+              <Box>
+                <Typography variant="body2" sx={{ mb: 0.5 }}>
+                  Recommended action
+                </Typography>
+                <Typography variant="h6">{actionDisplay}</Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {limitedMouthFixed
+                    ? "Pre-populated — patient unable to open mouth."
+                    : "Auto-derived from the diagnosis."}
+                </Typography>
+              </Box>
+
               <TextField
-                select
-                label="Provisional diagnosis"
-                value={effectiveForm.provisionalDiagnosis}
+                label="Notes for Health Worker / patient"
+                multiline
+                minRows={3}
+                value={effectiveForm.notes}
                 disabled={readOnly}
-                required
-                error={diagnosisMissing}
-                helperText={diagnosisMissing ? "Select a provisional diagnosis." : ""}
-                onChange={(e) => {
-                  const dx = e.target.value;
-                  updateForm({
-                    ...effectiveForm,
-                    provisionalDiagnosis: dx,
-                    ...(dx === NON_HOMOGENEOUS_LEUKOPLAKIA ? {} : { provisionalSubType: "" }),
-                  });
-                }}
-              >
-                <MenuItem value="">—</MenuItem>
-                {storedDiagnosisNotInOptions && (
-                  <MenuItem value={effectiveForm.provisionalDiagnosis}>
-                    {effectiveForm.provisionalDiagnosis}
-                  </MenuItem>
-                )}
-                {diagnosisOptions.map((a) => (
-                  <MenuItem key={a.uuid} value={a.name}>
-                    {a.name}
-                  </MenuItem>
-                ))}
-              </TextField>
-            )}
-
-            {/* Dependent sub-type — only for Non-homogeneous leukoplakia. */}
-            {needsSubType && (
-              <TextField
-                select
-                label="Provisional diagnosis sub-type"
-                value={effectiveForm.provisionalSubType}
-                disabled={readOnly}
-                required
-                error={subTypeMissing}
-                helperText={subTypeMissing ? "Select a sub-type." : ""}
-                onChange={(e) => updateForm({ ...effectiveForm, provisionalSubType: e.target.value })}
-              >
-                <MenuItem value="">—</MenuItem>
-                {loaded.subTypeAnswers.map((a) => (
-                  <MenuItem key={a.uuid} value={a.name}>
-                    {a.name}
-                  </MenuItem>
-                ))}
-              </TextField>
-            )}
-
-            {/* Risk band — auto-derived from the diagnosis (read-only). */}
-            <Box>
-              <Typography variant="body2" sx={{ mb: 0.5 }}>
-                High-risk / Low-risk
-              </Typography>
-              <Typography
-                variant="h6"
-                color={riskDisplay === RISK.high ? "error.main" : "text.primary"}
-              >
-                {riskDisplay}
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                {limitedMouthFixed
-                  ? "Pre-populated — patient unable to open mouth."
-                  : "Auto-derived from the diagnosis."}
-              </Typography>
-            </Box>
-
-            {/* Recommended action — auto-derived from the diagnosis (read-only). */}
-            <Box>
-              <Typography variant="body2" sx={{ mb: 0.5 }}>
-                Recommended action
-              </Typography>
-              <Typography variant="h6">{actionDisplay}</Typography>
-              <Typography variant="caption" color="text.secondary">
-                {limitedMouthFixed
-                  ? "Pre-populated — patient unable to open mouth."
-                  : "Auto-derived from the diagnosis."}
-              </Typography>
-            </Box>
-
-            <TextField
-              label="Notes for Health Worker / patient"
-              multiline
-              minRows={3}
-              value={effectiveForm.notes}
-              disabled={readOnly}
-              onChange={(e) => updateForm({ ...effectiveForm, notes: e.target.value })}
-            />
-          </Stack>
-        </CardContent>
-      </Card>
+                onChange={(e) => updateForm({ ...effectiveForm, notes: e.target.value })}
+              />
+            </Stack>
+          </CardContent>
+        </Card>
+      )}
 
       {submitError && <Alert severity="error">{submitError}</Alert>}
 
@@ -1175,6 +1180,7 @@ function PhotoReviewRow({
   highestRiskDisabled,
   highestRiskMissing,
   readOnly,
+  controls,
   missing,
   onHighestRiskChange,
   onQualityChange,
@@ -1188,6 +1194,8 @@ function PhotoReviewRow({
   highestRiskDisabled: boolean;
   highestRiskMissing: boolean;
   readOnly: boolean;
+  // False in the case-only view: the photo shows its image and title, without the review controls.
+  controls: boolean;
   missing: boolean;
   onHighestRiskChange: (checked: boolean) => void;
   onQualityChange: (q: string) => void;
@@ -1207,53 +1215,57 @@ function PhotoReviewRow({
             <Stack spacing={1}>
               <Typography variant="subtitle1">Photo {slot}</Typography>
 
-              {/* Acceptable Quality? — gates the diagnosis below. Defaults to Yes. */}
-              <FormControl disabled={readOnly}>
-                <Typography variant="body2" sx={{ mb: 1, fontWeight: 600 }} color="text.primary">
-                  Acceptable Quality of the photo?
-                </Typography>
-                <RadioGroup row value={quality} onChange={(_, q) => onQualityChange(q)}>
-                  <FormControlLabel value={QUALITY_VALUES.yes} control={<Radio />} label="Yes" />
-                  <FormControlLabel value={QUALITY_VALUES.no} control={<Radio />} label="No" />
-                </RadioGroup>
-              </FormControl>
-
-              {/* Clinician diagnosis — only shown when the photo is acceptable. */}
-              {!notAcceptable && (
-                <FormControl disabled={readOnly} error={missing}>
+              {controls && (
+                <>
+                {/* Acceptable Quality? — gates the diagnosis below. Defaults to Yes. */}
+                <FormControl disabled={readOnly}>
                   <Typography variant="body2" sx={{ mb: 1, fontWeight: 600 }} color="text.primary">
-                    Clinician diagnosis *
+                    Acceptable Quality of the photo?
                   </Typography>
-                  <RadioGroup row value={value} onChange={(_, v) => onChange(v)}>
-                    {verdictAnswers.map((a) => (
-                      <FormControlLabel key={a.uuid} value={a.name} control={<Radio />} label={a.name} />
-                    ))}
+                  <RadioGroup row value={quality} onChange={(_, q) => onQualityChange(q)}>
+                    <FormControlLabel value={QUALITY_VALUES.yes} control={<Radio />} label="Yes" />
+                    <FormControlLabel value={QUALITY_VALUES.no} control={<Radio />} label="No" />
                   </RadioGroup>
-                  {missing && (
-                    <FormHelperText>Clinician diagnosis is required.</FormHelperText>
-                  )}
                 </FormControl>
-              )}
 
-              {/* Highest Risk Photo? — at most one across the set. Once a photo
-                  is flagged the checkbox is hidden on all others. Only meaningful
-                  for an acceptable, suspicious photo, so hide it otherwise. */}
-              {!notAcceptable && value !== VERDICT_VALUES.nonSuspicious && !highestRiskDisabled && (
-                <FormControl error={highestRiskMissing}>
-                  <FormControlLabel
-                    control={
-                      <Checkbox
-                        checked={isHighestRisk}
-                        disabled={readOnly}
-                        onChange={(_, checked) => onHighestRiskChange(checked)}
-                      />
-                    }
-                    label="Highest Risk Photo? *"
-                  />
-                  {highestRiskMissing && (
-                    <FormHelperText>Mark the highest risk photo.</FormHelperText>
-                  )}
-                </FormControl>
+                {/* Clinician diagnosis — only shown when the photo is acceptable. */}
+                {!notAcceptable && (
+                  <FormControl disabled={readOnly} error={missing}>
+                    <Typography variant="body2" sx={{ mb: 1, fontWeight: 600 }} color="text.primary">
+                      Clinician diagnosis *
+                    </Typography>
+                    <RadioGroup row value={value} onChange={(_, v) => onChange(v)}>
+                      {verdictAnswers.map((a) => (
+                        <FormControlLabel key={a.uuid} value={a.name} control={<Radio />} label={a.name} />
+                      ))}
+                    </RadioGroup>
+                    {missing && (
+                      <FormHelperText>Clinician diagnosis is required.</FormHelperText>
+                    )}
+                  </FormControl>
+                )}
+
+                {/* Highest Risk Photo? — at most one across the set. Once a photo
+                    is flagged the checkbox is hidden on all others. Only meaningful
+                    for an acceptable, suspicious photo, so hide it otherwise. */}
+                {!notAcceptable && value !== VERDICT_VALUES.nonSuspicious && !highestRiskDisabled && (
+                  <FormControl error={highestRiskMissing}>
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          checked={isHighestRisk}
+                          disabled={readOnly}
+                          onChange={(_, checked) => onHighestRiskChange(checked)}
+                        />
+                      }
+                      label="Highest Risk Photo? *"
+                    />
+                    {highestRiskMissing && (
+                      <FormHelperText>Mark the highest risk photo.</FormHelperText>
+                    )}
+                  </FormControl>
+                )}
+                </>
               )}
             </Stack>
           </Grid>
