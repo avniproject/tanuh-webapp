@@ -226,10 +226,12 @@ export function BreastWomanPage() {
         subject={subject}
         draft={visit}
         initialAnswers={
-          kept?.answers ??
-          (submitted
-            ? visitAnswers(submitted, registry).answers
-            : prefillPlaces(allElements(woman.forms[formKey]), woman.placesOf, {}))
+          // A draft kept from before her institution was filled in for her gets it now.
+          kept
+            ? prefillPlaces(allElements(woman.forms[formKey]), woman.placesOf, kept.answers)
+            : submitted
+              ? visitAnswers(submitted, registry).answers
+              : prefillPlaces(allElements(woman.forms[formKey]), woman.placesOf, {})
         }
         placesOf={woman.placesOf}
         placesFailed={woman.placesFailed}
@@ -259,7 +261,7 @@ export function BreastWomanPage() {
   };
 
   const steps: Array<{ key: Step; title: string; line: string }> = [
-    { key: "responses", title: "Screening responses", line: "Read-only · from Avni" },
+    { key: "responses", title: "Screening responses", line: "TANUH SAMVIT mobile app" },
     { key: "assessment", title: CLINICIAN_FORMS.assessment.title, line: stepLine("assessment") },
     { key: "clinician", title: CLINICIAN_FORMS.clinician.title, line: stepLine("clinician") },
   ];
@@ -350,7 +352,7 @@ export function BreastWomanPage() {
             <Typography component="h2" sx={{ fontFamily: CR.font, fontSize: 20, fontWeight: 600, color: CR.heading }}>
               {woman.forms.screening.name}
             </Typography>
-            <Pill tone="idle">Read-only · from Avni</Pill>
+            <Pill tone="idle">TANUH SAMVIT mobile app</Pill>
           </Stack>
           <Stack spacing={2.5}>
             <FormAnswers form={woman.forms.screening} answers={visitAnswers(woman.screening, registry).answers} skip={MODEL_ANSWERS} />

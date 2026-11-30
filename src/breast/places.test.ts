@@ -47,6 +47,9 @@ describe("prefillPlaces", () => {
   it("leaves it to be picked when her area has several, or none", () => {
     expect(prefillPlaces([el("inst", ["MC", "DH"]), el("other", ["UNKNOWN"])], placesOf, {})).toEqual({});
   });
+  it("fills it in a draft that was kept before it was answered, and keeps the draft's other answers", () => {
+    expect(prefillPlaces([el("inst", ["MC"])], placesOf, { notes: "seen", inst: undefined })).toEqual({ notes: "seen", inst: "m1" });
+  });
   it("never replaces an answer already there, and ignores other kinds of question", () => {
     expect(prefillPlaces([el("inst", ["MC"]), el("n", ["MC"], "Numeric")], placesOf, { inst: "d1" })).toEqual({ inst: "d1" });
   });

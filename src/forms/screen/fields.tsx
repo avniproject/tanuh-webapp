@@ -218,6 +218,14 @@ function DateField({ value, onChange, disabled, id }: FieldProps) {
 
 function PlaceField({ value, onChange, disabled, id, places, placesFailed }: FieldProps) {
   const known = typeof value === "string" && places.some((p) => p.uuid === value);
+  // Her area has one such place and it is already the answer: it is hers, so it is stated, not asked.
+  if (places.length === 1 && known) {
+    return (
+      <Typography id={id} sx={{ fontFamily: CR.font, fontSize: 15, fontWeight: 600, color: CR.text, py: 1 }}>
+        {places[0].name} · {places[0].type}
+      </Typography>
+    );
+  }
   return (
     <Box>
       <Box
