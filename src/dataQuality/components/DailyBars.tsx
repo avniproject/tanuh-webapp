@@ -44,7 +44,10 @@ export function DailyBars({
   const bars = found.days.map((day) => ({ day, ...shownCounts(day, counted) }));
   const busiest = Math.max(1, ...bars.map((bar) => bar.records));
   const top = niceTop(busiest);
-  const w = 760, l = 34, r = 4, t = 8, b = 22;
+  // The left margin holds the axis labels, right-aligned 6 units in from the plot: about 6
+  // units a character at font size 10, and never under the 34 the short labels need.
+  const widest = Math.max(...[0, 0.5, 1].map((share) => int(top * share).length));
+  const w = 760, l = Math.max(34, widest * 6 + 10), r = 4, t = 8, b = 22;
   const h = height;
   const pw = w - l - r, ph = h - t - b, n = bars.length;
   const slot = pw / Math.max(1, n);
