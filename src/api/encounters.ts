@@ -401,11 +401,13 @@ export function sweepProgramEncounters(encounterType: string): Promise<Encounter
 // nothing reads what a stored row carries beyond it. 4 = + the review queue's values (PE-249): OCSHR Model Result,
 // Random Sample ID, Egde AI Final Verdict and the In review by / since marker, with the FLW and AI signals derived
 // before the photo groups go. 5 = + OCSHR Call Made, OCSHR Model Status, OCSHR Model Error and QC status (PE-250), so
-// the list can tell a case the OCSHR model will never score from one still pending. A mismatch below discards the
+// the list can tell a case the OCSHR model will never score from one still pending. 6 = same fields: 23,097 bulk test
+// visits were deleted from Tanuh UAT on 30 Nov 2026 (data-fixes Tanuh/uat_delete_bulk_oral_screening_visits_25-27nov.sql),
+// and a stored copy never learns of a deleted row, so every browser reads again. A mismatch below discards the
 // persisted rows and the watermark, so the next load is one cold full sweep — the
 // intended migration.
 // ---------------------------------------------------------------------------
-export const CACHE_SCHEMA = 5;
+export const CACHE_SCHEMA = 6;
 const CACHED_OBS_REFS = [
   ENCOUNTER_ID_CONCEPT,
   REVIEWED_ORAL_SCREENING_CONCEPT,
