@@ -130,14 +130,14 @@ describe("a waiting case that Review next case does not give out", () => {
     const access = decideCaseAccess(true, { review: booked, screening: noGroup }, "dr.a", t0);
     expect(access).toEqual({ locked: true, notice: { kind: "waiting", reason: "no-group" } });
     expect(caseNoticeText(access.notice!)).toBe(
-      "This case is not in a review group, so Review next case does not hand it out.",
+      "This case is not in a review group, so Start review does not hand it out.",
     );
   });
 
   it("keeps the Waiting text for a case the button can give, and for a screening's page with no review", () => {
     const access = decideCaseAccess(true, { review: booked, screening: ready }, "dr.a", t0);
     expect(access).toEqual({ locked: true, notice: { kind: "waiting" } });
-    expect(caseNoticeText(access.notice!)).toBe("Waiting. Use Review next case on Pending Reviews to review it.");
+    expect(caseNoticeText(access.notice!)).toBe("Waiting. Use Start review on Pending Reviews to review it.");
     expect(decideCaseAccess(true, { screening: pending }, "dr.a", t0).notice).toEqual({
       kind: "waiting",
       reason: "ocshr-pending",
@@ -212,7 +212,7 @@ describe("caseNoticeText", () => {
 
   it("names another holder, and sends a waiting case to the button", () => {
     expect(caseNoticeText({ kind: "other", by: "dr.b" })).toBe("In review by dr.b");
-    expect(caseNoticeText({ kind: "waiting" })).toBe("Waiting. Use Review next case on Pending Reviews to review it.");
+    expect(caseNoticeText({ kind: "waiting" })).toBe("Waiting. Use Start review on Pending Reviews to review it.");
   });
 });
 

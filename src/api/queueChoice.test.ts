@@ -7,6 +7,7 @@ import {
   heldByViewer,
   nextAndHeld,
   nextCaseIn,
+  nextCaseButtonLabel,
   nextCaseLine,
   reviewedToday,
   takeNextCase,
@@ -318,6 +319,18 @@ describe("takeNextCase", () => {
 
 // After a press, the cases it passed over are left out of the next-case line and Continue case until the next press
 // reads the queue again: a light refresh still lists them, and a press would only be refused on them again.
+describe("nextCaseButtonLabel", () => {
+  it("reads Start review when the physician holds no case", () => {
+    expect(nextCaseButtonLabel(null)).toBe("Start review");
+  });
+  it("reads Continue case with the held case's id", () => {
+    expect(nextCaseButtonLabel({ caseId: "P1" })).toBe("Continue case P1");
+  });
+  it("reads Continue case alone when the held case has no id", () => {
+    expect(nextCaseButtonLabel({ caseId: null })).toBe("Continue case");
+  });
+});
+
 describe("nextAndHeld", () => {
   const none = { "FLW marked": 0, "AI marked": 0, "Safety sample": 0 };
   const viewer = viewerStartingWith("FLW marked", NOW);

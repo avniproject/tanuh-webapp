@@ -1,7 +1,7 @@
 import { Alert, Box, Button, CircularProgress, Paper, Stack, Typography } from "@mui/material";
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import CheckIcon from "@mui/icons-material/Check";
-import { nextCaseLine, type GroupCounts } from "@/api/queueChoice";
+import { nextCaseButtonLabel, nextCaseLine, type GroupCounts } from "@/api/queueChoice";
 import { QUEUE_GROUPS, type QueueGroup } from "@/constants/tanuhConcepts";
 import { QueueGroupBadge } from "./StatusBadge";
 
@@ -22,7 +22,7 @@ interface Props {
 // continues it. It is enabled whenever it is not busy: every press reads the reviews again and the whole queue behind
 // it (queueForPress), so lapsed holds are found by pressing it, and cases that arrived once that read lands.
 export function NextCasePanel({ reviewed, next, held, busy, failed, onTake }: Props) {
-  const label = held ? `Continue case ${held.caseId ?? ""}`.trim() : "Review next case";
+  const label = nextCaseButtonLabel(held);
   return (
     <Stack
       direction={{ xs: "column", md: "row" }}

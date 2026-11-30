@@ -79,8 +79,8 @@ export function caseNoticeText(notice: CaseNotice): string {
       if (notice.reason === "ocshr-pending") return "Not handed out yet: this case's OCSHR result is pending.";
       if (notice.reason === "ocshr-never") return "Not handed out: the OCSHR model will not score this case.";
       if (notice.reason === "no-group")
-        return "This case is not in a review group, so Review next case does not hand it out.";
-      return "Waiting. Use Review next case on Pending Reviews to review it.";
+        return "This case is not in a review group, so Start review does not hand it out.";
+      return "Waiting. Use Start review on Pending Reviews to review it.";
   }
 }
 

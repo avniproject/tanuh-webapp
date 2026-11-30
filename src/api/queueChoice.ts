@@ -84,6 +84,11 @@ export function nextCaseLine(next: QueueGroup | null): string {
   return `Next case will be ${/^[aeiou]/i.test(next) ? "an" : "a"} ${next} case.`;
 }
 
+// The panel's button: Start review, or Continue case with the held case's id (PE-305).
+export function nextCaseButtonLabel(held: { caseId: string | null } | null): string {
+  return held ? `Continue case ${held.caseId ?? ""}`.trim() : "Start review";
+}
+
 export function nextCaseIn(rows: QueueRow[], group: QueueGroup, viewer: string, now: Date): QueueRow | undefined {
   return oldest(
     rows.filter((r) => isReadyRow(r) && rowReason(r) === group && rowHoldStatus(r, viewer, now).kind === "waiting"),

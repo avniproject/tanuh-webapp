@@ -983,7 +983,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
                   data-testid="complete-and-next-button"
                   sx={{ width: { xs: "100%", sm: "auto" }, whiteSpace: "nowrap" }}
                 >
-                  {submitting && andNext ? (opening ? "Opening next case…" : "Submitting…") : "Complete and review next case"}
+                  {submitting && andNext ? (opening ? "Opening next case…" : "Submitting…") : "Complete and start next review"}
                 </Button>
               )}
             </Stack>
