@@ -124,6 +124,9 @@ export function BreastListPage() {
               label="Hospital"
               value={hospital}
               onChange={(e) => setHospital(e.target.value)}
+              // With no hospital chosen the box reads "All hospitals", not an empty label.
+              SelectProps={{ displayEmpty: true }}
+              InputLabelProps={{ shrink: true }}
               sx={{ minWidth: 240, maxWidth: 360 }}
             >
               <MenuItem value="">All hospitals</MenuItem>
