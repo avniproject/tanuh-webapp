@@ -1,9 +1,25 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const { get, idb } = vi.hoisted(() => ({ get: vi.fn(), idb: new Map<string, unknown>() }));
+vi.mock("@/auth/httpClient", () => ({ http: { get: (...args: unknown[]) => get(...args) } }));
+// The browser's store, in memory. No test reaches it without a signed-in scope (bindEncounterCacheScope).
+vi.mock("./idbStore", () => ({
+  idbGet: async (key: string) => structuredClone(idb.get(key)),
+  idbSet: async (key: string, value: unknown) => void idb.set(key, structuredClone(value)),
+  idbDel: async (key: string) => void idb.delete(key),
+  idbUpdate: async (key: string, next: (current: unknown) => unknown) => {
+    const value = next(structuredClone(idb.get(key)));
+    if (value !== undefined) idb.set(key, structuredClone(value));
+  },
+}));
 import type { EncounterApiResponse } from "./types";
 import { trimForCache } from "./encounters";
 import {
+  AI_VERDICT_GROUP, AI_VERDICT_GROUP_CHILD, IN_REVIEW_BY_CONCEPT, IN_REVIEW_SINCE_CONCEPT, OCSHR_RESULT_CONCEPT,
+  RANDOM_SAMPLE_ID_CONCEPT,
   ANY_SUSPICIOUS_LESION_CONCEPT, MODEL_RESULT_CONCEPT, MODEL_RUN_TIME_CONCEPT, MODEL_STATUS_CONCEPT,
   MODEL_VERSION_CONCEPT, ORAL_IMAGE_GROUP, PLACE_OF_REFERRAL_CONCEPT, REVIEW_CATEGORY_CONCEPT, WORKER_OPINION,
+  OCSHR_CALL_MADE_CONCEPT, OCSHR_ERROR_CONCEPT, OCSHR_STATUS_CONCEPT, QC_STATUS_CONCEPT,
 } from "@/constants/tanuhConcepts";
 
 describe("trimForCache", () => {
@@ -27,9 +43,70 @@ describe("trimForCache", () => {
     expect(trimmed.observations).toEqual(model);
     expect(trimmed.workerOpinion).toBe(WORKER_OPINION.suspicious);
   });
+
+  it("trimForCache keeps the queue's values and derives the signals before dropping the photos", () => {
+    const screening = {
+      ID: "s2", "Subject ID": "p1", "Encounter type": "Oral Screening", Voided: false, "Encounter date time": "2026-10-06T10:00:00.000Z",
+      observations: {
+        [OCSHR_RESULT_CONCEPT.name]: "High Risk",
+        [RANDOM_SAMPLE_ID_CONCEPT.name]: 0.02,
+        [ORAL_IMAGE_GROUP.name]: [{ "Oral Image": "https://s3/1.jpg", [ANY_SUSPICIOUS_LESION_CONCEPT.name]: "Yes" }],
+        [AI_VERDICT_GROUP.name]: [{ [AI_VERDICT_GROUP_CHILD.verdict.name]: "Suspicious" }],
+      },
+      audit: { "Created at": "2026-10-06T10:00:05.000Z", "Last modified at": "2026-10-06T10:01:00.000Z", "Created by": "worker" },
+    } as unknown as EncounterApiResponse;
+
+    const trimmed = trimForCache(screening);
+
+    expect(trimmed.flwPositive).toBe(true);
+    expect(trimmed.edgeVerdict).toBe("Suspicious");
+    expect(trimmed.observations).toEqual({ [OCSHR_RESULT_CONCEPT.name]: "High Risk", [RANDOM_SAMPLE_ID_CONCEPT.name]: 0.02 });
+    expect(trimmed.observations).not.toHaveProperty(ORAL_IMAGE_GROUP.name);
+    expect(trimmed.observations).not.toHaveProperty(AI_VERDICT_GROUP.name);
+
+    const noVerdict = trimForCache({ ...screening, observations: {} } as unknown as EncounterApiResponse);
+    expect(noVerdict.edgeVerdict).toBeNull();
+
+    const review = {
+      ID: "r1", "Subject ID": "p1", "Encounter type": "Clinician Review", Voided: false,
+      observations: { [IN_REVIEW_BY_CONCEPT.name]: "dr.a", [IN_REVIEW_SINCE_CONCEPT.name]: "2026-10-07T09:00:00.000Z" },
+      audit: { "Last modified at": "2026-10-07T09:00:01.000Z" },
+    } as unknown as EncounterApiResponse;
+    const kept = trimForCache(review);
+    expect(kept.observations).toEqual(review.observations);
+    expect(kept.audit?.["Last modified at"]).toBe("2026-10-07T09:00:01.000Z");
+  });
+
+  it("keeps what tells a never-scored OCSHR case from a pending one: Call Made, Model Status, Model Error and QC status", () => {
+    const ocshr = {
+      [OCSHR_CALL_MADE_CONCEPT.name]: "Yes",
+      [OCSHR_STATUS_CONCEPT.name]: "FAILED",
+      [OCSHR_ERROR_CONCEPT.name]: "Bad image",
+      [QC_STATUS_CONCEPT.name]: "QC Pass",
+    };
+    const screening = {
+      ID: "s3", "Subject ID": "p1", "Encounter type": "Oral Screening", Voided: false, "Encounter date time": "2026-10-06T10:00:00.000Z",
+      observations: { ...ocshr, [ORAL_IMAGE_GROUP.name]: [{ "Oral Image": "https://s3/1.jpg" }] },
+      audit: { "Created at": "2026-10-06T10:00:05.000Z", "Last modified at": "2026-10-06T10:01:00.000Z", "Created by": "worker" },
+    } as unknown as EncounterApiResponse;
+
+    expect(trimForCache(screening).observations).toEqual(ocshr);
+  });
 });
 
-import { fetchEncountersSince, type EncounterLister } from "./encounters";
+import {
+  CACHE_SCHEMA,
+  bindEncounterCacheScope,
+  clearEncounterCacheScope,
+  fetchEncountersSince,
+  getCachedEncounters,
+  invalidateCachedEncounters,
+  keepNewerStored,
+  refreshStoredEncounters,
+  type CachedEncounters,
+  type EncounterLister,
+} from "./encounters";
+import type { MeResponse } from "@/auth/authContext";
 
 // The server's list, in memory: changed strictly after lastModifiedDateTime and strictly before now,
 // ordered by (time, id), offset pages counted from 0.
@@ -120,5 +197,228 @@ describe("fetchEncountersSince", () => {
 
     expect(server.requests()).toBe(3);
     expect(fetched.length).toBeGreaterThan(0);
+  });
+});
+
+// PE-304: on Tanuh UAT a first read of the stored copy took over nine minutes, and a reload threw it all away, since the
+// copy was saved only when the read ended.
+describe("saving the stored copy as its read goes", () => {
+  // 4,500 rows one second apart.
+  const rowAt = (i: number) => new Date(Date.UTC(2026, 9, 7) + i * 1000);
+  const rows = () => Array.from({ length: 4500 }, (_, i) => ({ ID: `s${String(i).padStart(4, "0")}`, at: rowAt(i).toISOString() }));
+
+  it("hands over what it has read every 20 requests", async () => {
+    const handed: { count: number; watermark: string }[] = [];
+    await fetchEncountersSince(serverWith(rows()).list, "2000-01-01T00:00:00.000Z", 100, 200, (read, watermark) =>
+      handed.push({ count: read.length, watermark }),
+    );
+    // Each request after the first reads the previous page's last row again.
+    expect(handed).toEqual([
+      { count: 1981, watermark: new Date(rowAt(1980).getTime() - 1).toISOString() },
+      { count: 3961, watermark: new Date(rowAt(3960).getTime() - 1).toISOString() },
+    ]);
+  });
+
+  it("keeps the rows read before a failure, and the next load carries on from there", async () => {
+    const all = rows();
+    const saves: CachedEncounters[] = [];
+    const save = (next: CachedEncounters) => saves.push(next);
+    const failing = serverWith(all, (n) => {
+      if (n === 25) throw new Error("reload");
+    });
+    await expect(refreshStoredEncounters(undefined, failing.list, save)).rejects.toThrow("reload");
+    const kept = saves[saves.length - 1];
+    expect(kept.records).toHaveLength(1981);
+
+    const asked: string[] = [];
+    const working: EncounterLister = (p) => {
+      asked.push(p.lastModifiedDateTime);
+      return serverWith(all).list(p);
+    };
+    const records = await refreshStoredEncounters(kept, working, save);
+    expect(asked[0]).toBe(new Date(Date.parse(kept.watermark) - 5 * 60 * 1000).toISOString());
+    expect(records).toHaveLength(4500);
+    expect(new Set(records.map((r) => r.ID)).size).toBe(4500);
+  });
+
+  it("saves at the end as before", async () => {
+    const few = rows().slice(0, 150);
+    const saves: CachedEncounters[] = [];
+    await refreshStoredEncounters(undefined, serverWith(few).list, (next) => saves.push(next));
+    expect(saves).toHaveLength(1);
+    expect(saves[0].watermark).toBe(few[149].at);
+    expect(saves[0].records).toHaveLength(150);
+  });
+});
+
+// PE-304: on Tanuh UAT a tab whose read started from an older stored copy saved it over a newer one, moving the copy
+// back two and a half days, so the next page caught up all of those changes.
+describe("keepNewerStored", () => {
+  const copy = (watermark: string, schema = CACHE_SCHEMA): CachedEncounters => ({ schema, watermark, records: [] });
+
+  it("keeps a stored copy that has read further than the one being saved", () => {
+    expect(keepNewerStored(copy("2026-11-27T11:00:00.000Z"), copy("2026-11-24T20:00:00.000Z"))).toBeUndefined();
+  });
+
+  it("saves a copy that has read further, or as far", () => {
+    const next = copy("2026-11-27T11:00:00.000Z");
+    expect(keepNewerStored(copy("2026-11-24T20:00:00.000Z"), next)).toBe(next);
+    expect(keepNewerStored(copy("2026-11-27T11:00:00.000Z"), next)).toBe(next);
+  });
+
+  it("saves over nothing, and over a copy of another schema", () => {
+    const next = copy("2026-11-24T20:00:00.000Z");
+    expect(keepNewerStored(undefined, next)).toBe(next);
+    expect(keepNewerStored(copy("2026-11-27T11:00:00.000Z", CACHE_SCHEMA - 1), next)).toBe(next);
+  });
+});
+
+describe("saving the stored copy from two tabs", () => {
+  const key = "enc-cache:v2:1:u1:Oral Screening";
+  const at = (hour: number) => new Date(Date.UTC(2026, 10, 27, hour)).toISOString();
+  const row = (id: string, hour: number) => ({ ID: id, audit: { "Last modified at": at(hour) } });
+  const page = (rows: unknown[]) => ({ data: { content: rows, totalElements: rows.length, totalPages: 1, pageSize: 100 } });
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const older: CachedEncounters = { schema: CACHE_SCHEMA, watermark: at(1), records: [row("a", 1)] as never };
+  const newer: CachedEncounters = {
+    schema: CACHE_SCHEMA,
+    watermark: at(5),
+    records: [row("a", 1), row("b", 2), row("c", 5)] as never,
+  };
+
+  beforeEach(() => {
+    idb.clear();
+    get.mockReset();
+    bindEncounterCacheScope({ organisationId: 1, userUUID: "u1" } as unknown as MeResponse);
+    invalidateCachedEncounters();
+  });
+  afterEach(() => {
+    clearEncounterCacheScope();
+  });
+
+  it("a read that started from an older copy does not save over a newer one another tab saved meanwhile", async () => {
+    idb.set(key, older);
+    get.mockImplementation((url: string) => {
+      if (url !== "/api/encounters") return Promise.resolve(page([]));
+      idb.set(key, newer); // the other tab saves while this read runs
+      return Promise.resolve(page([row("b", 2)]));
+    });
+    await getCachedEncounters("Oral Screening");
+    await flush();
+    expect((idb.get(key) as CachedEncounters).watermark).toBe(newer.watermark);
+    expect((idb.get(key) as CachedEncounters).records).toHaveLength(3);
+  });
+
+  it("a read that has read further saves its copy", async () => {
+    idb.set(key, older);
+    get.mockImplementation((url: string) => Promise.resolve(page(url === "/api/encounters" ? [row("b", 2)] : [])));
+    await getCachedEncounters("Oral Screening");
+    await flush();
+    expect((idb.get(key) as CachedEncounters).watermark).toBe(at(2));
+    expect((idb.get(key) as CachedEncounters).records.map((r) => r.ID).sort()).toEqual(["a", "b"]);
+  });
+});
+
+// PE-304: a press, a release or a tab change dropped a read still running and started another beside it, so on Tanuh
+// UAT two reads of 20,000 screenings ran at once.
+describe("getCachedEncounters", () => {
+  const empty = { data: { content: [], totalElements: 0, totalPages: 0, pageSize: 100 } };
+  let answer: (() => void)[] = [];
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const answerAll = () => {
+    const now = answer;
+    answer = [];
+    now.forEach((a) => a());
+  };
+
+  beforeEach(() => {
+    answer = [];
+    get.mockReset();
+    get.mockImplementation(() => new Promise((resolve) => answer.push(() => resolve(empty))));
+    invalidateCachedEncounters();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("a call during a running read joins it, however long the read has run", async () => {
+    vi.useFakeTimers();
+    const first = getCachedEncounters("Oral Screening");
+    await vi.advanceTimersByTimeAsync(90_000);
+    const second = getCachedEncounters("Oral Screening");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(get).toHaveBeenCalledTimes(2); // one request for each source
+    answerAll();
+    expect(await second).toBe(await first);
+  });
+
+  it("an invalidate during a running read reads the changes once it ends", async () => {
+    const first = getCachedEncounters("Oral Screening");
+    await flush();
+    invalidateCachedEncounters();
+    const second = getCachedEncounters("Oral Screening");
+    await flush();
+    expect(get).toHaveBeenCalledTimes(2);
+    answerAll();
+    await first;
+    await flush();
+    expect(get).toHaveBeenCalledTimes(4);
+    answerAll();
+    await second;
+  });
+
+  // Review finding: with no timeout on the client, a read the server never answered would hold the store until reload.
+  it("a read the server never answers fails after two minutes, and the next call reads afresh", async () => {
+    vi.useFakeTimers();
+    const stuck = getCachedEncounters("Oral Screening");
+    const failed = expect(stuck).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(120_000);
+    await failed;
+    getCachedEncounters("Oral Screening");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(get).toHaveBeenCalledTimes(4);
+    answerAll();
+  });
+
+  it("a read that fails is not kept: the next call reads afresh", async () => {
+    get.mockRejectedValueOnce(new Error("503"));
+    await expect(getCachedEncounters("Oral Screening")).rejects.toThrow("503");
+    const next = getCachedEncounters("Oral Screening");
+    await flush();
+    answerAll();
+    await expect(next).resolves.toEqual([]);
+  });
+
+  it("a read queued behind one that fails still runs", async () => {
+    let fail: (e: Error) => void = () => {};
+    get.mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = reject)));
+    const first = getCachedEncounters("Oral Screening");
+    const firstFailed = expect(first).rejects.toThrow("503");
+    await flush();
+    invalidateCachedEncounters();
+    const second = getCachedEncounters("Oral Screening");
+    await flush();
+    answerAll(); // the programme source's answer to the first read
+    fail(new Error("503"));
+    await firstFailed;
+    await flush();
+    answerAll();
+    await expect(second).resolves.toEqual([]);
+  });
+
+  it("reuses a finished read for 60 seconds after it ends, however long it ran", async () => {
+    vi.useFakeTimers();
+    const first = getCachedEncounters("Oral Screening");
+    await vi.advanceTimersByTimeAsync(90_000);
+    answerAll();
+    await first;
+    await vi.advanceTimersByTimeAsync(30_000);
+    getCachedEncounters("Oral Screening");
+    expect(get).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(31_000);
+    getCachedEncounters("Oral Screening");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(get).toHaveBeenCalledTimes(4);
+    answerAll();
   });
 });

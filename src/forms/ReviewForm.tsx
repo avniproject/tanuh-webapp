@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Alert,
   Box,
@@ -20,6 +20,7 @@ import {
   Typography,
 } from "@mui/material";
 import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
+import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import { differenceInYears, format, parseISO } from "date-fns";
 import { useNavigate } from "react-router-dom";
 import {
@@ -33,10 +34,15 @@ import {
   submitEncounter,
 } from "@/api/encounters";
 import { getSubject } from "@/api/subjects";
+import { holdStatus, releaseCase } from "@/api/caseHold";
+import { classify, signalsOf } from "@/api/caseSignals";
 import { decideCaseRoute } from "@/api/caseRoute";
-import { getConcept, hasHighRiskModel, type ConceptAnswer } from "@/api/concepts";
+import { getCatchment } from "@/api/catchment";
+import { getConcept, hasHighRiskModel, hasReviewQueue, type ConceptAnswer } from "@/api/concepts";
 import { buildCreatedReviewBody, decideCreate, findReviewCreatedFrom } from "@/api/reviewCreate";
 import type { EncounterApiResponse, SubjectApiResponse } from "@/api/types";
+import { useAuth } from "@/auth/authContext";
+import { serverNow } from "@/auth/serverClock";
 import {
   ENCOUNTER_TYPE,
   ENCOUNTER_ID_CONCEPT,
@@ -60,9 +66,12 @@ import {
   readObs,
   readReviewCategory,
 } from "@/constants/tanuhConcepts";
-import { CategoryBadge, ModelResultBadge } from "@/components/StatusBadge";
+import { CategoryBadge, HoldStatusBadge, ModelResultBadge, QueueGroupBadge } from "@/components/StatusBadge";
 import { computeAgreement } from "./agreement";
+import { caseNoticeText, decideCaseAccess, decideSubmit, formToShow, noticeWaitingFor, showsReviewForm } from "./caseAccess";
+import { caseHeading } from "./caseHeading";
 import { bookHighRiskFollowUps, type FollowUp } from "./followUps";
+import { reviewDraftKey } from "./reviewDrafts";
 import {
   collectPhotos,
   deriveClassification,
@@ -79,7 +88,10 @@ import {
   NON_HOMOGENEOUS_LEUKOPLAKIA,
   RISK,
 } from "./diagnosisMapping";
+import { ScreeningSignals } from "@/components/ScreeningSignals";
 import { MediaImg } from "@/components/MediaImg";
+import { takeNextFromQueue } from "@/components/usePendingQueue";
+import { pageAfterComplete } from "./completeAndNext";
 import { useAsync } from "@/hooks/useAsync";
 
 // One of the two: a review's page (/review/:encounterUuid) or a screening's (/case/:screeningUuid, tanuh-webapp#5).
@@ -101,11 +113,37 @@ interface LoadedState {
   physicianVerdictAnswers: ConceptAnswer[];
   provisionalDiagnosisAnswers: ConceptAnswer[];
   subTypeAnswers: ConceptAnswer[];
+  // PE-249 (D3): whether the organisation has the review queue. Known before the page shows, so it never shows
+  // editable and then locks.
+  queueOn: boolean;
+  // When the page was read, by the server's clock (FW2): the hold is judged against it, so it does not lock
+  // mid-review.
+  loadedAt: Date;
 }
 
+// The grey notice of a page the physician cannot change.
+const READ_ONLY_ALERT_SX = {
+  bgcolor: "grey.100",
+  color: "text.primary",
+  border: "1px solid",
+  borderColor: "grey.300",
+  "& .MuiAlert-icon": { color: "text.secondary" },
+} as const;
 
-async function loadReview(encounterUuid: string): Promise<LoadedState> {
-  const review = await getEncounter(encounterUuid);
+// PE-249: a patient outside the physician's places gets no page at all.
+type CasePage = LoadedState | { refused: true };
+
+const isRefused = (page: CasePage): page is { refused: true } => "refused" in page;
+
+// The case is read together with the physician's places and the queue switch. A failure to read either fails the
+// load, so a case is never shown when its place could not be checked.
+async function readWithPlaces(uuid: string) {
+  const [encounter, catchment, queueOn] = await Promise.all([getEncounter(uuid), getCatchment(), hasReviewQueue()]);
+  return { encounter, catchment, queueOn };
+}
+
+async function loadReview(encounterUuid: string): Promise<CasePage> {
+  const { encounter: review, catchment, queueOn } = await readWithPlaces(encounterUuid);
   const subjectId = review["Subject ID"];
   // A standalone review pairs with the subject's standalone screenings; a review
   // recorded inside a program with the screenings of its own enrolment.
@@ -118,6 +156,7 @@ async function loadReview(encounterUuid: string): Promise<LoadedState> {
       getConcept(REVIEW_CONCEPTS.provisionalDiagnosis.uuid),
       getConcept(REVIEW_CONCEPTS.provisionalSubType.uuid),
     ]);
+  if (!catchment.contains(subject["Location ID"])) return { refused: true };
   // Load the specific screening THIS review covers, by the rule the list and the
   // case page use (a booked review: the screening that booked it; a completed
   // one: its stamp, or the created-order pairing), not just the subject's latest —
@@ -135,14 +174,16 @@ async function loadReview(encounterUuid: string): Promise<LoadedState> {
     physicianVerdictAnswers: verdictConcept.answers,
     provisionalDiagnosisAnswers: diagnosisConcept.answers,
     subTypeAnswers: subTypeConcept.answers,
+    queueOn,
+    loadedAt: serverNow(),
   };
 }
 
 // tanuh-webapp#5: a screening's page. A booked review takes it to that review's page (drafts are keyed by the route,
 // so one case reachable from two routes would get two drafts); a reviewed screening opens read-only on its review;
-// any other screening opens without a review, and its submit creates one.
-async function loadCase(screeningUuid: string): Promise<LoadedState> {
-  const screening = await getEncounter(screeningUuid);
+// any other screening opens without a review, and its submit creates one (only where there is no review queue).
+async function loadCase(screeningUuid: string): Promise<CasePage> {
+  const { encounter: screening, catchment, queueOn } = await readWithPlaces(screeningUuid);
   const [subject, reviews, screenings, verdictConcept, diagnosisConcept, subTypeConcept] = await Promise.all([
     getSubject(screening["Subject ID"]),
     listVisitsFor(screening, ENCOUNTER_TYPE.physicianReviewForm.name),
@@ -151,6 +192,8 @@ async function loadCase(screeningUuid: string): Promise<LoadedState> {
     getConcept(REVIEW_CONCEPTS.provisionalDiagnosis.uuid),
     getConcept(REVIEW_CONCEPTS.provisionalSubType.uuid),
   ]);
+  // Before the route: a patient outside the physician's places is not sent on to their booked review either.
+  if (!catchment.contains(subject["Location ID"])) return { refused: true };
   const route = decideCaseRoute(screening, subject, reviews, screenings);
   return {
     review: route.kind === "reviewed" ? route.review : undefined,
@@ -161,21 +204,26 @@ async function loadCase(screeningUuid: string): Promise<LoadedState> {
     physicianVerdictAnswers: verdictConcept.answers,
     provisionalDiagnosisAnswers: diagnosisConcept.answers,
     subTypeAnswers: subTypeConcept.answers,
+    queueOn,
+    loadedAt: serverNow(),
   };
 }
 
 export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
-  const { data: loaded, error: loadError } = useAsync(
+  const { data: page, error: loadError } = useAsync(
     () => (screeningUuid ? loadCase(screeningUuid) : loadReview(encounterUuid ?? "")),
     [encounterUuid, screeningUuid],
   );
+  const loaded = page && !isRefused(page) ? page : null;
+  const { state: auth } = useAuth();
+  const viewer = auth.status === "ready" ? auth.user.username : "";
   // tanuh-webapp#5: the model's panel exists only for an org with the high-risk model. A failed probe hides the panel
   // and nothing else; the agreement below is decided from the screening's own model result.
   const { data: modelOn } = useAsync(() => hasHighRiskModel(), []);
   // In-progress form state is persisted to sessionStorage keyed by the
   // encounter uuid so it survives HMR, accidental refreshes, and tab
   // switches mid-review. Cleared on successful submit.
-  const storageKey = screeningUuid ? `review-form:case:${screeningUuid}` : `review-form:${encounterUuid}`;
+  const storageKey = reviewDraftKey({ encounterUuid, screeningUuid });
   const [form, setForm] = useState<FormState | null>(() => {
     try {
       const raw = sessionStorage.getItem(storageKey);
@@ -194,16 +242,30 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
   }, [form, storageKey]);
 
   const [submitting, setSubmitting] = useState(false);
+  // PE-249: the review was sent with Complete and review next case, so the next case opens once it is saved.
+  const [andNext, setAndNext] = useState(false);
+  // Set once the review and any follow-ups are saved and the next case is being taken.
+  const [opening, setOpening] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  // The review this page saved. From then on the page is read-only: a second submit would be refused as already
-  // reviewed, and only the follow-ups can still be missing.
+  // The review this page saved. From then on the page is read-only: only the follow-ups can still be missing.
   const [saved, setSaved] = useState<EncounterApiResponse | null>(null);
   // The follow-ups that failed to book for the saved review; "Book the follow-ups again" retries only these.
   const [unbooked, setUnbooked] = useState<FollowUp[]>([]);
+  // PE-249: Release case, for the physician holding the case.
+  const [releasing, setReleasing] = useState(false);
+  const [releaseError, setReleaseError] = useState<string | null>(null);
   const navigate = useNavigate();
   useEffect(() => {
     if (loaded?.redirect) navigate(`/review/${loaded.redirect}`, { replace: true });
   }, [loaded, navigate]);
+  // A save or release still running when the physician leaves the page must not navigate afterwards (FW4).
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   // A completed review always renders from its STORED observations — an
   // in-progress draft left in sessionStorage (e.g. someone else completed the
@@ -212,7 +274,6 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
     () => (loaded?.review && isCompleted(loaded.review) ? prefillFromCompleted(loaded.review) : null),
     [loaded],
   );
-  const effectiveForm = prefilled ?? form ?? emptyForm;
   useEffect(() => {
     if (!prefilled) return;
     setForm(null);
@@ -230,6 +291,17 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
   const presentPhotos = useMemo<number[]>(() => photos.map((p) => p.slot), [photos]);
 
   if (loadError) return <Alert severity="error">{loadError}</Alert>;
+  if (page && isRefused(page))
+    return (
+      <Stack spacing={3}>
+        {onBack && (
+          <Stack direction="row" alignItems="center">
+            <BackButton onBack={onBack} />
+          </Stack>
+        )}
+        <Alert severity="error">You are not authorised to view this case.</Alert>
+      </Stack>
+    );
   if (!loaded || loaded.redirect)
     return (
       <Box sx={{ p: 4, display: "flex", justifyContent: "center" }}>
@@ -254,7 +326,19 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
     presentPhotos.length,
   );
   const completed = !!loaded.review && isCompleted(loaded.review);
-  const readOnly = completed || isLegacy || saved !== null || !!loaded.unavailable;
+  // PE-249: with the review queue on, only the physician holding the case can complete it.
+  const access = decideCaseAccess(loaded.queueOn, loaded, viewer, loaded.loadedAt);
+  const readOnly = completed || isLegacy || saved !== null || !!loaded.unavailable || access.locked;
+  // Once saved, the hold is over: the review is completed.
+  const notice = saved === null ? access.notice : null;
+  // PE-305: a case the viewer does not hold shows the patient, the signals and the photos, without the review form.
+  const caseOnly = !showsReviewForm(loaded.queueOn, notice, !!loaded.unavailable);
+  // PE-250: the header's review group, with the queue on. Completed and unavailable pages show it too.
+  const group = loaded.queueOn ? classify(signalsOf(loaded.screening)).group : undefined;
+  const usernameSuffix = auth.status === "ready" ? auth.user.usernameSuffix : undefined;
+  // A page the hold locks never shows the viewer's own unsent draft, which stays stored. With the queue on such a page
+  // shows no form at all (showsReviewForm), so the empty form here is only a guard.
+  const effectiveForm = formToShow(access, { stored: prefilled, draft: form, empty: emptyForm });
   // A completed review shows what was RECORDED. Re-deriving from the current
   // diagnosisMapping would silently rewrite how past reviews read whenever the
   // mapping table changes (it already changed once — the OSMF row).
@@ -331,8 +415,18 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
   const canSubmit =
     missingPhotoVerdicts.length === 0 && !diagnosisMissing && !subTypeMissing && !highestRiskMissing;
 
-  const submit = async () => {
+  // Once the review is saved: back to the list, or on to the next case (PE-249).
+  const leave = async (next: boolean) => {
+    if (next) setOpening(true);
+    const after = await pageAfterComplete(next, () => takeNextFromQueue(viewer));
+    if (mounted.current) {
+      navigate(after.path, { replace: after.replace, state: after.takeFailed ? { takeFailed: true } : undefined });
+    }
+  };
+
+  const submit = async (next: boolean) => {
     if (readOnly || !canSubmit) return;
+    setAndNext(next);
     // tanuh-webapp#5: without a booked review the submit creates one. A program screening never gets here: its page
     // is either its booked review's or read-only.
     const review = loaded.review;
@@ -342,23 +436,29 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
       const patientId = readObs<string>(loaded.subject.observations ?? {}, PATIENT_ID_CONCEPT);
       let current: EncounterApiResponse | null = null;
       let encounterId: string | null;
+      // PE-249: who reviewed the case and since when, sent only where the organisation has the review queue.
+      let markers: Record<string, string> = {};
       if (review) {
         // Another physician may have completed this review since it was opened —
         // re-check so a second submit can't silently overwrite the first.
         // Best-effort (not transactional), but it closes the common case. The
         // subject's reviews are re-fetched alongside (not reused from load time)
         // so the Encounter ID sequence below is computed on current data.
+        // With the review queue on, the later submission is kept instead (D9),
+        // and the re-read gives the time the hold was taken.
         const [fetched, reviewsNow] = await Promise.all([
           getEncounter(review.ID),
           listVisitsFor(review, ENCOUNTER_TYPE.physicianReviewForm.name),
         ]);
         current = fetched;
-        if (isCompleted(current)) {
+        const decision = decideSubmit(loaded.queueOn, current, viewer, serverNow());
+        if (decision.kind === "refuse") {
           setSubmitError(
             "This review has already been completed by someone else. Go back and reopen it to see the recorded answers.",
           );
           return;
         }
+        markers = decision.markers;
         encounterId =
           readObs<string>(current.observations ?? {}, ENCOUNTER_ID_CONCEPT) ??
           computeNextEncounterId(patientId, "CLR", reviewsNow, review.ID);
@@ -425,6 +525,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
       // (the save replaces observations wholesale — recomputing could change
       // it); a subject without a Patient ID gets none, like the mobile rule.
       if (encounterId) observations[ENCOUNTER_ID_CONCEPT.name] = encounterId;
+      Object.assign(observations, markers);
       // tanuh-webapp#5: whether the clinician agreed with the model, only where the model scored this screening; an
       // organisation without the configuration would reject the unknown concept for the whole submit.
       const modelResult = readModelResult((loaded.screening.observations ?? {}) as Record<string, unknown>);
@@ -471,7 +572,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
           return;
         }
       }
-      navigate("/pending");
+      await leave(next);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       setSubmitError(message);
@@ -488,9 +589,25 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
       const outcome = await bookHighRiskFollowUps(saved, unbooked);
       setUnbooked(outcome.failed);
       setSubmitError(outcome.problem);
-      if (!outcome.problem) navigate("/pending");
+      if (!outcome.problem) await leave(andNext);
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  // PE-249: the holder gives the case back to the queue. A review already over, or no longer theirs, is left alone.
+  const release = async () => {
+    if (!loaded.review) return;
+    setReleasing(true);
+    setReleaseError(null);
+    try {
+      await releaseCase(loaded.review.ID, viewer);
+      if (mounted.current) navigate("/pending");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (mounted.current) setReleaseError(`Could not release the case: ${message}`);
+    } finally {
+      if (mounted.current) setReleasing(false);
     }
   };
 
@@ -498,46 +615,74 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
   // Title the page with the screening's Encounter ID (the same value the list
   // shows as Case ID), falling back to the registration/external ID; subjects
   // with neither get a neutral label rather than the raw subject UUID.
-  const caseLabel =
+  const caseId =
     readObs<string>(loaded.screening.observations as Record<string, unknown>, ENCOUNTER_ID_CONCEPT) ||
-    loaded.subject["External ID"] ||
-    "Patient Review";
+    loaded.subject["External ID"];
+  const caseLabel = caseHeading(caseId, loaded.queueOn);
+  const caseTitle = (
+    <Typography
+      variant="h5"
+      sx={{
+        fontSize: { xs: "1.15rem", sm: "1.5rem" },
+        fontWeight: 700,
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+        whiteSpace: "nowrap",
+      }}
+    >
+      {caseLabel}
+    </Typography>
+  );
 
   return (
     <Stack spacing={3}>
-      <Stack direction="row" alignItems="center" spacing={1}>
-        {onBack && (
-          <Button
-            onClick={onBack}
-            size="large"
-            sx={{
-              minWidth: 0,
-              px: { xs: 1, sm: 1.5 },
-              fontSize: { xs: 24, sm: 28 },
-              lineHeight: 1,
-              flexShrink: 0,
-            }}
-            aria-label="Back"
-          >
-            ←
-          </Button>
-        )}
-        <Typography
-          variant="h5"
-          sx={{
-            fontSize: { xs: "1.15rem", sm: "1.5rem" },
-            fontWeight: 700,
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-          }}
-        >
-          {caseLabel}
-        </Typography>
-        <Box sx={{ flexGrow: 1 }} />
-      </Stack>
+      {loaded.queueOn ? (
+        // PE-250: the case, its review group, who has it in review, and Release case for the holder. The hold pill and
+        // the button go with `notice`, so both leave once the review is saved. On a narrow screen the badge and the
+        // pill wrap under the case, and the button keeps to the right of its line.
+        <Stack direction="row" alignItems="center" sx={{ flexWrap: "wrap", columnGap: 1.5, rowGap: 1 }}>
+          <Stack direction="row" alignItems="center" spacing={1} sx={{ minWidth: 0, maxWidth: "100%" }}>
+            {onBack && <BackButton onBack={onBack} />}
+            {caseTitle}
+          </Stack>
+          {group && <QueueGroupBadge value={group} />}
+          {notice && (
+            <HoldStatusBadge
+              status={holdStatus(loaded.review, viewer, loaded.loadedAt)}
+              usernameSuffix={usernameSuffix}
+              waitingFor={noticeWaitingFor(notice)}
+              withSince
+            />
+          )}
+          {notice?.kind === "mine" && (
+            <Button
+              variant="outlined"
+              disabled={releasing || submitting}
+              onClick={release}
+              sx={{ ml: "auto", flexShrink: 0 }}
+            >
+              {releasing ? "Releasing…" : "Release case"}
+            </Button>
+          )}
+        </Stack>
+      ) : (
+        <Stack direction="row" alignItems="center" spacing={1}>
+          {onBack && <BackButton onBack={onBack} />}
+          {caseTitle}
+          <Box sx={{ flexGrow: 1 }} />
+        </Stack>
+      )}
 
       {loaded.unavailable && <Alert severity="warning">{loaded.unavailable}</Alert>}
+
+      {/* With the queue on, the header names who has the case; a waiting case also says here why it is read-only.
+          `notice` is set only with the queue on. */}
+      {notice?.kind === "waiting" && (
+        <Alert icon={<LockOutlinedIcon fontSize="small" />} severity="info" sx={READ_ONLY_ALERT_SX}>
+          {caseNoticeText(notice)}
+        </Alert>
+      )}
+      {releaseError && <Alert severity="error">{releaseError}</Alert>}
 
       {isLegacy && (
         <Alert severity="warning">
@@ -547,17 +692,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
       )}
 
       {completed && (
-        <Alert
-          icon={<LockOutlinedIcon fontSize="small" />}
-          severity="info"
-          sx={{
-            bgcolor: "grey.100",
-            color: "text.primary",
-            border: "1px solid",
-            borderColor: "grey.300",
-            "& .MuiAlert-icon": { color: "text.secondary" },
-          }}
-        >
+        <Alert icon={<LockOutlinedIcon fontSize="small" />} severity="info" sx={READ_ONLY_ALERT_SX}>
           Read-only — review completed
           {loaded.review?.["Encounter date time"]
             ? ` on ${format(parseISO(loaded.review["Encounter date time"]), "dd MMM yyyy")}`
@@ -565,6 +700,8 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
           .
         </Alert>
       )}
+
+      {loaded.queueOn && <ScreeningSignals screening={loaded.screening} />}
 
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, md: 6 }}>
@@ -577,7 +714,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
           <SymptomsCard screening={loaded.screening} />
         </Grid>
         {/* tanuh-webapp#5: what the high-risk model said, beside the photos. Nothing in the form is filled from it. */}
-        {modelOn && (
+        {modelOn && !loaded.queueOn && (
           <Grid size={{ xs: 12, md: 6 }}>
             <ModelPanel screening={loaded.screening} />
           </Grid>
@@ -618,6 +755,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
               highestRiskDisabled={highestRiskDisabled}
               highestRiskMissing={!readOnly && highestRiskMissing}
               readOnly={readOnly}
+              controls={!caseOnly}
               missing={!readOnly && assessable && !effectiveForm.photoVerdicts[photo.slot]}
               onHighestRiskChange={(checked) =>
                 updateForm({ ...effectiveForm, highestRiskSlot: checked ? photo.slot : null })
@@ -666,136 +804,138 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
         })}
       </Stack>
 
-      <Card variant="outlined">
-        <CardContent>
-          <Stack spacing={2}>
-            <Typography variant="h6">Diagnosis</Typography>
+      {!caseOnly && (
+        <Card variant="outlined">
+          <CardContent>
+            <Stack spacing={2}>
+              <Typography variant="h6">Diagnosis</Typography>
 
-            {/* Classification — auto-computed from the photo verdicts above. */}
-            <Box>
-              <Typography variant="body2" sx={{ mb: 0.5 }}>
-                Suspicious / Non-suspicious
-              </Typography>
-              <Typography
-                variant="h6"
-                color={classification === VERDICT_VALUES.suspicious ? "error.main" : "text.primary"}
-              >
-                {classification || "—"}
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                {limitedMouthFixed
-                  ? "Pre-populated — patient unable to open mouth."
-                  : "Auto-computed from photo verdicts above."}
-              </Typography>
-            </Box>
-
-            {/* Provisional diagnosis — single-select, filtered by classification.
-                Limited-mouth reviews fix it to N/A (read-only). */}
-            {limitedMouthFixed ? (
+              {/* Classification — auto-computed from the photo verdicts above. */}
               <Box>
                 <Typography variant="body2" sx={{ mb: 0.5 }}>
-                  Provisional diagnosis
+                  Suspicious / Non-suspicious
                 </Typography>
-                <Typography variant="h6">{LIMITED_MOUTH_REVIEW.diagnosis}</Typography>
+                <Typography
+                  variant="h6"
+                  color={classification === VERDICT_VALUES.suspicious ? "error.main" : "text.primary"}
+                >
+                  {classification || "—"}
+                </Typography>
                 <Typography variant="caption" color="text.secondary">
-                  Pre-populated — patient unable to open mouth.
+                  {limitedMouthFixed
+                    ? "Pre-populated — patient unable to open mouth."
+                    : "Auto-computed from photo verdicts above."}
                 </Typography>
               </Box>
-            ) : (
+
+              {/* Provisional diagnosis — single-select, filtered by classification.
+                  Limited-mouth reviews fix it to N/A (read-only). */}
+              {limitedMouthFixed ? (
+                <Box>
+                  <Typography variant="body2" sx={{ mb: 0.5 }}>
+                    Provisional diagnosis
+                  </Typography>
+                  <Typography variant="h6">{LIMITED_MOUTH_REVIEW.diagnosis}</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    Pre-populated — patient unable to open mouth.
+                  </Typography>
+                </Box>
+              ) : (
+                <TextField
+                  select
+                  label="Provisional diagnosis"
+                  value={effectiveForm.provisionalDiagnosis}
+                  disabled={readOnly}
+                  required
+                  error={diagnosisMissing}
+                  helperText={diagnosisMissing ? "Select a provisional diagnosis." : ""}
+                  onChange={(e) => {
+                    const dx = e.target.value;
+                    updateForm({
+                      ...effectiveForm,
+                      provisionalDiagnosis: dx,
+                      ...(dx === NON_HOMOGENEOUS_LEUKOPLAKIA ? {} : { provisionalSubType: "" }),
+                    });
+                  }}
+                >
+                  <MenuItem value="">—</MenuItem>
+                  {storedDiagnosisNotInOptions && (
+                    <MenuItem value={effectiveForm.provisionalDiagnosis}>
+                      {effectiveForm.provisionalDiagnosis}
+                    </MenuItem>
+                  )}
+                  {diagnosisOptions.map((a) => (
+                    <MenuItem key={a.uuid} value={a.name}>
+                      {a.name}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
+
+              {/* Dependent sub-type — only for Non-homogeneous leukoplakia. */}
+              {needsSubType && (
+                <TextField
+                  select
+                  label="Provisional diagnosis sub-type"
+                  value={effectiveForm.provisionalSubType}
+                  disabled={readOnly}
+                  required
+                  error={subTypeMissing}
+                  helperText={subTypeMissing ? "Select a sub-type." : ""}
+                  onChange={(e) => updateForm({ ...effectiveForm, provisionalSubType: e.target.value })}
+                >
+                  <MenuItem value="">—</MenuItem>
+                  {loaded.subTypeAnswers.map((a) => (
+                    <MenuItem key={a.uuid} value={a.name}>
+                      {a.name}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
+
+              {/* Risk band — auto-derived from the diagnosis (read-only). */}
+              <Box>
+                <Typography variant="body2" sx={{ mb: 0.5 }}>
+                  High-risk / Low-risk
+                </Typography>
+                <Typography
+                  variant="h6"
+                  color={riskDisplay === RISK.high ? "error.main" : "text.primary"}
+                >
+                  {riskDisplay}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {limitedMouthFixed
+                    ? "Pre-populated — patient unable to open mouth."
+                    : "Auto-derived from the diagnosis."}
+                </Typography>
+              </Box>
+
+              {/* Recommended action — auto-derived from the diagnosis (read-only). */}
+              <Box>
+                <Typography variant="body2" sx={{ mb: 0.5 }}>
+                  Recommended action
+                </Typography>
+                <Typography variant="h6">{actionDisplay}</Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {limitedMouthFixed
+                    ? "Pre-populated — patient unable to open mouth."
+                    : "Auto-derived from the diagnosis."}
+                </Typography>
+              </Box>
+
               <TextField
-                select
-                label="Provisional diagnosis"
-                value={effectiveForm.provisionalDiagnosis}
+                label="Notes for Health Worker / patient"
+                multiline
+                minRows={3}
+                value={effectiveForm.notes}
                 disabled={readOnly}
-                required
-                error={diagnosisMissing}
-                helperText={diagnosisMissing ? "Select a provisional diagnosis." : ""}
-                onChange={(e) => {
-                  const dx = e.target.value;
-                  updateForm({
-                    ...effectiveForm,
-                    provisionalDiagnosis: dx,
-                    ...(dx === NON_HOMOGENEOUS_LEUKOPLAKIA ? {} : { provisionalSubType: "" }),
-                  });
-                }}
-              >
-                <MenuItem value="">—</MenuItem>
-                {storedDiagnosisNotInOptions && (
-                  <MenuItem value={effectiveForm.provisionalDiagnosis}>
-                    {effectiveForm.provisionalDiagnosis}
-                  </MenuItem>
-                )}
-                {diagnosisOptions.map((a) => (
-                  <MenuItem key={a.uuid} value={a.name}>
-                    {a.name}
-                  </MenuItem>
-                ))}
-              </TextField>
-            )}
-
-            {/* Dependent sub-type — only for Non-homogeneous leukoplakia. */}
-            {needsSubType && (
-              <TextField
-                select
-                label="Provisional diagnosis sub-type"
-                value={effectiveForm.provisionalSubType}
-                disabled={readOnly}
-                required
-                error={subTypeMissing}
-                helperText={subTypeMissing ? "Select a sub-type." : ""}
-                onChange={(e) => updateForm({ ...effectiveForm, provisionalSubType: e.target.value })}
-              >
-                <MenuItem value="">—</MenuItem>
-                {loaded.subTypeAnswers.map((a) => (
-                  <MenuItem key={a.uuid} value={a.name}>
-                    {a.name}
-                  </MenuItem>
-                ))}
-              </TextField>
-            )}
-
-            {/* Risk band — auto-derived from the diagnosis (read-only). */}
-            <Box>
-              <Typography variant="body2" sx={{ mb: 0.5 }}>
-                High-risk / Low-risk
-              </Typography>
-              <Typography
-                variant="h6"
-                color={riskDisplay === RISK.high ? "error.main" : "text.primary"}
-              >
-                {riskDisplay}
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                {limitedMouthFixed
-                  ? "Pre-populated — patient unable to open mouth."
-                  : "Auto-derived from the diagnosis."}
-              </Typography>
-            </Box>
-
-            {/* Recommended action — auto-derived from the diagnosis (read-only). */}
-            <Box>
-              <Typography variant="body2" sx={{ mb: 0.5 }}>
-                Recommended action
-              </Typography>
-              <Typography variant="h6">{actionDisplay}</Typography>
-              <Typography variant="caption" color="text.secondary">
-                {limitedMouthFixed
-                  ? "Pre-populated — patient unable to open mouth."
-                  : "Auto-derived from the diagnosis."}
-              </Typography>
-            </Box>
-
-            <TextField
-              label="Notes for Health Worker / patient"
-              multiline
-              minRows={3}
-              value={effectiveForm.notes}
-              disabled={readOnly}
-              onChange={(e) => updateForm({ ...effectiveForm, notes: e.target.value })}
-            />
-          </Stack>
-        </CardContent>
-      </Card>
+                onChange={(e) => updateForm({ ...effectiveForm, notes: e.target.value })}
+              />
+            </Stack>
+          </CardContent>
+        </Card>
+      )}
 
       {submitError && <Alert severity="error">{submitError}</Alert>}
 
@@ -819,22 +959,58 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
               {submitting ? "Booking…" : "Book the follow-ups again"}
             </Button>
           ) : (
-            <Button
-              variant="contained"
-              size="large"
-              disabled={submitting || !canSubmit || saved !== null}
-              onClick={submit}
-              sx={{
-                minWidth: { xs: "100%", sm: 160 },
-                width: { xs: "100%", sm: "auto" },
-              }}
-            >
-              {submitting ? "Submitting…" : "Complete"}
-            </Button>
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={2} sx={{ width: { xs: "100%", sm: "auto" } }}>
+              <Button
+                variant="contained"
+                size="large"
+                disabled={submitting || releasing || !canSubmit || saved !== null}
+                onClick={() => void submit(false)}
+                data-testid="complete-button"
+                sx={{
+                  minWidth: { xs: "100%", sm: 160 },
+                  width: { xs: "100%", sm: "auto" },
+                }}
+              >
+                {submitting && !andNext ? "Submitting…" : "Complete"}
+              </Button>
+              {/* PE-249: where the review queue is on, the physician can go straight on to the next case. */}
+              {loaded.queueOn && (
+                <Button
+                  variant="contained"
+                  size="large"
+                  endIcon={<ArrowForwardIcon />}
+                  disabled={submitting || releasing || !canSubmit || saved !== null}
+                  onClick={() => void submit(true)}
+                  data-testid="complete-and-next-button"
+                  sx={{ width: { xs: "100%", sm: "auto" }, whiteSpace: "nowrap" }}
+                >
+                  {submitting && andNext ? (opening ? "Opening next case…" : "Submitting…") : "Complete and start next review"}
+                </Button>
+              )}
+            </Stack>
           )}
         </Stack>
       )}
     </Stack>
+  );
+}
+
+function BackButton({ onBack }: { onBack: () => void }) {
+  return (
+    <Button
+      onClick={onBack}
+      size="large"
+      sx={{
+        minWidth: 0,
+        px: { xs: 1, sm: 1.5 },
+        fontSize: { xs: 24, sm: 28 },
+        lineHeight: 1,
+        flexShrink: 0,
+      }}
+      aria-label="Back"
+    >
+      ←
+    </Button>
   );
 }
 
@@ -936,21 +1112,16 @@ function ModelPanel({ screening }: { screening: EncounterApiResponse }) {
           High-risk model
         </Typography>
         <DetailRow label="Worker's opinion" value={opinion ?? "—"} />
-        <DetailRow label="Model result" value={<ModelResultBadge value={result} />} />
-        <DetailRow label="Group" value={<CategoryBadge value={group} />} />
         <DetailRow
-          label="Model version"
+          label="Model result"
           value={
-            version ? (
-              <>
-                {version}
-                {version === "stub" && <Chip size="small" label="Test result" data-testid="test-result-label" />}
-              </>
-            ) : (
-              "—"
-            )
+            <>
+              <ModelResultBadge value={result} />
+              {version === "stub" && <Chip size="small" label="Test result" data-testid="test-result-label" />}
+            </>
           }
         />
+        <DetailRow label="Group" value={<CategoryBadge value={group} />} />
         <DetailRow label="Scored at" value={runTime ? format(parseISO(runTime), "dd MMM yyyy, h:mm a") : "—"} />
         {note && (
           <Typography variant="body2" sx={{ mt: 1.5 }} data-testid="model-panel-note">
@@ -1010,6 +1181,7 @@ function PhotoReviewRow({
   highestRiskDisabled,
   highestRiskMissing,
   readOnly,
+  controls,
   missing,
   onHighestRiskChange,
   onQualityChange,
@@ -1023,6 +1195,8 @@ function PhotoReviewRow({
   highestRiskDisabled: boolean;
   highestRiskMissing: boolean;
   readOnly: boolean;
+  // False in the case-only view: the photo shows its image and title, without the review controls.
+  controls: boolean;
   missing: boolean;
   onHighestRiskChange: (checked: boolean) => void;
   onQualityChange: (q: string) => void;
@@ -1042,53 +1216,57 @@ function PhotoReviewRow({
             <Stack spacing={1}>
               <Typography variant="subtitle1">Photo {slot}</Typography>
 
-              {/* Acceptable Quality? — gates the diagnosis below. Defaults to Yes. */}
-              <FormControl disabled={readOnly}>
-                <Typography variant="body2" sx={{ mb: 1, fontWeight: 600 }} color="text.primary">
-                  Acceptable Quality of the photo?
-                </Typography>
-                <RadioGroup row value={quality} onChange={(_, q) => onQualityChange(q)}>
-                  <FormControlLabel value={QUALITY_VALUES.yes} control={<Radio />} label="Yes" />
-                  <FormControlLabel value={QUALITY_VALUES.no} control={<Radio />} label="No" />
-                </RadioGroup>
-              </FormControl>
-
-              {/* Clinician diagnosis — only shown when the photo is acceptable. */}
-              {!notAcceptable && (
-                <FormControl disabled={readOnly} error={missing}>
+              {controls && (
+                <>
+                {/* Acceptable Quality? — gates the diagnosis below. Defaults to Yes. */}
+                <FormControl disabled={readOnly}>
                   <Typography variant="body2" sx={{ mb: 1, fontWeight: 600 }} color="text.primary">
-                    Clinician diagnosis *
+                    Acceptable Quality of the photo?
                   </Typography>
-                  <RadioGroup row value={value} onChange={(_, v) => onChange(v)}>
-                    {verdictAnswers.map((a) => (
-                      <FormControlLabel key={a.uuid} value={a.name} control={<Radio />} label={a.name} />
-                    ))}
+                  <RadioGroup row value={quality} onChange={(_, q) => onQualityChange(q)}>
+                    <FormControlLabel value={QUALITY_VALUES.yes} control={<Radio />} label="Yes" />
+                    <FormControlLabel value={QUALITY_VALUES.no} control={<Radio />} label="No" />
                   </RadioGroup>
-                  {missing && (
-                    <FormHelperText>Clinician diagnosis is required.</FormHelperText>
-                  )}
                 </FormControl>
-              )}
 
-              {/* Highest Risk Photo? — at most one across the set. Once a photo
-                  is flagged the checkbox is hidden on all others. Only meaningful
-                  for an acceptable, suspicious photo, so hide it otherwise. */}
-              {!notAcceptable && value !== VERDICT_VALUES.nonSuspicious && !highestRiskDisabled && (
-                <FormControl error={highestRiskMissing}>
-                  <FormControlLabel
-                    control={
-                      <Checkbox
-                        checked={isHighestRisk}
-                        disabled={readOnly}
-                        onChange={(_, checked) => onHighestRiskChange(checked)}
-                      />
-                    }
-                    label="Highest Risk Photo? *"
-                  />
-                  {highestRiskMissing && (
-                    <FormHelperText>Mark the highest risk photo.</FormHelperText>
-                  )}
-                </FormControl>
+                {/* Clinician diagnosis — only shown when the photo is acceptable. */}
+                {!notAcceptable && (
+                  <FormControl disabled={readOnly} error={missing}>
+                    <Typography variant="body2" sx={{ mb: 1, fontWeight: 600 }} color="text.primary">
+                      Clinician diagnosis *
+                    </Typography>
+                    <RadioGroup row value={value} onChange={(_, v) => onChange(v)}>
+                      {verdictAnswers.map((a) => (
+                        <FormControlLabel key={a.uuid} value={a.name} control={<Radio />} label={a.name} />
+                      ))}
+                    </RadioGroup>
+                    {missing && (
+                      <FormHelperText>Clinician diagnosis is required.</FormHelperText>
+                    )}
+                  </FormControl>
+                )}
+
+                {/* Highest Risk Photo? — at most one across the set. Once a photo
+                    is flagged the checkbox is hidden on all others. Only meaningful
+                    for an acceptable, suspicious photo, so hide it otherwise. */}
+                {!notAcceptable && value !== VERDICT_VALUES.nonSuspicious && !highestRiskDisabled && (
+                  <FormControl error={highestRiskMissing}>
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          checked={isHighestRisk}
+                          disabled={readOnly}
+                          onChange={(_, checked) => onHighestRiskChange(checked)}
+                        />
+                      }
+                      label="Highest Risk Photo? *"
+                    />
+                    {highestRiskMissing && (
+                      <FormHelperText>Mark the highest risk photo.</FormHelperText>
+                    )}
+                  </FormControl>
+                )}
+                </>
               )}
             </Stack>
           </Grid>

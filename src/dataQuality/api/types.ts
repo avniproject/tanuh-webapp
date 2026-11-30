@@ -86,6 +86,10 @@ export interface Context {
   rules: RuleInfo[];
   scored_under: Stamp[];
   districts: Place[];
+  // The record types of a screening and of the photos taken at it, which the daily counts
+  // use to count screenings; both null for a tenant with no photos.
+  screening_record_type: string | null;
+  photo_record_type: string | null;
 }
 
 export interface WorkerRow extends Gates {
@@ -104,6 +108,8 @@ export interface WorkerRow extends Gates {
   trend: Trend | null;
   status: Status | null;
   previous_trust: GateScore | null;
+  // The latest visit date among the worker's records in the period.
+  last_visit_date: string | null;
 }
 
 export interface BandCounts {
@@ -253,4 +259,103 @@ export interface WorkerPeriod extends Gates {
 export interface WorkerPeriodResponse {
   worker_id: string;
   periods: WorkerPeriod[];
+}
+
+export interface TypeCount {
+  records: number;
+  failed: number;
+  unplaced: number;
+}
+
+// One day, or one week of a financial year, of a period's records by visit date. Without a
+// rule filter `failed` counts records that failed any scored rule; with one, `records` counts
+// the records that rule checked and `failed` those it failed. `unplaced` counts records with
+// no taluk. `future` is a day after today in the tenant's zone.
+export interface DayCount extends TypeCount {
+  start: string;
+  end: string;
+  future: boolean;
+  by_type: Record<string, TypeCount>;
+}
+
+export interface DaysInPeriod {
+  grain: Grain;
+  period_start: string;
+  period_end: string;
+  bucket: "day" | "week";
+  // When the last analytics load finished, and the latest arrival time it read.
+  loaded_at: string | null;
+  covered_to: string | null;
+  days: DayCount[];
+}
+
+// The tenant's taluk and village outlines from DQS's map route. Every ring is a list of
+// [longitude, latitude] pairs with the closing point left off. A taluk's `label` is a point
+// inside it to draw its name at, null when its outline has no polygon.
+export type Ring = [number, number][];
+
+export interface TalukOutline {
+  unit_id: string;
+  name: string;
+  rings: Ring[];
+  label: [number, number] | null;
+}
+
+export interface VillageOutline {
+  village_id: string;
+  aliases: string[];
+  name: string;
+  taluk_id: string;
+  rings: Ring[];
+}
+
+export interface MapOutlines {
+  location_version: string;
+  taluks: TalukOutline[];
+  villages: VillageOutline[];
+}
+
+// The records filed in one village in a period, from DQS's villages route, and the ids of the
+// workers who filed them. `name` and `taluk_id` are null when DQS's location master has no
+// row for the village.
+export interface VillageCount {
+  village_id: string;
+  name: string | null;
+  taluk_id: string | null;
+  n_records: number;
+  workers: string[];
+}
+
+export interface VillagesInPeriod {
+  grain: Grain;
+  period_start: string;
+  period_end: string;
+  villages: VillageCount[];
+  unlocated_records: number;
+}
+
+// One record a rule failed, from DQS's failed-records route: why it failed (`message` and the
+// `fields` it was decided on, null for one loaded before DQS kept them) and `link`, where to
+// open it in Avni, null when the tenant names none for its record type.
+export interface FailedRecord {
+  record_id: number;
+  source_record_id: string | null;
+  record_type: string;
+  visit_date: string;
+  received_at: string;
+  message: string | null;
+  fields: Record<string, unknown> | null;
+  link: string | null;
+}
+
+export interface FailedRecordsPage {
+  rule_id: string;
+  worker_id: string;
+  grain: Grain;
+  period_start: string;
+  period_end: string;
+  total: number;
+  page: number;
+  page_size: number;
+  records: FailedRecord[];
 }

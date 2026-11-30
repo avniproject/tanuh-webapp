@@ -7,8 +7,10 @@ import type { IdpDetails } from "./IdpDetails";
 import type { IdpClient } from "./IdpClient";
 import { AuthContext, type AuthState, type MeResponse } from "./authContext";
 import { clearCatchmentCache } from "@/api/impl";
+import { clearCatchment } from "@/api/catchment";
 import { bindEncounterCacheScope, clearEncounterCacheScope } from "@/api/encounters";
 import { clearListStates } from "@/api/listState";
+import { clearReviewDrafts } from "@/forms/reviewDrafts";
 
 async function loadMe(): Promise<MeResponse> {
   const response = await http.get<MeResponse>("/me");
@@ -95,9 +97,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = async () => {
     if (state.status === "ready") {
       clearCatchmentCache();
+      clearCatchment();
       clearEncounterCacheScope();
       clearListStates(window.sessionStorage); // sessionStorage survives the reload below
       clearDrafts(window.localStorage); // unfinished breast forms are dropped on an explicit sign-out (not when a session runs out)
+      clearReviewDrafts(window.sessionStorage); // a review's unsent answers are not the next sign-in's (FW11)
       await state.idp.signOut();
       setState({ status: "loading" });
       window.location.reload();

@@ -1,7 +1,16 @@
 import axios from "axios";
 import { http } from "@/auth/httpClient";
 import {
+  EDGE_AI_VERDICT_CONCEPT,
   ENCOUNTER_ID_CONCEPT,
+  IN_REVIEW_BY_CONCEPT,
+  IN_REVIEW_SINCE_CONCEPT,
+  OCSHR_CALL_MADE_CONCEPT,
+  OCSHR_ERROR_CONCEPT,
+  OCSHR_RESULT_CONCEPT,
+  OCSHR_STATUS_CONCEPT,
+  QC_STATUS_CONCEPT,
+  RANDOM_SAMPLE_ID_CONCEPT,
   MODEL_RESULT_CONCEPT,
   MODEL_RUN_TIME_CONCEPT,
   MODEL_STATUS_CONCEPT,
@@ -18,16 +27,22 @@ import {
   readReviewCategory,
   type WorkerOpinion,
 } from "@/constants/tanuhConcepts";
+import { deriveEdgeVerdict, deriveFlwPositive, type EdgeVerdict } from "./caseSignals";
 import { getConcept, resetConceptCache } from "./concepts";
-import { idbDel, idbGet, idbSet } from "./idbStore";
+import { idbDel, idbGet, idbUpdate } from "./idbStore";
 import { buildScheduledVisitRequest, type ScheduleEncounterBody } from "./scheduledVisit";
 import type { EncounterApiResponse, PagedResponse } from "./types";
 import type { MeResponse } from "@/auth/authContext";
 
 const EPOCH = "2000-01-01T00:00:00.000Z";
 
-// A stored row: the trimmed encounter, plus the worker's opinion worked out before the photo groups are dropped.
-export type CachedEncounter = EncounterApiResponse & { workerOpinion?: WorkerOpinion };
+// A stored row: the trimmed encounter, plus the worker's opinion and the queue's two signals worked out before the
+// photo groups are dropped. edgeVerdict is null when it was derived and there is none.
+export type CachedEncounter = EncounterApiResponse & {
+  workerOpinion?: WorkerOpinion;
+  flwPositive?: boolean;
+  edgeVerdict?: EdgeVerdict | null;
+};
 
 interface ListParams {
   encounterType: string;
@@ -37,7 +52,7 @@ interface ListParams {
   // observation — for a single-select Coded concept that is the answer
   // concept's uuid, not its display name.
   concepts?: Record<string, string>;
-  // Lower bound of the server's lastModified window (inclusive). Defaults to
+  // Lower bound of the server's lastModified window (rows changed strictly after it). Defaults to
   // EPOCH (everything). The delta cache passes its watermark here to fetch only
   // rows changed since the last sweep.
   lastModifiedDateTime?: string;
@@ -151,7 +166,8 @@ export async function listVisitsFor(
 export interface UpsertEncounterBody {
   "Encounter type": string;
   "Subject ID": string;
-  "Encounter date time": string;
+  // null keeps a planned visit planned (a hold write).
+  "Encounter date time": string | null;
   // The PUT overwrites the schedule window with whatever is sent, null
   // included — completing a scheduled visit must send its dates back.
   "Earliest scheduled date"?: string | null;
@@ -194,7 +210,8 @@ export async function submitEncounter(
   return response.data;
 }
 
-/** What a partial update may carry: only the keys sent are changed, and a null observation is removed. */
+// PE-249 (FW3): the fields a PATCH sets. Only the keys sent are changed, and a null observation is removed.
+// The server's privilege check reads the encounter type, so it is always sent.
 export interface PatchEncounterBody {
   "Encounter type": string;
   "Encounter date time"?: string;
@@ -202,9 +219,10 @@ export interface PatchEncounterBody {
 }
 
 /**
- * Changes part of an existing encounter (PATCH /api/encounter/{uuid}, EncounterService.patchEncounter
- * in avni-server). Unlike the PUT in submitEncounter, which replaces the whole observation set and
- * the schedule dates, this leaves alone every observation and field the body does not name.
+ * PATCH /api/encounter/{uuid} (avni-server 18.2 and 18.3, GeneralEncounterApiController): sets only the fields sent.
+ * Observations are merged into the stored ones, and a null value removes one. Unlike the PUT in submitEncounter,
+ * which replaces the whole observation set and the schedule dates, this leaves alone every observation and field
+ * the body does not name. Standalone encounters only: the programme endpoint has no PATCH.
  */
 export async function patchEncounter(uuid: string, body: PatchEncounterBody): Promise<EncounterApiResponse> {
   const response = await http.patch<EncounterApiResponse>(`/api/encounter/${uuid}`, body);
@@ -366,8 +384,8 @@ export function sweepProgramEncounters(encounterType: string): Promise<Encounter
 // window) and merge. First load is a full sweep (cold cache); every load after
 // transfers only the delta.
 //
-// Correctness: the server filters `last_modified_date_time BETWEEN from AND to`
-// (inclusive) ordered oldest-first, so re-requesting from the stored watermark
+// Correctness: the server takes rows with `last_modified_date_time` strictly after
+// from and strictly before to, ordered oldest-first, so re-requesting from the stored watermark
 // (minus a small overlap) and upserting by ID cannot drop a row that ties on a
 // timestamp boundary. Voids arrive in the delta as Voided=true and upsert over
 // the cached copy; the pairing consumers already filter voided. Hard deletes
@@ -380,11 +398,14 @@ export function sweepProgramEncounters(encounterType: string): Promise<Encounter
 // and AI Risk Assessment (PE-96); 3 = + the high-risk model's five values, Place of
 // referral and the worker's opinion (tanuh-webapp#4). PE-136 took Data Quality and AI
 // Risk Assessment out of 3 before it shipped; a smaller set needs no reload, since
-// nothing reads what a stored row carries beyond it. A mismatch below discards the
+// nothing reads what a stored row carries beyond it. 4 = + the review queue's values (PE-249): OCSHR Model Result,
+// Random Sample ID, Egde AI Final Verdict and the In review by / since marker, with the FLW and AI signals derived
+// before the photo groups go. 5 = + OCSHR Call Made, OCSHR Model Status, OCSHR Model Error and QC status (PE-250), so
+// the list can tell a case the OCSHR model will never score from one still pending. A mismatch below discards the
 // persisted rows and the watermark, so the next load is one cold full sweep — the
 // intended migration.
 // ---------------------------------------------------------------------------
-const CACHE_SCHEMA = 3;
+export const CACHE_SCHEMA = 5;
 const CACHED_OBS_REFS = [
   ENCOUNTER_ID_CONCEPT,
   REVIEWED_ORAL_SCREENING_CONCEPT,
@@ -394,8 +415,38 @@ const CACHED_OBS_REFS = [
   MODEL_RUN_TIME_CONCEPT,
   REVIEW_CATEGORY_CONCEPT,
   PLACE_OF_REFERRAL_CONCEPT,
+  OCSHR_RESULT_CONCEPT,
+  RANDOM_SAMPLE_ID_CONCEPT,
+  EDGE_AI_VERDICT_CONCEPT,
+  IN_REVIEW_BY_CONCEPT,
+  IN_REVIEW_SINCE_CONCEPT,
+  OCSHR_CALL_MADE_CONCEPT,
+  OCSHR_STATUS_CONCEPT,
+  OCSHR_ERROR_CONCEPT,
+  QC_STATUS_CONCEPT,
 ] as const;
 const CACHE_OVERLAP_MS = 5 * 60 * 1000;
+// A long read hands over what it has read every this many requests, so it is saved as it goes (PE-304).
+const CHECKPOINT_EVERY = 20;
+// The shared client has no timeout. A request the server never answers fails the read after this long, so a read
+// still running, which every later call waits for, cannot hold the store until the page is reloaded.
+const STORE_REQUEST_TIMEOUT_MS = 120 * 1000;
+
+export function withTimeout<T>(request: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`The server did not answer within ${ms / 1000} s`)), ms);
+    request.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err: unknown) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
 const CACHE_COLD_PAGE_CAP = 200; // ~20k rows; one-time cold-start guard
 const CACHE_PAGE_SIZE = 100;
 // The persisted rows belong to whoever fetched them. Both Tanuh orgs sit on the
@@ -431,7 +482,7 @@ export function clearEncounterCacheScope(): void {
   resetConceptCache();
 }
 
-interface CachedEncounters {
+export interface CachedEncounters {
   schema: number;
   watermark: string; // max "Last modified at" seen so far, ISO
   records: CachedEncounter[];
@@ -460,6 +511,8 @@ export function trimForCache(e: EncounterApiResponse): CachedEncounter {
     ...(e["Enrolment ID"] ? { "Enrolment ID": e["Enrolment ID"] } : {}),
     observations: obs,
     workerOpinion: deriveWorkerOpinion(e.observations ?? {}),
+    flwPositive: deriveFlwPositive(e.observations ?? {}),
+    edgeVerdict: deriveEdgeVerdict(e.observations ?? {}) ?? null,
     audit: {
       "Created at": e.audit?.["Created at"],
       "Created by": e.audit?.["Created by"],
@@ -491,10 +544,11 @@ export async function fetchEncountersSince(
   since: string,
   pageSize: number = CACHE_PAGE_SIZE,
   requestCap: number = CACHE_COLD_PAGE_CAP,
+  onCheckpoint?: (rows: EncounterApiResponse[], watermark: string) => void,
 ): Promise<EncounterApiResponse[]> {
   const fetched = new Map<string, EncounterApiResponse>();
   const read = async (p: { lastModifiedDateTime: string; now?: string; page: number }) => {
-    const res = await list({ ...p, size: pageSize });
+    const res = await withTimeout(list({ ...p, size: pageSize }), STORE_REQUEST_TIMEOUT_MS);
     for (const e of res.content) fetched.set(e.ID, e);
     return res;
   };
@@ -524,16 +578,28 @@ export async function fetchEncountersSince(
     const next = new Date(lastMs - 1).toISOString();
     if (next !== from) {
       from = next;
-      continue;
+    } else {
+      // The whole page shares one millisecond: read all of it on its own, then move past it.
+      await readMillisecond(lastMs);
+      from = new Date(lastMs).toISOString();
     }
-    // The whole page shares one millisecond: read all of it on its own, then move past it.
-    await readMillisecond(lastMs);
-    from = new Date(lastMs).toISOString();
+    // Every row changed at or before `from` has been read: the next request asks for those changed after it.
+    if ((requests + 1) % CHECKPOINT_EVERY === 0) onCheckpoint?.([...fetched.values()], from);
   }
   return [...fetched.values()];
 }
 
-const cachedLayerMemo = new Map<string, { at: number; promise: Promise<CachedEncounter[]> }>();
+// One read per type. A read still running is never dropped or expired: a call during it joins it, and a call after an
+// invalidate (a press, a take, a release, a submit) waits for it to end and then reads the changes (PE-304: such a
+// call used to start a second read of 20,000 screenings beside the first). A finished read is reused for
+// SWEEP_TTL_MS after it ends. `stale` marks a read invalidated since it started. A read that fails, or whose request
+// gets no answer within STORE_REQUEST_TIMEOUT_MS, is not kept.
+interface CachedLayer {
+  promise: Promise<CachedEncounter[]>;
+  settledAt: number | null;
+  stale: boolean;
+}
+const cachedLayerMemo = new Map<string, CachedLayer>();
 
 /**
  * Warm-cache + delta replacement for `sweepEncounters(type)` (unfiltered). Reads
@@ -544,14 +610,26 @@ const cachedLayerMemo = new Map<string, { at: number; promise: Promise<CachedEnc
  */
 export function getCachedEncounters(encounterType: string): Promise<CachedEncounter[]> {
   const memo = cachedLayerMemo.get(encounterType);
-  if (memo && Date.now() - memo.at < SWEEP_TTL_MS) return memo.promise;
-  const promise = Promise.all(SOURCES.map((source) => cachedFromSource(source, encounterType))).then((parts) =>
-    parts.flat(),
+  const running = memo?.settledAt === null;
+  if (memo && !memo.stale && (running || Date.now() - (memo.settledAt ?? 0) < SWEEP_TTL_MS)) return memo.promise;
+  const after = memo && running ? memo.promise.then(noop, noop) : Promise.resolve();
+  const layer: CachedLayer = { settledAt: null, stale: false, promise: Promise.resolve([]) };
+  layer.promise = after
+    .then(() => Promise.all(SOURCES.map((source) => cachedFromSource(source, encounterType))))
+    .then((parts) => parts.flat());
+  layer.promise.then(
+    () => {
+      layer.settledAt = Date.now();
+    },
+    () => {
+      if (cachedLayerMemo.get(encounterType) === layer) cachedLayerMemo.delete(encounterType);
+    },
   );
-  cachedLayerMemo.set(encounterType, { at: Date.now(), promise });
-  promise.catch(() => cachedLayerMemo.delete(encounterType));
-  return promise;
+  cachedLayerMemo.set(encounterType, layer);
+  return layer.promise;
 }
+
+const noop = () => {};
 
 // One source's persisted set + delta. The two sources are separate tables with
 // their own lastModified order, so each keeps its own key and watermark. The
@@ -567,11 +645,27 @@ async function cachedFromSource(source: EncounterSource, encounterType: string):
     // first scoped load in this browser: retire the unscoped v1 store
     if (key && source === "standalone") void idbDel(`${LEGACY_CACHE_KEY_PREFIX}:${encounterType}`);
   }
-  const since =
-    cached.watermark === EPOCH
-      ? EPOCH
-      : new Date(Date.parse(cached.watermark) - CACHE_OVERLAP_MS).toISOString();
-  const fresh = await fetchEncountersSince((p) => listFromSource(source, { encounterType, ...p }), since);
+  return refreshStoredEncounters(
+    cached,
+    (p) => listFromSource(source, { encounterType, ...p }),
+    key ? (next) => void idbUpdate<CachedEncounters>(key, (current) => keepNewerStored(current, next)) : noop,
+  );
+}
+
+/**
+ * What a save leaves stored (PE-304): every tab of the app saves the same stored copy, so a tab whose read started from
+ * an older copy would save it over a newer one, and the next page would catch up every change since (on Tanuh UAT, two
+ * and a half days). A copy that has read further, of the same schema, is kept: undefined writes nothing. Each copy holds
+ * every change up to its watermark, so keeping the newer loses nothing.
+ */
+export function keepNewerStored(current: CachedEncounters | undefined, next: CachedEncounters): CachedEncounters | undefined {
+  if (current?.schema === next.schema && Date.parse(current.watermark) > Date.parse(next.watermark)) return undefined;
+  return next;
+}
+
+// The stored rows with the rows just read laid over them. The watermark is the one given, at a checkpoint, else the
+// latest change seen.
+function mergeStored(cached: CachedEncounters, fresh: EncounterApiResponse[], watermark?: string): CachedEncounters {
   const byId = new Map(cached.records.map((r) => [r.ID, r]));
   let maxLm = Date.parse(cached.watermark);
   for (const e of fresh) {
@@ -579,21 +673,41 @@ async function cachedFromSource(source: EncounterSource, encounterType: string):
     const lm = Date.parse(e.audit?.["Last modified at"] ?? "");
     if (!Number.isNaN(lm) && lm > maxLm) maxLm = lm;
   }
-  const records = [...byId.values()];
-  const next: CachedEncounters = {
+  return {
     schema: CACHE_SCHEMA,
-    watermark: Number.isNaN(maxLm) ? EPOCH : new Date(maxLm).toISOString(),
-    records,
+    watermark: watermark ?? (Number.isNaN(maxLm) ? EPOCH : new Date(maxLm).toISOString()),
+    records: [...byId.values()],
   };
-  if (key) void idbSet(key, next);
-  return records;
 }
 
-// Drop the in-memory memo so the next getCachedEncounters call issues a fresh
-// delta fetch (e.g. right after a review submit). The persistent store is kept —
-// the delta picks up the just-written row via its bumped lastModified.
+/**
+ * The stored set topped up with the rows changed since its watermark (less the overlap), or read from the start when
+ * there is none. Saved as the read goes, every CHECKPOINT_EVERY requests, and at the end, so a read cut short by a
+ * reload or a failure carries on from its last save next time (PE-304).
+ */
+export async function refreshStoredEncounters(
+  stored: CachedEncounters | undefined,
+  list: EncounterLister,
+  save: (next: CachedEncounters) => void,
+): Promise<CachedEncounter[]> {
+  const cached = stored ?? { schema: CACHE_SCHEMA, watermark: EPOCH, records: [] };
+  const since =
+    cached.watermark === EPOCH
+      ? EPOCH
+      : new Date(Date.parse(cached.watermark) - CACHE_OVERLAP_MS).toISOString();
+  const fresh = await fetchEncountersSince(list, since, CACHE_PAGE_SIZE, CACHE_COLD_PAGE_CAP, (read, watermark) =>
+    save(mergeStored(cached, read, watermark)),
+  );
+  const next = mergeStored(cached, fresh);
+  save(next);
+  return next.records;
+}
+
+// Mark the in-memory reads stale so the next getCachedEncounters call issues a fresh
+// delta fetch (e.g. right after a review submit), after any read still running. The
+// persistent store is kept — the delta picks up the just-written row via its bumped lastModified.
 export function invalidateCachedEncounters(): void {
-  cachedLayerMemo.clear();
+  for (const layer of cachedLayerMemo.values()) layer.stale = true;
 }
 
 /**
@@ -658,7 +772,7 @@ function toScreeningInfo(screening: CachedEncounter): LatestScreeningInfo {
 // screenings, a program review with the screenings of its own enrolment — the
 // same scope loadReview and the mobile rules use. Without it an unstamped
 // program review could take a subject's older standalone screening.
-function groupBySubjectAndEnrolment(encounters: EncounterApiResponse[]): Record<string, EncounterApiResponse[]> {
+export function groupBySubjectAndEnrolment(encounters: EncounterApiResponse[]): Record<string, EncounterApiResponse[]> {
   const byScope: Record<string, EncounterApiResponse[]> = {};
   for (const e of encounters) (byScope[`${e["Subject ID"]}|${e["Enrolment ID"] ?? ""}`] ??= []).push(e);
   return byScope;

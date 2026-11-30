@@ -15,12 +15,16 @@ import axios, { AxiosError } from "axios";
 import { boundIdp } from "@/auth/httpClient";
 import type {
   Context,
+  DaysInPeriod,
+  FailedRecordsPage,
   Feeds,
   Grain,
+  MapOutlines,
   RulesInPeriod,
   RuleWorkersPage,
   Status,
   UnitsInPeriod,
+  VillagesInPeriod,
   WorkerHistory,
   WorkerPeriodResponse,
   WorkersPage,
@@ -110,8 +114,59 @@ export const dqsApi = {
       page_size: options.pageSize,
     }),
 
+  // A page of one worker's records that the rule failed in the period, newest first, kept to
+  // one peer group when `peerGroupKey` is given.
+  failedRecords: (
+    grain: Grain,
+    start: string,
+    ruleId: string,
+    workerId: string,
+    options: { peerGroupKey?: string | null; page?: number; pageSize?: number } = {},
+  ) =>
+    get<FailedRecordsPage>(
+      `${period(grain, start)}/rules/${encodeURIComponent(ruleId)}/workers/${encodeURIComponent(workerId)}/records`,
+      { peer_group_key: options.peerGroupKey, page: options.page, page_size: options.pageSize },
+    ),
+
+  // Every worker of a rule, a page of MAX_PAGE_SIZE at a time, as one page.
+  allRuleWorkers: async (grain: Grain, start: string, ruleId: string, options: { unitId?: string | null } = {}) => {
+    const first = await dqsApi.ruleWorkers(grain, start, ruleId, { ...options, pageSize: MAX_PAGE_SIZE });
+    const workers = [...first.workers];
+    for (let page = 2; workers.length < first.total; page++) {
+      const next = await dqsApi.ruleWorkers(grain, start, ruleId, { ...options, page, pageSize: MAX_PAGE_SIZE });
+      if (!next.workers.length) break;
+      workers.push(...next.workers);
+    }
+    return { ...first, page: 1, page_size: workers.length, workers };
+  },
+
+  days: (
+    grain: Grain,
+    start: string,
+    options: {
+      unitId?: string | null;
+      workerId?: string | null;
+      peerGroupKey?: string | null;
+      ruleId?: string | null;
+    } = {},
+  ) =>
+    get<DaysInPeriod>(`${period(grain, start)}/days`, {
+      unit_id: options.unitId,
+      worker_id: options.workerId,
+      peer_group_key: options.peerGroupKey,
+      rule_id: options.ruleId,
+    }),
+
   workerPeriod: (workerId: string, grain: Grain, start: string) =>
     get<WorkerPeriodResponse>(`/scores/workers/${encodeURIComponent(workerId)}/${grain}/${start}`),
+
+  // Each village's records in the period, of one record type when `recordType` is given.
+  villages: (grain: Grain, start: string, recordType?: string | null) =>
+    get<VillagesInPeriod>(`${period(grain, start)}/villages`, { record_type: recordType }),
+
+  // The taluk and village outlines; 404 until the tenant's village boundaries are imported.
+  // DQS lets the browser reuse the map for ten minutes, so switching views does not fetch it.
+  map: () => get<MapOutlines>("/map"),
 
   workerHistory: (workerId: string, grain: Grain) =>
     get<WorkerHistory>(`/scores/workers/${encodeURIComponent(workerId)}/${grain}`),

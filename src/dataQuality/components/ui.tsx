@@ -21,7 +21,7 @@ import ArrowDropUpIcon from "@mui/icons-material/ArrowDropUp";
 import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
 import { DqsError } from "../api/client";
 import type { GateScore, Settings } from "../api/types";
-import { STATUS_LABEL, f2, int } from "../format";
+import { STATUS_LABEL, capitalised, f2, int, shortId } from "../format";
 import type { StatusKey } from "../format";
 import type { Loaded } from "../state";
 import { DQ } from "../tokens";
@@ -144,24 +144,31 @@ export const Muted = ({ children }: { children: ReactNode }) => (
   </Box>
 );
 
+// One rule's failures on a card: its title and dimension, how many records it checked, its
+// failure rate, and its id with the failures counted out in the tooltip.
 export function ReasonCard({
+  ruleId,
   title,
   group,
   records,
+  failures,
+  noun = "records",
   rate,
-  tooltip,
   onClick,
 }: {
+  ruleId: string;
   title: string;
   group: string;
   records: number;
+  failures: number;
+  // What the records the rule checked are called, such as "photos".
+  noun?: string;
   rate: number | null;
-  tooltip?: string;
   onClick?: () => void;
 }) {
   return (
     <ButtonBase
-      title={tooltip}
+      title={`${shortId(ruleId)}: ${int(failures)} of ${int(records)} ${noun} failed`}
       onClick={onClick}
       sx={{
         display: "grid",
@@ -181,7 +188,7 @@ export function ReasonCard({
           {title}
         </Typography>
         <Typography sx={{ fontSize: 10, color: DQ.textSubtle }}>
-          {group} • {int(records)} Records
+          {group} • {int(records)} {capitalised(noun)}
         </Typography>
       </Box>
       <Box sx={{ borderLeft: `1px solid ${DQ.border}`, pl: 1, minWidth: 58, color: DQ.danger }}>
@@ -316,16 +323,34 @@ export function PlainSelect({
 
 // What a panel shows while its data loads, when DQS has nothing stored for the period, and
 // when the call failed.
+// What a load shows: a spinner while it is loading, the `empty` text for a 404, the error for
+// any other failure, and otherwise `children` of its value. The spinner is centred in a box
+// sized by `reserve`, which callers set to about the height of what will replace it, so that
+// the page does not jump when the value arrives.
 export function Pending<T>({
   loaded,
   empty,
+  reserve,
   children,
 }: {
   loaded: Loaded<T>;
   empty?: string;
+  reserve?: SxProps<Theme>;
   children: (value: T) => ReactNode;
 }) {
-  if (loaded.state === "loading") return <CircularProgress size={20} />;
+  if (loaded.state === "loading")
+    return (
+      <Box
+        role="status"
+        aria-label="Loading"
+        sx={[
+          { display: "flex", alignItems: "center", justifyContent: "center", width: "100%", minHeight: 48 },
+          ...(Array.isArray(reserve) ? reserve : [reserve]),
+        ]}
+      >
+        <CircularProgress size={24} sx={{ color: DQ.brand }} />
+      </Box>
+    );
   if (loaded.state === "error") {
     const error = loaded.error;
     if (error instanceof DqsError && error.status === 404)
