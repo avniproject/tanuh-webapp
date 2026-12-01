@@ -19,10 +19,16 @@ import { DQ } from "../tokens";
 // close in lightness to the danger red for the two to be told apart without colour.
 const PASSED = "#8fc3c5";
 
+// Hides the table from sight and keeps it for screen readers. It goes on a wrapping block,
+// because a table grows to fit its content whatever width it is given. The sizes are strings
+// because sx reads a width of 1 as 100% and a margin of -1 as one spacing unit.
 const HIDDEN = {
   position: "absolute",
-  width: 1,
-  height: 1,
+  width: "1px",
+  height: "1px",
+  margin: "-1px",
+  padding: 0,
+  border: 0,
   overflow: "hidden",
   clip: "rect(0 0 0 0)",
   whiteSpace: "nowrap",
@@ -112,24 +118,26 @@ export function DailyBars({
         })}
         <line stroke={DQ.borderStrong} x1={l} x2={l + pw} y1={t + ph} y2={t + ph} />
       </svg>
-      <Box component="table" sx={HIDDEN}>
-        <caption>{noun[0].toUpperCase() + noun.slice(1)} by {unit}</caption>
-        <thead>
-          <tr>
-            <th scope="col">{found.bucket === "day" ? "Day" : "Week starting"}</th>
-            <th scope="col">{noun[0].toUpperCase() + noun.slice(1)}</th>
-            <th scope="col">Failing</th>
-          </tr>
-        </thead>
-        <tbody>
-          {bars.map((bar) => (
-            <tr key={bar.day.start}>
-              <th scope="row">{dayMonth(bar.day.start)}</th>
-              <td>{bar.day.future ? "Not yet" : bar.records}</td>
-              <td>{bar.day.future ? "" : bar.failed}</td>
+      <Box sx={HIDDEN}>
+        <table>
+          <caption>{noun[0].toUpperCase() + noun.slice(1)} by {unit}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{found.bucket === "day" ? "Day" : "Week starting"}</th>
+              <th scope="col">{noun[0].toUpperCase() + noun.slice(1)}</th>
+              <th scope="col">Failing</th>
             </tr>
-          ))}
-        </tbody>
+          </thead>
+          <tbody>
+            {bars.map((bar) => (
+              <tr key={bar.day.start}>
+                <th scope="row">{dayMonth(bar.day.start)}</th>
+                <td>{bar.day.future ? "Not yet" : bar.records}</td>
+                <td>{bar.day.future ? "" : bar.failed}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </Box>
     </Stack>
   );
