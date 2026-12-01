@@ -22,6 +22,8 @@ export function DashboardProvider({ children }: { children: (loaded: Loaded<Cont
     const spans = [...(context.periods[grain] ?? [])].sort((a, b) => b.start.localeCompare(a.start));
     const asked = params.get("period");
     const index = Math.max(0, spans.findIndex((one) => one.start === asked));
+    const wanted = params.get("visit");
+    const visit = context.visit_types.some((one) => one.key === wanted) ? wanted : null;
     return {
       context,
       rules: Object.fromEntries(context.rules.map((rule) => [rule.rule_id, rule])),
@@ -36,6 +38,15 @@ export function DashboardProvider({ children }: { children: (loaded: Loaded<Cont
           if (start) next.set("period", start);
           else next.delete("period");
           for (const name of ["page", "worker", "rpage"]) next.delete(name);
+          return next;
+        }),
+      visit,
+      setVisit: (nextVisit) =>
+        setParams((current) => {
+          const next = new URLSearchParams(current);
+          if (nextVisit) next.set("visit", nextVisit);
+          else next.delete("visit");
+          for (const name of ["page", "rpage"]) next.delete(name);
           return next;
         }),
     };

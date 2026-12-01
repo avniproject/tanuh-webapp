@@ -99,19 +99,29 @@ export const dqsApi = {
 
   units: (grain: Grain, start: string) => get<UnitsInPeriod>(`${period(grain, start)}/units`),
 
-  rules: (grain: Grain, start: string, options: { unitId?: string | null; feeds?: Feeds[] } = {}) =>
-    get<RulesInPeriod>(`${period(grain, start)}/rules`, { unit_id: options.unitId, feeds: options.feeds }),
+  // `recordType` keeps the rules that run on that visit type and counts only its records.
+  rules: (
+    grain: Grain,
+    start: string,
+    options: { unitId?: string | null; feeds?: Feeds[]; recordType?: string | null } = {},
+  ) =>
+    get<RulesInPeriod>(`${period(grain, start)}/rules`, {
+      unit_id: options.unitId,
+      feeds: options.feeds,
+      record_type: options.recordType,
+    }),
 
   ruleWorkers: (
     grain: Grain,
     start: string,
     ruleId: string,
-    options: { unitId?: string | null; page?: number; pageSize?: number } = {},
+    options: { unitId?: string | null; page?: number; pageSize?: number; recordType?: string | null } = {},
   ) =>
     get<RuleWorkersPage>(`${period(grain, start)}/rules/${encodeURIComponent(ruleId)}/workers`, {
       unit_id: options.unitId,
       page: options.page,
       page_size: options.pageSize,
+      record_type: options.recordType,
     }),
 
   // A page of one worker's records that the rule failed in the period, newest first, kept to
@@ -129,7 +139,12 @@ export const dqsApi = {
     ),
 
   // Every worker of a rule, a page of MAX_PAGE_SIZE at a time, as one page.
-  allRuleWorkers: async (grain: Grain, start: string, ruleId: string, options: { unitId?: string | null } = {}) => {
+  allRuleWorkers: async (
+    grain: Grain,
+    start: string,
+    ruleId: string,
+    options: { unitId?: string | null; recordType?: string | null } = {},
+  ) => {
     const first = await dqsApi.ruleWorkers(grain, start, ruleId, { ...options, pageSize: MAX_PAGE_SIZE });
     const workers = [...first.workers];
     for (let page = 2; workers.length < first.total; page++) {

@@ -83,7 +83,7 @@ const PAGE_SIZE = 10;
 const GROUPS: GateGroup[] = ["Sufficiency", "Genuineness", "Fidelity"];
 
 export function Dimensions() {
-  const { grain, span } = useDashboard();
+  const { grain, span, visit } = useDashboard();
   const unitParam = useParam("unit");
   const gateParam = useParam("gate");
   const ruleParam = useParam("rule");
@@ -93,8 +93,9 @@ export function Dimensions() {
   const units = useLoad(() => dqsApi.units(grain, start), [grain, start], !!span);
   const seek = ruleParam && !unitParam ? ruleParam : null;
   const busiest = useLoad(
-    () => (seek ? dqsApi.allRuleWorkers(grain, start, seek).then(busiestTaluk) : Promise.resolve(null)),
-    [grain, start, seek],
+    () =>
+      seek ? dqsApi.allRuleWorkers(grain, start, seek, { recordType: visit }).then(busiestTaluk) : Promise.resolve(null),
+    [grain, start, seek, visit],
     !!span,
   );
 
@@ -214,11 +215,11 @@ function Reasons({
   onGate: (gate: GateGroup) => void;
   onRule: (rule: string) => void;
 }) {
-  const { grain, span, rules: infos } = useDashboard();
+  const { grain, span, rules: infos, visit } = useDashboard();
   const start = span!.start;
   const found = useLoad(
-    () => dqsApi.rules(grain, start, { unitId: unit.unit_id, feeds: GROUP_FEEDS[gate] }),
-    [grain, start, unit.unit_id, gate],
+    () => dqsApi.rules(grain, start, { unitId: unit.unit_id, feeds: GROUP_FEEDS[gate], recordType: visit }),
+    [grain, start, unit.unit_id, gate, visit],
   );
   const loaded = found.state === "ok" ? found.value.rules : null;
   // A rule is listed with its failures when it checked at least one record in the taluk and
@@ -321,14 +322,14 @@ function Reasons({
 }
 
 function RuleWorkers({ rule, unit }: { rule: RuleFailures; unit: UnitRow }) {
-  const { grain, span, context, rules: infos } = useDashboard();
+  const { grain, span, context, rules: infos, visit } = useDashboard();
   const go = useGo();
   const pageParam = useParam("rpage");
   const setParams = useSetParams();
   const start = span!.start;
   const found = useLoad(
-    () => dqsApi.allRuleWorkers(grain, start, rule.rule_id, { unitId: unit.unit_id }),
-    [grain, start, rule.rule_id, unit.unit_id],
+    () => dqsApi.allRuleWorkers(grain, start, rule.rule_id, { unitId: unit.unit_id, recordType: visit }),
+    [grain, start, rule.rule_id, unit.unit_id, visit],
   );
   const title = rule.title || infos[rule.rule_id]?.title || rule.rule_id;
   const taluk = unit.name || unit.unit_id;
@@ -456,7 +457,7 @@ function RuleWorkers({ rule, unit }: { rule: RuleFailures; unit: UnitRow }) {
 // The rule's failing and passing records in the taluk, day by day. A batch rule is measured
 // over a worker's whole period and has no per-record outcome, so it gets no chart.
 function RuleDays({ rule, unit, noun }: { rule: RuleFailures; unit: UnitRow; noun: string }) {
-  const { grain, span } = useDashboard();
+  const { grain, span, visit } = useDashboard();
   const start = span!.start;
   const days = useLoad(
     () => dqsApi.days(grain, start, { unitId: unit.unit_id, ruleId: rule.rule_id }),
@@ -468,7 +469,7 @@ function RuleDays({ rule, unit, noun }: { rule: RuleFailures; unit: UnitRow; nou
         Failures by {grain === "year" ? "Week" : "Day"}
       </Typography>
       <Pending loaded={days} reserve={{ aspectRatio: "760 / 170" }} empty={`No ${noun} in this period.`}>
-        {(found) => <DailyBars found={found} mode="rule" noun={noun} height={140} />}
+        {(found) => <DailyBars found={found} mode="rule" counted={{ only: visit }} noun={noun} height={140} />}
       </Pending>
     </Box>
   );

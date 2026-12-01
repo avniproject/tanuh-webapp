@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { DayCount } from "./api/types";
-import { latestDay, levelOf, shownCounts } from "./days";
+import type { Context, DayCount } from "./api/types";
+import { latestDay, levelOf, shownCounts, visitName, visits } from "./days";
 
 const day = (start: string, future = false): DayCount => ({
   start,
@@ -16,6 +16,19 @@ const day = (start: string, future = false): DayCount => ({
 });
 
 describe("shownCounts", () => {
+  it("adds up the record types it is given, counting nothing for one the day has none of", () => {
+    expect(shownCounts(day("2026-11-24"), { among: ["oral_screening", "oral_image", "cbac"] })).toEqual({
+      records: 30,
+      failed: 7,
+      unplaced: 4,
+    });
+    expect(shownCounts(day("2026-11-24"), { among: ["oral_screening"] })).toEqual({
+      records: 10,
+      failed: 3,
+      unplaced: 1,
+    });
+  });
+
   it("counts one record type alone, and nothing when the day has none of it", () => {
     expect(shownCounts(day("2026-11-24"), { only: "oral_screening", leaveOut: "oral_image" })).toEqual({
       records: 10,
@@ -53,5 +66,35 @@ describe("levelOf", () => {
     expect(levelOf(1, 14)).toBe(1);
     expect(levelOf(14, 14)).toBe(4);
     expect(levelOf(3, 0)).toBe(0);
+  });
+});
+
+describe("visits", () => {
+  const context = {
+    photo_record_type: "oral_image",
+    visit_types: [
+      { key: "oral_screening", label: "Oral screening" },
+      { key: "breast_cancer_screening", label: "Breast cancer screening" },
+    ],
+  } as Context;
+
+  it("counts the selected visit type alone", () => {
+    expect(visits(context, "breast_cancer_screening")).toEqual({ only: "breast_cancer_screening" });
+  });
+
+  it("counts the tenant's visit types when none is selected", () => {
+    expect(visits(context, null)).toEqual({ among: ["oral_screening", "breast_cancer_screening"] });
+  });
+});
+
+describe("visitName", () => {
+  it("drops the explanation in brackets", () => {
+    expect(visitName("Breast cancer screening (Avni Breast Cancer Screening Questionnaire)")).toBe(
+      "Breast cancer screening",
+    );
+  });
+
+  it("leaves a label without one as it is", () => {
+    expect(visitName("Registration")).toBe("Registration");
   });
 });

@@ -2,9 +2,11 @@
 // can be tested on its own. Nothing here scores: every number is a count DQS's days route
 // returned.
 //
-// `shownCounts` is one bucket's counts kept to one record type, or with one left out, and
-// `screenings` is what a tenant's screenings are, which is how the Health Check and the worker
-// profile count them. `latestDay` is the last bucket that is not in the future. `levelOf` is
+// `shownCounts` is one bucket's counts kept to one record type, to a set of them, or with one
+// left out, and
+// `visits` is what the selected visit type counts, which is how the Health Check and the
+// worker profile count records. `visitName` is a visit type's label without its explanation
+// in brackets. `latestDay` is the last bucket that is not in the future. `levelOf` is
 // the shade step a cell of the week strip is drawn in.
 
 import type { Context, DayCount, TypeCount } from "./api/types";
@@ -14,14 +16,26 @@ export interface Counted {
   only?: string | null;
   // A record type not to count when `only` is null.
   leaveOut?: string | null;
+  // The record types to count, added up, when `only` is null; it takes the place of
+  // `leaveOut`.
+  among?: string[] | null;
 }
 
 const NONE: TypeCount = { records: 0, failed: 0, unplaced: 0 };
 
 // A bucket's counts of the record type `only` names, or without the records of `leaveOut`, or
 // all of them.
-export function shownCounts(day: DayCount, { only = null, leaveOut = null }: Counted = {}): TypeCount {
+export function shownCounts(day: DayCount, { only = null, leaveOut = null, among = null }: Counted = {}): TypeCount {
   if (only) return day.by_type[only] ?? NONE;
+  if (among) {
+    return among.reduce(
+      (sum, key) => {
+        const one = day.by_type[key] ?? NONE;
+        return { records: sum.records + one.records, failed: sum.failed + one.failed, unplaced: sum.unplaced + one.unplaced };
+      },
+      { ...NONE },
+    );
+  }
   const left = leaveOut ? day.by_type[leaveOut] : undefined;
   if (!left) return { records: day.records, failed: day.failed, unplaced: day.unplaced };
   return {
@@ -44,7 +58,14 @@ export function levelOf(count: number, busiest: number, steps = 4): number {
   return Math.max(1, Math.ceil((count / busiest) * steps));
 }
 
-// The screening record type alone when the tenant names one, else every type but the photos.
-export function screenings(context: Context): Counted {
-  return { only: context.screening_record_type, leaveOut: context.photo_record_type };
+// The selected visit type alone, or every visit type when none is selected: the tenant's
+// configured visit types, which DQS lists in the context.
+export function visits(context: Context, visit: string | null): Counted {
+  return visit ? { only: visit } : { among: context.visit_types.map((one) => one.key) };
+}
+
+// "Breast cancer screening (Avni Breast Cancer Screening Questionnaire)" is shown as
+// "Breast cancer screening".
+export function visitName(label: string): string {
+  return label.replace(/\s*\(.*\)\s*$/, "");
 }

@@ -20,6 +20,7 @@ const SECTIONS: [string, string][] = [
   ["g-status", "Statuses"],
   ["g-taluk", "Taluk scores"],
   ["g-nm", "Not measured"],
+  ["g-visit", "Visit type"],
   ["g-map", "The maps"],
   ["g-src", "Where the numbers come from"],
 ];
@@ -213,6 +214,15 @@ export function Guide() {
             no images were sent. A rule marked Not scored is measured and reported but does not count towards any
             score. A dimension is Not measured when none of its
             rules had enough records to score, and a gate is Not measured when none of its dimensions was.
+          </p>
+
+          <h3 id="g-visit">Visit type</h3>
+          <p>
+            The visit type at the top, such as oral or breast cancer screening, keeps the daily activity, the maps, the
+            rules and their failure counts to that kind of visit. The visit types are the record types the programme has set up as
+            visits, such as oral and breast cancer screening; with all of them selected, all of those visits are counted. It does
+            not change any score: a worker's DQ score, gates and status are always
+            over everything they recorded in the period.
           </p>
 
           <h3 id="g-map">The maps</h3>
