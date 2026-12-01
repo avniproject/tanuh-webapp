@@ -70,6 +70,19 @@ const PAGE_SIZE = 10;
 // another view is named.
 const seen = new Map<string, WorkerRow>();
 
+// A trend status needs several scored periods of the grain, which a year view never has, so
+// the year view shows only whether the period was Insufficient.
+const tracksTrends = (grain: string) => grain !== "year";
+
+// The pill for a worker row's status, with how many of the trend window's scored periods the
+// worker has beside Too Early to Tell.
+function rowStatus(row: WorkerRow, window: number | undefined) {
+  return {
+    status: row.status ? STATUS_KEY[row.status] : null,
+    detail: row.status === "too_early" && window ? `${row.scored_periods} of ${window}` : undefined,
+  };
+}
+
 export function Workers() {
   const { grain, span, context } = useDashboard();
   const taluk = useParam("taluk");
@@ -102,11 +115,18 @@ export function Workers() {
     : first
       ? { workerId: first.worker_id, group: groupOf(first.peer_group_key) }
       : null;
+  const trends = tracksTrends(grain);
   const chips: [StatusKey | null, string][] = [
     [null, "All"],
-    ["low", STATUS_LABEL.low],
-    ["high", STATUS_LABEL.high],
-    ["slip", STATUS_LABEL.slip],
+    ...(trends
+      ? ([
+          ["low", STATUS_LABEL.low],
+          ["high", STATUS_LABEL.high],
+          ["slip", STATUS_LABEL.slip],
+          ["flat", STATUS_LABEL.flat],
+          ["early", STATUS_LABEL.early],
+        ] as [StatusKey, string][])
+      : []),
     ["ins", STATUS_LABEL.ins],
   ];
 
@@ -160,7 +180,7 @@ export function Workers() {
                         <TableCell>Sufficiency</TableCell>
                         <TableCell title="Provenance confidence">Genuineness</TableCell>
                         <TableCell>Fidelity</TableCell>
-                        <TableCell>Status</TableCell>
+                        {trends && <TableCell>Status</TableCell>}
                         <TableCell>Last Record</TableCell>
                       </TableRow>
                     </TableHead>
@@ -180,13 +200,15 @@ export function Workers() {
                             <TableCell><GateCell gate={row.sufficiency} insufficient={row.insufficient} /></TableCell>
                             <TableCell><GateCell gate={row.provenance_confidence} insufficient={row.insufficient} /></TableCell>
                             <TableCell><GateCell gate={row.quality} insufficient={row.insufficient} /></TableCell>
-                            <TableCell><StatusPill status={row.status ? STATUS_KEY[row.status] : null} /></TableCell>
+                            {trends && (
+                              <TableCell><StatusPill {...rowStatus(row, context.settings?.trend_window)} /></TableCell>
+                            )}
                             <TableCell>{row.last_visit_date ? dayMonth(row.last_visit_date) : "—"}</TableCell>
                           </ClickRow>
                         ))
                       ) : (
                         <TableRow>
-                          <TableCell colSpan={8} sx={{ color: DQ.textSubtle }}>No workers match these filters.</TableCell>
+                          <TableCell colSpan={trends ? 8 : 7} sx={{ color: DQ.textSubtle }}>No workers match these filters.</TableCell>
                         </TableRow>
                       )}
                     </TableBody>
@@ -313,7 +335,16 @@ function Profile({ workerId, group }: { workerId: string; group: string | null }
       <Stack direction="row" spacing={2} useFlexGap flexWrap="wrap" alignItems="center" sx={{ pb: 2, borderBottom: `1px solid ${DQ.border}` }}>
         {tag("Volume", scored ? int(scored.n_records) : "0")}
         {tag("Last Activity", last ? periodShort(grain, last) : "—")}
-        <StatusPill status={insufficient ? "ins" : scored?.trend ? STATUS_KEY[scored.trend] : null} />
+        {insufficient ? (
+          <StatusPill status="ins" />
+        ) : (
+          tracksTrends(grain) &&
+          (row ? (
+            <StatusPill {...rowStatus(row, context.settings?.trend_window)} />
+          ) : (
+            scored?.trend && <StatusPill status={STATUS_KEY[scored.trend]} />
+          ))
+        )}
       </Stack>
       <Pending loaded={period} reserve={{ minHeight: 200 }} empty={`No records in ${periodLabel(grain, span!)}.`}>
         {() =>

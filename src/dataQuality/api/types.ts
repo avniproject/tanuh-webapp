@@ -4,7 +4,10 @@
 export type Grain = "week" | "month" | "year";
 export type Band = "high" | "mid" | "low";
 export type Trend = "consistently_low" | "recent_slip" | "consistently_high";
-export type Status = Trend | "insufficient";
+// A worker's status: one of the three trends, `no_clear_trend` once they have the trend window's
+// scored periods and none of them, `too_early` while they have fewer, or `insufficient` when
+// this period has too few records to score.
+export type Status = Trend | "no_clear_trend" | "too_early" | "insufficient";
 export type Feeds = "sufficiency" | "provenance" | "suspicion" | "quality";
 
 // One gate's score: `score` is 0-100, `scale` is the same on 1-5, `low` and `high` are the
@@ -107,6 +110,8 @@ export interface WorkerRow extends Gates {
   provenance_not_measured: boolean | null;
   trend: Trend | null;
   status: Status | null;
+  // The worker's scored periods at this grain up to this one, shown beside "Too Early to Tell".
+  scored_periods: number;
   previous_trust: GateScore | null;
   // The latest visit date among the worker's records in the period.
   last_visit_date: string | null;

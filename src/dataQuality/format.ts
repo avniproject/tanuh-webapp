@@ -80,23 +80,29 @@ export function dimensionName(id: string): string {
 // A rule id without its tenant prefix: "samvit:ORAL-006" is shown as "ORAL-006".
 export const shortId = (id: string) => id.replace(/^[a-z]+:/, "");
 
-export type StatusKey = "low" | "high" | "slip" | "ins";
+export type StatusKey = "low" | "high" | "slip" | "flat" | "early" | "ins";
 export const STATUS_KEY: Record<Status, StatusKey> = {
   consistently_low: "low",
   consistently_high: "high",
   recent_slip: "slip",
+  no_clear_trend: "flat",
+  too_early: "early",
   insufficient: "ins",
 };
 export const STATUS_OF_KEY: Record<StatusKey, Status> = {
   low: "consistently_low",
   high: "consistently_high",
   slip: "recent_slip",
+  flat: "no_clear_trend",
+  early: "too_early",
   ins: "insufficient",
 };
 export const STATUS_LABEL: Record<StatusKey, string> = {
   low: "Consistently Low",
   high: "Consistently High",
   slip: "Recent Slip",
+  flat: "No Clear Trend",
+  early: "Too Early to Tell",
   ins: "Insufficient",
 };
 

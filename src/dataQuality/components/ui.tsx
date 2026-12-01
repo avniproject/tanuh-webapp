@@ -59,20 +59,25 @@ const PILL: Record<StatusKey, { bg: string; fg: string }> = {
   low: { bg: DQ.dangerSubtle, fg: DQ.danger },
   high: { bg: DQ.brandSubtle, fg: DQ.brand },
   slip: { bg: DQ.warningSubtle, fg: DQ.warning },
+  flat: { bg: DQ.surfaceMuted, fg: DQ.textMuted },
+  early: { bg: DQ.surfaceSubtle, fg: DQ.textSubtle },
   ins: { bg: DQ.surfaceDisabled, fg: DQ.textMuted },
 };
 
-export function StatusPill({ status }: { status: StatusKey | null }) {
+// A worker's status as a pill. `detail` follows the label, such as "2 of 4" beside Too Early
+// to Tell. A row with no status, which the API gives only to a period that is neither
+// insufficient nor scored, shows a dash.
+export function StatusPill({ status, detail }: { status: StatusKey | null; detail?: string }) {
   if (!status)
     return (
       <Typography variant="caption" sx={{ color: DQ.textDisabled, whiteSpace: "nowrap" }}>
-        No status
+        —
       </Typography>
     );
   return (
     <Chip
       size="small"
-      label={STATUS_LABEL[status]}
+      label={detail ? `${STATUS_LABEL[status]} · ${detail}` : STATUS_LABEL[status]}
       sx={{ bgcolor: PILL[status].bg, "& .MuiChip-label": { color: PILL[status].fg, fontWeight: 400 } }}
     />
   );
