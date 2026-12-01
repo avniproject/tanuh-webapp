@@ -17,6 +17,7 @@ import HelpIcon from "@mui/icons-material/HelpOutline";
 import { DqsError, MAX_PAGE_SIZE, dqsApi } from "./api/client";
 import type { Grain, WorkerRow } from "./api/types";
 import { FilterChip, PlainSelect } from "./components/ui";
+import { visitName } from "./days";
 import { STATUS_KEY, STATUS_LABEL, periodLabel } from "./format";
 import { withPeriod } from "./navigation";
 import type { View } from "./navigation";
@@ -61,7 +62,7 @@ export function DataQualityLayout() {
 }
 
 function Frame() {
-  const { context, grain, span, spans, select } = useDashboard();
+  const { context, grain, span, spans, select, visit, setVisit } = useDashboard();
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const [downloading, setDownloading] = useState(false);
@@ -88,6 +89,17 @@ function Frame() {
           ))}
         </Stack>
         <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
+          {context.visit_types.length > 1 && (
+            <PlainSelect
+              label="Visit type"
+              value={visit ?? ""}
+              onChange={(next) => setVisit(next || null)}
+              options={[
+                { value: "", label: "All visit types" },
+                ...context.visit_types.map((one) => ({ value: one.key, label: visitName(one.label) })),
+              ]}
+            />
+          )}
           {span && (
             <PlainSelect
               label="Period"

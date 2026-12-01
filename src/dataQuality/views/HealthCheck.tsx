@@ -10,8 +10,10 @@
 // The KPIs and the map's workers come from one read of the period's workers from DQS's workers
 // route; the KPIs are its counts for the period and the one before it. The two lists are read
 // with the route's band and order filters, which see every worker however many there are.
-// The daily activity is DQS's days route, counting screenings, which is what Records Assessed
-// counts in practice: a worker's busiest record type other than the photos.
+// The daily activity is DQS's days route, counting the visits of the selected visit type, or
+// every visit but the photos; Records Assessed counts the same visits, for the period and the
+// one before it, so that the two agree. The other KPIs, the lists and the scores are over every
+// visit type.
 // The lowest and highest lists are the first five Low-band workers in ascending TrustIndex and
 // the first five High-band workers in descending TrustIndex. The reasons are the period's
 // rules that count towards a score, ordered by failures.
@@ -32,7 +34,7 @@ import {
   Typography,
 } from "@mui/material";
 import { DqsError, MAX_PAGE_SIZE, dqsApi } from "../api/client";
-import type { Grain, RuleFailures, WorkerRow, WorkersPage } from "../api/types";
+import type { Context, DaysInPeriod, Grain, RuleFailures, WorkerRow, WorkersPage } from "../api/types";
 import { DailyBars } from "../components/DailyBars";
 import { TalukMap } from "../components/TalukMap";
 import { Freshness } from "../components/Freshness";
@@ -48,7 +50,7 @@ import {
   TABLE_SX,
   TrustCell,
 } from "../components/ui";
-import { latestDay, screenings, shownCounts } from "../days";
+import { latestDay, shownCounts, visitName, visits } from "../days";
 import {
   GATE_GROUP,
   PERIOD_NOUN,
@@ -68,7 +70,7 @@ import type { Loaded } from "../state";
 import { DQ } from "../tokens";
 
 export function HealthCheck() {
-  const { grain, span, context } = useDashboard();
+  const { grain, span, context, visit } = useDashboard();
   const go = useGo();
   const start = span?.start ?? "";
   const everyone = useLoad(() => dqsApi.workers(grain, start, { pageSize: MAX_PAGE_SIZE }), [grain, start], !!span);
@@ -82,7 +84,7 @@ export function HealthCheck() {
     [grain, start],
     !!span,
   );
-  const rules = useLoad(() => dqsApi.rules(grain, start), [grain, start], !!span);
+  const rules = useLoad(() => dqsApi.rules(grain, start, { recordType: visit }), [grain, start, visit], !!span);
   const layout = useParam("layout") === "list" ? "list" : "map";
   const setParams = useSetParams();
   // The outlines change only with a new location version, so they are read once; the bands
@@ -203,7 +205,7 @@ export function HealthCheck() {
       >
         <Heading>Top Reason for Poor Quality</Heading>
         <Typography variant="caption" sx={{ color: DQ.textMuted }}>
-          Across all workers · {periodLabel(grain, span)}
+          Across all workers · {visitLabel(context, visit)} · {periodLabel(grain, span)}
         </Typography>
         <Pending loaded={rules} reserve={{ minHeight: 280 }}>{(found) => <TopReasons rules={found.rules} />}</Pending>
       </Stack>
@@ -211,11 +213,17 @@ export function HealthCheck() {
   );
 }
 
+// "All visit types", or the selected visit type's name.
+function visitLabel(context: Context, visit: string | null): string {
+  const found = context.visit_types.find((one) => one.key === visit);
+  return found ? visitName(found.label) : "All visit types";
+}
+
 function DailyActivity() {
-  const { grain, span, context } = useDashboard();
+  const { grain, span, context, visit } = useDashboard();
   const start = span?.start ?? "";
   const days = useLoad(() => dqsApi.days(grain, start), [grain, start], !!span);
-  const counted = screenings(context);
+  const counted = visits(context, visit);
   // A financial year is counted by week and the other grains by day, as the days route does.
   const bucket = grain === "year" ? "week" : "day";
   return (
@@ -225,8 +233,8 @@ function DailyActivity() {
         {days.state === "ok" && <Freshness loadedAt={days.value.loaded_at} coveredTo={days.value.covered_to} />}
       </Stack>
       <Typography variant="caption" sx={{ color: DQ.textMuted }}>
-        Screenings each {bucket} of {span ? periodLabel(grain, span) : "the period"} by visit date. Counts only; nothing here
-        is a score.
+        Visits each {bucket} of {span ? periodLabel(grain, span) : "the period"} by visit date ({visitLabel(context, visit)}).
+        Counts only; nothing here is a score.
       </Typography>
       {/* About the chart's own shape, with its key above and the line under it. */}
       <Pending loaded={days} reserve={{ aspectRatio: "760 / 250" }}
@@ -237,18 +245,18 @@ function DailyActivity() {
           const unplaced = found.days.reduce((sum, day) => sum + shownCounts(day, counted).unplaced, 0);
           return (
             <>
-              <DailyBars found={found} mode="records" counted={counted} noun="screenings" />
+              <DailyBars found={found} mode="records" counted={counted} noun="visits" />
               <Stack direction="row" spacing={4} useFlexGap flexWrap="wrap"
                 sx={{ borderTop: `1px solid ${DQ.border}`, pt: 1.5, fontSize: 13 }}>
                 {latest && shown && (
                   <Typography variant="body2">
                     <b>{found.bucket === "day" ? dayMonth(latest.start) : `Week of ${dayMonth(latest.start)}`}:</b>{" "}
-                    {int(shown.records)} screenings, {int(shown.failed)} failing at least one check
+                    {int(shown.records)} visits, {int(shown.failed)} failing at least one check
                   </Typography>
                 )}
                 {unplaced > 0 && (
                   <Typography variant="body2" sx={{ color: DQ.warning }}>
-                    <b>Not placed in a taluk:</b> {int(unplaced)} screening{unplaced === 1 ? "" : "s"} this{" "}
+                    <b>Not placed in a taluk:</b> {int(unplaced)} visit{unplaced === 1 ? "" : "s"} this{" "}
                     {PERIOD_NOUN[grain].toLowerCase()} (No village on file)
                   </Typography>
                 )}
@@ -262,9 +270,24 @@ function DailyActivity() {
 }
 
 function Kpis({ page, grain, onInsufficient }: { page: WorkersPage; grain: Grain; onInsufficient: () => void }) {
-  const { context } = useDashboard();
+  const { context, span, previousSpan, visit } = useDashboard();
   const now = page.summary;
   const before = page.previous;
+  // The visits the daily activity counts, for this period and the one before it; the workers'
+  // record counts until they load.
+  const counted = visits(context, visit);
+  const thisPeriod = useLoad(() => dqsApi.days(grain, span!.start), [grain, span?.start], !!span);
+  const lastPeriod = useLoad(
+    () => dqsApi.days(grain, previousSpan!.start),
+    [grain, previousSpan?.start],
+    !!previousSpan,
+  );
+  const visitsIn = (found: Loaded<DaysInPeriod>, fallback: number | null) =>
+    found.state === "ok"
+      ? found.value.days.reduce((sum, day) => sum + shownCounts(day, counted).records, 0)
+      : fallback;
+  const recordsNow = visitsIn(thisPeriod, now.records) ?? 0;
+  const recordsBefore = visitsIn(lastPeriod, before ? before.records : null);
   const noun = PERIOD_NOUN[grain];
   const share = (part: number, whole: number) => (whole ? part / whole : null);
   const shareChange = (key: "low" | "high") =>
@@ -273,11 +296,11 @@ function Kpis({ page, grain, onInsufficient }: { page: WorkersPage; grain: Grain
   const kpis = [
     {
       title: "Records Assessed",
-      value: int(now.records),
+      value: int(recordsNow),
       unit: "records",
       change: (
         <Change noun={noun} goodUp={null} format={(x) => pct(x)}
-          delta={before && before.records ? (now.records - before.records) / before.records : null} />
+          delta={recordsBefore ? (recordsNow - recordsBefore) / recordsBefore : null} />
       ),
     },
     {
@@ -384,7 +407,7 @@ function WorkerList({ rows, none }: { rows: WorkerRow[]; none: string }) {
           <TableRow>
             <TableCell>Name</TableCell>
             <TableCell>Location</TableCell>
-            <TableCell>Screening</TableCell>
+            <TableCell>Records</TableCell>
             <TableCell>DQ Score</TableCell>
           </TableRow>
         </TableHead>

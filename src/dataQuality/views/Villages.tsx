@@ -33,17 +33,17 @@ const noScores = (error: unknown) => {
 };
 
 export function Villages() {
-  const { grain, span, context } = useDashboard();
+  const { grain, span, visit } = useDashboard();
   const start = span?.start ?? "";
   const outlines = useLoad(() => dqsApi.map(), []);
   const found = useLoad(
     () =>
       Promise.all([
-        dqsApi.villages(grain, start, context.screening_record_type),
+        dqsApi.villages(grain, start, visit),
         dqsApi.units(grain, start).catch(noScores),
         dqsApi.workers(grain, start, { pageSize: MAX_PAGE_SIZE }).catch(noScores),
       ]),
-    [grain, start, context.screening_record_type],
+    [grain, start, visit],
     !!span,
   );
   if (!span) return <Typography sx={{ color: DQ.textSubtle }}>No scores are stored at this grain yet.</Typography>;
@@ -68,13 +68,13 @@ function Drawn({ map, villages, units, workers }: {
   units: UnitRow[];
   workers: WorkerRow[];
 }) {
-  const { grain, span, context } = useDashboard();
+  const { grain, span } = useDashboard();
   const go = useGo();
   const unitParam = useParam("unit");
   const selected = useParam("village");
   const setParams = useSetParams();
   const [hovered, setHovered] = useState<string | null>(null);
-  const noun = context.screening_record_type ? "screenings" : "records";
+  const noun = "visits";
 
   // An unknown `unit` shows every taluk, as no `unit` does.
   const kept = useMemo(() => map.taluks.filter((one) => one.unit_id === unitParam), [map, unitParam]);

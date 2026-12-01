@@ -42,7 +42,9 @@ export function DailyBars({
   height?: number;
 }) {
   const bars = found.days.map((day) => ({ day, ...shownCounts(day, counted) }));
-  const busiest = Math.max(1, ...bars.map((bar) => bar.records));
+  // At least 2, so that the half-way label is a whole number: a top of 1 would label both
+  // the half-way line and the top "1".
+  const busiest = Math.max(2, ...bars.map((bar) => bar.records));
   const top = niceTop(busiest);
   // The left margin holds the axis labels, right-aligned 6 units in from the plot: about 6
   // units a character at font size 10, and never under the 34 the short labels need.

@@ -24,7 +24,7 @@ import type { GateScore, RuleRow, WorkerPeriod, WorkerRow } from "../api/types";
 import { DayStrip } from "../components/DayStrip";
 import { FailedRecords } from "../components/FailedRecords";
 import type { FailedRecordsTarget } from "../components/FailedRecords";
-import { screenings } from "../days";
+import { visits } from "../days";
 import { groupOf, historyOf, periodOf, rowKey, workerLink } from "../rows";
 import { LineChart } from "../components/LineChart";
 import {
@@ -279,7 +279,7 @@ function Tile({ label, gate, insufficient, extra }: {
 }
 
 function Profile({ workerId, group }: { workerId: string; group: string | null }) {
-  const { grain, span, context, rules } = useDashboard();
+  const { grain, span, context, rules, visit } = useDashboard();
   const go = useGo();
   const start = span!.start;
   const period = useLoad(() => dqsApi.workerPeriod(workerId, grain, start), [workerId, grain, start]);
@@ -310,7 +310,12 @@ function Profile({ workerId, group }: { workerId: string; group: string | null }
   };
   const top: RuleRow[] = scored
     ? scored.rules
-        .filter((rule) => rule.n_violations > 0 && rules[rule.rule_id]?.scored !== false)
+        .filter(
+          (rule) =>
+            rule.n_violations > 0 &&
+            rules[rule.rule_id]?.scored !== false &&
+            (!visit || (rules[rule.rule_id]?.record_types ?? []).includes(visit)),
+        )
         .sort((a, b) => b.n_violations - a.n_violations)
         .slice(0, 3)
     : [];
@@ -371,10 +376,10 @@ function Profile({ workerId, group }: { workerId: string; group: string | null }
       </Pending>
       <Box sx={{ bgcolor: DQ.surfaceSubtle, border: `1px solid ${DQ.border}`, borderRadius: 1, p: 2 }}>
         <Typography variant="body2" sx={{ fontWeight: 500, mb: 1 }}>
-          Screenings Each {grain === "year" ? "Week" : "Day"} This {PERIOD_NOUN[grain]}
+          Visits Each {grain === "year" ? "Week" : "Day"} This {PERIOD_NOUN[grain]}
         </Typography>
         <Pending loaded={days} reserve={{ minHeight: 130 }} empty={`No records in ${periodLabel(grain, span!)}.`}>
-          {(found) => <DayStrip found={found} counted={screenings(context)} noun="screenings" />}
+          {(found) => <DayStrip found={found} counted={visits(context, visit)} noun="visits" />}
         </Pending>
       </Box>
       <Box sx={{ bgcolor: DQ.surfaceSubtle, border: `1px solid ${DQ.border}`, borderRadius: 1, p: 2 }}>

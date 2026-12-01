@@ -93,6 +93,8 @@ export interface Context {
   // use to count screenings; both null for a tenant with no photos.
   screening_record_type: string | null;
   photo_record_type: string | null;
+  // The pack's record types other than the photos, which the visit type filter offers.
+  visit_types: { key: string; label: string }[];
 }
 
 export interface WorkerRow extends Gates {

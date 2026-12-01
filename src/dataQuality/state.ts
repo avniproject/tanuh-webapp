@@ -25,6 +25,10 @@ export interface Dashboard {
   // The selected grain's periods, newest first.
   spans: Span[];
   select: (grain: Grain, start?: string) => void;
+  // The visit type the counts and rules are kept to, or null for every visit type. Scores
+  // are never kept to one: a worker's score is over everything they recorded.
+  visit: string | null;
+  setVisit: (visit: string | null) => void;
 }
 
 export const DashboardContext = createContext<Dashboard | null>(null);
