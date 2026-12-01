@@ -181,10 +181,22 @@ export function Guide() {
             <dd>Low this period, and not Low in either of the two scored periods before it.</dd>
             <dt>▲ Consistently high</dt>
             <dd>High in all of them.</dd>
+            <dt>● No clear trend</dt>
+            <dd>
+              {v(p?.trend_window)} scored periods, and none of the three above: Medium throughout, or a mix of bands.
+            </dd>
+            <dt>◌ Too early to tell</dt>
+            <dd>
+              Fewer than {v(p?.trend_window)} scored periods so far. The count is shown beside it, such as "2 of{" "}
+              {v(p?.trend_window)}".
+            </dd>
             <dt>○ Insufficient data</dt>
-            <dd>No score this period.</dd>
+            <dd>Too few records this period to score.</dd>
           </Terms>
-          <p>A worker or taluk with fewer than {v(p?.trend_window)} scored periods has no status.</p>
+          <p>
+            The year view shows only Insufficient data: a status needs {v(p?.trend_window)} scored years, which the
+            dashboard will not have for years.
+          </p>
 
           <h3 id="g-taluk">Taluk scores</h3>
           <p>
