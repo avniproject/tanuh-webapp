@@ -37,26 +37,26 @@ export interface ReviewsByPlace {
   unread: number;
 }
 
-/** The chosen place when it is one of the physician's; a stale or foreign stored choice is none. */
+/** The chosen place when it is one of the clinician's; a stale or foreign stored choice is none. */
 export function chosenPlace(catchment: Catchment, chosen: string | null | undefined): string | null {
   return chosen && catchment.contains(chosen) ? chosen : null;
 }
 
-/** The places to read reviews in: the chosen place when it is one of the physician's, else each top place. */
+/** The places to read reviews in: the chosen place when it is one of the clinician's, else each top place. */
 export function placesToRead(catchment: Catchment, chosen: string | null | undefined): string[] {
   const place = chosenPlace(catchment, chosen);
   return place ? [place] : catchment.tops;
 }
 
 export interface PlacedScreenings {
-  // The screenings in the physician's places.
+  // The screenings in the clinician's places.
   placed: Set<string>;
   // The screenings that could not be placed: one the lookups could not settle whose patient could not be read, or was
   // past the patient reads allowed in one load, and a programme screening whose patient could not be read. A list
   // leaves them out and counts them.
   unplaced: Set<string>;
   // The patients read to place screenings: those of programme screenings, and of screenings the lookups could not
-  // settle, which may lie outside the physician's places and are never shown. Null where the read failed.
+  // settle, which may lie outside the clinician's places and are never shown. Null where the read failed.
   subjects: ReadonlyMap<string, SubjectApiResponse | null>;
 }
 
@@ -70,7 +70,7 @@ const placements = new WeakMap<Catchment, Map<string, boolean>>();
 const placementKey = (s: CachedEncounter) => `${s.ID}|${s.audit?.["Last modified at"] ?? ""}`;
 
 /**
- * Which screenings lie in the physician's places (FW5, FW10), without reading the patients of the whole organisation.
+ * Which screenings lie in the clinician's places (FW5, FW10), without reading the patients of the whole organisation.
  * A standalone screening is placed by the server's list of the completed Oral Screenings in each top place, read only
  * as far back as the screenings still to place (findInLocation, PE-304); the places share what they find. One the
  * lookups could not settle, because a read failed or stopped at its guard, is placed by its patient's Location ID, as
@@ -148,7 +148,7 @@ export async function placeScreenings(screenings: CachedEncounter[], catchment: 
 }
 
 /**
- * Reviews read one place at a time, standalone and programme, merged by uuid (PE-249). The places are the physician's
+ * Reviews read one place at a time, standalone and programme, merged by uuid (PE-249). The places are the clinician's
  * top places, or the one place chosen, so nothing outside their places is read. No places, no reviews. A programme
  * review whose patient could not be read cannot be placed, so it is left out of the rows and the total, and counted
  * (FW6).
@@ -189,10 +189,10 @@ export async function readReviewsByPlace(
 
 export interface PendingQueue {
   catchment: Catchment;
-  // Every case in the physician's places, whatever the list's filters (D7).
+  // Every case in the clinician's places, whatever the list's filters (D7).
   rows: QueueRow[];
   // What the last full load read, kept so a light refresh can rebuild the rows from fresh reviews alone: the booked
-  // reviews in the physician's places, the live screenings, and the screenings it placed and listed.
+  // reviews in the clinician's places, the live screenings, and the screenings it placed and listed.
   booked: EncounterWithLocation[];
   screenings: CachedEncounter[];
   placed: ReadonlySet<string>;
@@ -208,21 +208,21 @@ export interface PendingQueue {
 }
 
 /**
- * The queue's own read (PE-249, D7): booked reviews in each of the physician's top places, and every screening and
- * review in the encounter store. A screening row stays only when it lies in one of the physician's places (FW10: the
+ * The queue's own read (PE-249, D7): booked reviews in each of the clinician's top places, and every screening and
+ * review in the encounter store. A screening row stays only when it lies in one of the clinician's places (FW10: the
  * server's lookup, or the patient's own place where the lookup cannot tell, placeScreenings) and its patient, read for
  * the Village column, is not deleted.
  * A row that could not be placed, or whose patient could not be read, is left out and counted, as is a programme review
- * that could not be placed. Fails when the physician's places cannot be read.
+ * that could not be placed. Fails when the clinician's places cannot be read.
  */
 export async function loadPendingQueue(viewer: string): Promise<PendingQueue> {
   const seq = ++loadSeq;
   const startedAt = Date.now();
   const catchment = await getCatchment();
   const [booked, storedScreenings, reviews] = await Promise.all([
-    readReviewsByPlace(catchment.tops, { encounterType: ENCOUNTER_TYPE.physicianReviewForm.name, status: "scheduled" }),
+    readReviewsByPlace(catchment.tops, { encounterType: ENCOUNTER_TYPE.clinicianReviewForm.name, status: "scheduled" }),
     getCachedEncounters(ENCOUNTER_TYPE.oralScreening.name),
-    getCachedEncounters(ENCOUNTER_TYPE.physicianReviewForm.name),
+    getCachedEncounters(ENCOUNTER_TYPE.clinicianReviewForm.name),
   ]);
   const screenings = storedScreenings.filter((s) => !s.Voided);
   // Holds are judged by the server's clock (FW2).
@@ -280,7 +280,7 @@ export const PRESS_BACKGROUND_TIMEOUT_MS = 3 * 60 * 1000;
 // finishing late does not replace a newer one), and when it started.
 let recent: { viewer: string; catchment: Catchment; queue: PendingQueue; seq: number; startedAt: number } | null = null;
 let loadSeq = 0;
-// The one full load presses run in the background, for the next press, for one physician and set of places.
+// The one full load presses run in the background, for the next press, for one clinician and set of places.
 let background: { viewer: string; catchment: Catchment; promise: Promise<PendingQueue> } | null = null;
 
 function recentQueue(viewer: string, catchment: Catchment): PendingQueue | null {
@@ -295,9 +295,9 @@ export interface PressQueue {
 }
 
 /**
- * The queue a Review next case press takes from (PE-304). With a full load of the physician's places that started in
+ * The queue a Review next case press takes from (PE-304). With a full load of the clinician's places that started in
  * the last ten minutes, that queue rebuilt from a fresh read of the review store, so who holds, took or reviewed each
- * case is current and Reviewed today counts the physician's own last review; the organisation's changed screenings and
+ * case is current and Reviewed today counts the clinician's own last review; the organisation's changed screenings and
  * the place lookups (8.7 s and 3.1 s of a 14 s press on Tanuh UAT) are read again in the background, in one full load
  * that later presses join and the next press takes from. A case is offered only if that load placed it. A screening
  * that arrived since is offered once the background load lands. Without a recent load, the full load itself, as before.
@@ -309,7 +309,7 @@ export async function queueForPress(viewer: string): Promise<PressQueue> {
   invalidateEncounterSweeps();
   if (!base) return { queue: await loadPendingQueue(viewer), full: null };
   // Asked first, so the background load joins this read of the reviews.
-  const reviews = getCachedEncounters(ENCOUNTER_TYPE.physicianReviewForm.name);
+  const reviews = getCachedEncounters(ENCOUNTER_TYPE.clinicianReviewForm.name);
   if (!background || background.viewer !== viewer || background.catchment !== catchment) {
     const promise: Promise<PendingQueue> = withTimeout(loadPendingQueue(viewer), PRESS_BACKGROUND_TIMEOUT_MS).finally(() => {
       if (background?.promise === promise) background = null;
@@ -322,7 +322,7 @@ export async function queueForPress(viewer: string): Promise<PressQueue> {
 }
 
 /**
- * The pending tab's first load (PE-304): the full load, and, when a full load of the physician's places started in the
+ * The pending tab's first load (PE-304): the full load, and, when a full load of the clinician's places started in the
  * last ten minutes, that queue rebuilt from a fresh read of the review store, given to `show` first, so a list opened
  * again shows at once. `show` is not called once the full load has settled, so the early queue never replaces it, and a
  * failed early read shows nothing early. Resolves and fails with the full load, which never waits for the early read.
@@ -337,7 +337,7 @@ export async function openPendingQueue(viewer: string, show: (queue: PendingQueu
     () => (done = true),
     () => (done = true),
   );
-  getCachedEncounters(ENCOUNTER_TYPE.physicianReviewForm.name).then(
+  getCachedEncounters(ENCOUNTER_TYPE.clinicianReviewForm.name).then(
     (reviews) => {
       if (!done) show(refreshQueue(base, reviews, viewer, serverNow()));
     },
@@ -409,7 +409,7 @@ export function refreshQueue(queue: PendingQueue, reviews: CachedEncounter[], vi
 export async function refreshPendingQueue(queue: PendingQueue, viewer: string): Promise<PendingQueue> {
   // Drops only the in-memory copy; the stored reviews and their watermark stay, so this reads the changes alone.
   invalidateCachedEncounters();
-  const reviews = await getCachedEncounters(ENCOUNTER_TYPE.physicianReviewForm.name);
+  const reviews = await getCachedEncounters(ENCOUNTER_TYPE.clinicianReviewForm.name);
   return refreshQueue(queue, reviews, viewer, serverNow());
 }
 

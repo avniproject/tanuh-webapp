@@ -1,7 +1,7 @@
 import { http } from "@/auth/httpClient";
 import { getCatchmentLocations, type CatchmentLocationsResponse } from "./impl";
 
-// The physician's places. Avni's catchment-locations call returns the places
+// The clinician's places. Avni's catchment-locations call returns the places
 // assigned to them, everything below, and the ancestors above, without saying
 // which is which. The org-wide place list gives every real child of every
 // place, so a tree node counts as theirs when it and all its real descendants

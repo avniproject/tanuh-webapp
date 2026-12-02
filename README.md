@@ -6,7 +6,7 @@ allow:
 - **Clinician Review** (`/oral-cancer-screening/pending`, `/completed`, `/review/:uuid`, `/case/:uuid`;
   the bare `/pending`, `/review/:uuid` and so on still lead there), for the **Oral Cancer Clinician** group
   (named **Physician** before its rename; either name opens the module):
-  lists oral screenings waiting for review and writes the physician's verdict back to Avni.
+  lists oral screenings waiting for review and writes the clinician's verdict back to Avni.
   It sits on top of Avni Web APIs.
 - **Data Quality** (`/data-quality/*`), for the **Programme Manager** group: the health check,
   workers and quality dimensions screens, read from the data quality service (DQS).
@@ -49,10 +49,10 @@ npm run build
 ## Avni-side prerequisites
 
 The Tanuh org instance must have:
-- Subject type, "Patient Registration" form, "Oral Screening" encounter type, "Physician Review Form" encounter type — present in the `Tanuh_UAT` impl bundle.
-- A visit-schedule rule on the Oral Screening encounter that schedules a "Physician Review Form" encounter on completion.
-- An "Oral Cancer Clinician" user group (named "Physician" before its rename; the app accepts either) with privileges on the Physician Review Form encounter type.
-- Each Physician user assigned the catchment locations they review.
+- Subject type, "Patient Registration" form, "Oral Screening" encounter type, "Clinician Review Form" encounter type — present in the `Tanuh_UAT` impl bundle.
+- A visit-schedule rule on the Oral Screening encounter that schedules a "Clinician Review Form" encounter on completion.
+- An "Oral Cancer Clinician" user group (named "Physician" before its rename; the app accepts either) with privileges on the Clinician Review Form encounter type.
+- Each oral clinician assigned the catchment locations they review.
 - Optional: the same encounter types recorded inside a program (Tanuh Staging's NCD program, PE-83). The app reads program visits through the stock `/api/programEncounters` API alongside the standalone ones, completes a program review on `/api/programEncounter/{id}`, and schedules its High Risk Referral / Referral Slip in the review's own enrolment on `/web/programEncounters` (the external API cannot name a planned visit — PE-125). The Physician group then needs program-scoped ViewVisit on the review and screening types. Program list rows are assembled in the browser (one subject request per patient), which suits a small org; at scale `/api/impl/encountersWithLocation` should return program visits too.
 - A "Programme Manager" user group for the users who see the Data Quality screens.
 

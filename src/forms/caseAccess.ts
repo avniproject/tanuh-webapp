@@ -35,7 +35,7 @@ function waiting(screening: { observations?: Record<string, unknown> } | undefin
 }
 
 /**
- * With the review queue on (D3), a booked review is editable only by the physician whose hold is live on it; anyone
+ * With the review queue on (D3), a booked review is editable only by the clinician whose hold is live on it; anyone
  * else sees who has it, or that it waits for Review next case, or why the button does not give it out. A screening's
  * page with no review would create one on submit, which would bypass the queue, so it waits too. Completed and
  * unavailable cases say nothing new. With the queue off the page is as before.
@@ -98,8 +98,8 @@ export type SubmitDecision = { kind: "refuse" } | { kind: "send"; markers: Recor
 /**
  * The submit's decision on the review as re-read at submit. Queue off: as before, a review someone completed meanwhile
  * is refused and nothing new is sent. Queue on: the later submission is kept (D9), and the review records who reviewed
- * it and since when: the time stored with the viewer's own hold, else now. Another physician's stored time is not this
- * physician's.
+ * it and since when: the time stored with the viewer's own hold, else now. Another clinician's stored time is not this
+ * clinician's.
  */
 export function decideSubmit(
   queueOn: boolean,

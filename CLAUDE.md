@@ -30,7 +30,7 @@ Staging and UAT sites run on the data quality service's instance in the Tanuh st
 
 ## What this app is
 
-A React 18 + TypeScript + Material UI v7 (Vite) webapp with two sections: **clinician/physician review** of oral-cancer screenings, for the Avni "Oral Cancer Clinician" user group (named "Physician" before its rename; `src/auth/programmes.ts` accepts either), and the **Data Quality** screens, for the "Programme Manager" group (see "Data Quality screens" below). It holds no database. The review section is a thin CRUD client over **Avni Web APIs**: a worker completes an "Oral Screening" encounter on mobile; an Avni visit-schedule rule then schedules a review encounter; this app lists those pending reviews, shows the screening data + photos, and writes the clinician's verdict back as observations on the review encounter.
+A React 18 + TypeScript + Material UI v7 (Vite) webapp with two sections: **clinician review** of oral-cancer screenings, for the Avni "Oral Cancer Clinician" user group (named "Physician" before its rename; `src/auth/programmes.ts` accepts either), and the **Data Quality** screens, for the "Programme Manager" group (see "Data Quality screens" below). It holds no database. The review section is a thin CRUD client over **Avni Web APIs**: a worker completes an "Oral Screening" encounter on mobile; an Avni visit-schedule rule then schedules a review encounter; this app lists those pending reviews, shows the screening data + photos, and writes the clinician's verdict back as observations on the review encounter.
 
 ## Architecture — the big picture
 

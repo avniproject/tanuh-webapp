@@ -93,8 +93,8 @@ describe("holds", () => {
     }
   });
 
-  // The list's Status pill shows when another physician took the case; holdStatus itself is unchanged.
-  it("holdDetail adds when another physician took the case, and is holdStatus otherwise", () => {
+  // The list's Status pill shows when another clinician took the case; holdStatus itself is unchanged.
+  it("holdDetail adds when another clinician took the case, and is holdStatus otherwise", () => {
     expect(holdDetail(heldBy("dr.b", t0), "dr.a", t0)).toEqual({ kind: "other", by: "dr.b", since: t0.toISOString() });
     expect(holdDetail(heldBy("dr.a", t0), "dr.a", t0)).toEqual({ kind: "mine", since: t0.toISOString() });
     expect(holdDetail(heldBy("dr.b", minus(t0, 11)), "dr.a", t0)).toEqual({ kind: "waiting" });
@@ -160,7 +160,7 @@ describe("createReviewVisit", () => {
     expect(url).toBe("/web/encounters");
     expect(body).toMatchObject({
       uuid: "rev-uuid",
-      encounterTypeUUID: ENCOUNTER_TYPE.physicianReviewForm.uuid,
+      encounterTypeUUID: ENCOUNTER_TYPE.clinicianReviewForm.uuid,
       name: "Clinician Review Form",
       individualUUID: "sub9",
       earliestVisitDateTime: new Date(2026, 10, 23, 0, 0, 0, 0).toISOString(),
@@ -207,7 +207,7 @@ describe("confirmTake", () => {
     const back = bookedWith({ "In review by": "dr.a", "In review since": "2026-11-23T15:30:00.000+05:30" });
     expect(confirmTake(back, "dr.a", since)).toBe("mine");
   });
-  it("is held when another physician's write landed after the viewer's, or the viewer's other window's", () => {
+  it("is held when another clinician's write landed after the viewer's, or the viewer's other window's", () => {
     expect(confirmTake(heldBy("dr.b", t0), "dr.a", since)).toBe("held");
     expect(confirmTake(heldBy("dr.a", minus(t0, 1)), "dr.a", since)).toBe("held");
     expect(confirmTake(booked, "dr.a", since)).toBe("held");
@@ -320,7 +320,7 @@ describe("takeCase and releaseCase", () => {
   it("a submit that lands between the read and the hold write stands, and the take is refused as completed", async () => {
     const { store } = fakeServer([booked]);
     patch.mockImplementationOnce(() => {
-      // The other physician's submit lands first; the hold write then merges its two fields only.
+      // The other clinician's submit lands first; the hold write then merges its two fields only.
       store.set("r1", { ...booked, "Encounter date time": "2026-11-23T10:00:00.500Z", observations: { Diagnosis: "d" } });
       const r = store.get("r1")!;
       store.set("r1", { ...r, observations: { ...r.observations, ...stamp } });
@@ -517,7 +517,7 @@ describe("takeCase and releaseCase", () => {
     expect(patch).toHaveBeenCalledTimes(1);
   });
 
-  it("a first hold write that fails, then a re-read showing another physician's live hold, sends no second write", async () => {
+  it("a first hold write that fails, then a re-read showing another clinician's live hold, sends no second write", async () => {
     const { store } = fakeServer([booked]);
     patch.mockImplementationOnce(() => {
       store.set("r1", heldBy("dr.b", t0));
@@ -617,7 +617,7 @@ describe("takeCase and releaseCase", () => {
     });
   });
 
-  // FW7: a POST can fail after it, or another physician's take, made the review.
+  // FW7: a POST can fail after it, or another clinician's take, made the review.
   it.each([
     ["fails", () => Promise.reject(serverError())],
     ["answers success false", () => reply({ success: false, errorMessage: "already exists" })],
@@ -633,7 +633,7 @@ describe("takeCase and releaseCase", () => {
     expect(store.get(uuid)?.observations).toEqual({ ...stamp, "Reviewed Oral Screening": "scr1" });
   });
 
-  it("a failed POST that left a review another physician holds is refused as held", async () => {
+  it("a failed POST that left a review another clinician holds is refused as held", async () => {
     const uuid = await reviewUuidFor("scr1");
     const { store } = fakeServer([], [screening]);
     post.mockImplementation(() => {

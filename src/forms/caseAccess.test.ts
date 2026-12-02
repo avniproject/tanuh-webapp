@@ -35,14 +35,14 @@ describe("decideCaseAccess", () => {
     expect(decideCaseAccess(false, { review: heldBy("dr.b", t0) }, "dr.a", t0)).toEqual({ locked: false, notice: null });
   });
 
-  it("opens a booked review for editing only to the physician holding it", () => {
+  it("opens a booked review for editing only to the clinician holding it", () => {
     expect(decideCaseAccess(true, { review: heldBy("dr.a", t0) }, "dr.a", later(1))).toEqual({
       locked: false,
       notice: { kind: "mine", since: t0.toISOString() },
     });
   });
 
-  it("locks a review another physician holds and names them", () => {
+  it("locks a review another clinician holds and names them", () => {
     expect(decideCaseAccess(true, { review: heldBy("dr.b", t0) }, "dr.a", later(1))).toEqual({
       locked: true,
       notice: { kind: "other", by: "dr.b" },
@@ -113,7 +113,7 @@ describe("formToShow", () => {
   });
 });
 
-// FW8: a waiting case the button never gives says so, instead of sending the physician to the button.
+// FW8: a waiting case the button never gives says so, instead of sending the clinician to the button.
 describe("a waiting case that Review next case does not give out", () => {
   const screeningWith = (observations: Record<string, unknown>) => ({ ...booked, ID: "s1", "Encounter type": "Oral Screening", observations });
   const ready = screeningWith({ "OCSHR Model Result": "High Risk" });
@@ -243,7 +243,7 @@ describe("decideSubmit", () => {
     });
   });
 
-  it("stamps now rather than another physician's time when the stored hold is theirs", () => {
+  it("stamps now rather than another clinician's time when the stored hold is theirs", () => {
     expect(decideSubmit(true, heldBy("dr.b", t0), "dr.a", later(12))).toEqual({
       kind: "send",
       markers: { "In review by": "dr.a", "In review since": later(12).toISOString() },
@@ -251,7 +251,7 @@ describe("decideSubmit", () => {
   });
 
   // D9: the later submission is kept.
-  it("completes again a review someone else completed meanwhile, under this physician", () => {
+  it("completes again a review someone else completed meanwhile, under this clinician", () => {
     expect(decideSubmit(true, completedBy("dr.b", t0), "dr.a", later(6))).toEqual({
       kind: "send",
       markers: { "In review by": "dr.a", "In review since": later(6).toISOString() },

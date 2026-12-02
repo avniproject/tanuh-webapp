@@ -1,7 +1,7 @@
 import { createTheme } from "@mui/material/styles";
 
 // Read-only completed reviews use MUI's `disabled` state on every input, which
-// renders text at ~38% opacity. That's invisible to physicians reviewing their
+// renders text at ~38% opacity. That's invisible to clinicians reviewing their
 // past work. These overrides keep the disabled fields dark enough to read at a
 // glance while still signalling non-editable via the underlying border styles.
 const READONLY_TEXT = "rgba(0,0,0,0.87)";

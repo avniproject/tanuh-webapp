@@ -20,7 +20,7 @@ export async function pageAfterComplete(
     const reviewUuid = await takeNext();
     return { path: reviewUuid ? oralReviewPath(reviewUuid) : oralListPath("pending"), replace: true };
   } catch (err) {
-    // The physician sees a plain message on the list; the detail goes to the console.
+    // The clinician sees a plain message on the list; the detail goes to the console.
     console.error("Complete and review next case: could not take the next case", err);
     return { path: oralListPath("pending"), replace: true, takeFailed: true };
   }

@@ -11,7 +11,7 @@ export const ENCOUNTER_TYPE = {
     name: "Oral Screening",
     uuid: "634a9542-a37e-461a-83bc-fc8226d6d5cb",
   },
-  physicianReviewForm: {
+  clinicianReviewForm: {
     name: "Clinician Review Form",
     uuid: "714c98f6-3899-4cdc-8036-b683842b8991",
   },
@@ -42,7 +42,7 @@ export const ENCOUNTER_TYPE = {
 
 export const FORM = {
   oralScreeningEncounter: "ff0eb012-201b-4d4a-b4cb-ad2d35e68224",
-  physicianReviewForm: "fc903c40-a785-5182-a091-cf50627975c4",
+  clinicianReviewForm: "fc903c40-a785-5182-a091-cf50627975c4",
   patientRegistration: "ba9b4f1c-cb8a-4908-bc6e-f42c5611fd8a",
 } as const;
 
@@ -281,7 +281,7 @@ export const ORAL_SCREENING_GROUP = {
 // one row per image, aligned by index to ORAL_IMAGE_GROUP. The group concept is
 // "Image-wise AI Assessment"; the child verdict concept is "AI Verdict";
 // answers are "Suspicious" / "Non-Suspicious". Defined for completeness — the AI
-// verdict is intentionally not surfaced in the physician review (2.0).
+// verdict is intentionally not surfaced in the clinician review (2.0).
 export const AI_VERDICT_GROUP = {
   name: "Image-wise AI Assessment",
   uuid: "c98378f6-e167-4baf-8804-e04aa2cb6b8e",
@@ -295,7 +295,7 @@ export const AI_VERDICT_GROUP_CHILD = {
   verdict: { name: "AI Verdict", uuid: "d2d5ea23-3031-4bae-9f4a-bb04d5be3286" },
 } as const;
 
-// Requirements 2.0: the Physician Review Form stores per-photo verdicts in its
+// Requirements 2.0: the Clinician Review Form stores per-photo verdicts in its
 // OWN repeatable QuestionGroup ("Images"), replacing the flat per-slot
 // `Photo N — Physician verdict` concepts (their form elements are now voided).
 // Written as an array of rows, one per reviewed photo: each carries the photo's

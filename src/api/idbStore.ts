@@ -1,7 +1,7 @@
 // Minimal promise-based IndexedDB key/value store — no external dependencies.
 //
 // Used to persist the org-wide encounter sweeps across page loads so the
-// physician list can resolve Case ID / Screening date from a warm cache plus a
+// clinician list can resolve Case ID / Screening date from a warm cache plus a
 // small delta fetch, instead of re-sweeping the whole org on every list load.
 //
 // Every operation degrades to a safe no-op (get resolves to undefined) when

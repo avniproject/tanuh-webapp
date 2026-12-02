@@ -13,7 +13,7 @@ export function reviewExternalId(screeningUuid: string): string {
 export type CreateDecision = { kind: "refuse" } | { kind: "create"; encounterId: string | null };
 
 // `existing` is what GET /api/encounter/review-<uuid> returned (null on a 404). A live completed review means another
-// physician, or a second click, got there first; a voided one is re-created by the POST's upsert and keeps its number.
+// clinician, or a second click, got there first; a voided one is re-created by the POST's upsert and keeps its number.
 export function decideCreate(
   existing: EncounterApiResponse | null,
   patientId: string | null | undefined,
@@ -30,7 +30,7 @@ export function buildCreatedReviewBody(
   at: string,
 ): UpsertEncounterBody {
   return {
-    "Encounter type": ENCOUNTER_TYPE.physicianReviewForm.name,
+    "Encounter type": ENCOUNTER_TYPE.clinicianReviewForm.name,
     "Subject ID": screening["Subject ID"],
     "Encounter date time": at,
     "External ID": reviewExternalId(screening.ID),

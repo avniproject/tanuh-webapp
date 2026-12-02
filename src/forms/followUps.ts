@@ -49,7 +49,7 @@ export interface FollowUpBookings {
 export interface FollowUpOutcome {
   // The bookings to try again; empty when every one asked for is booked.
   failed: FollowUp[];
-  // What to tell the physician; null when every one asked for is booked.
+  // What to tell the clinician; null when every one asked for is booked.
   problem: string | null;
 }
 
@@ -61,7 +61,7 @@ const BOOKINGS: FollowUpBookings = { referral: ensureHighRiskFollowUp, slip: ens
 // saved when this runs. Each booking asked for is attempted even when an earlier
 // one fails, and the outcome names each one that failed. A retry asks only for
 // those: checking again for a visit just booked can itself be refused, since the
-// server refuses a physician the list of a visit type they cannot view once the
+// server refuses a clinician the list of a visit type they cannot view once the
 // patient has one.
 export async function bookHighRiskFollowUps(
   review: EncounterApiResponse,

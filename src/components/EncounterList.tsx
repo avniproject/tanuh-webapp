@@ -238,7 +238,7 @@ function queueRowView(row: QueueRow, subject: SubjectApiResponse | undefined, vi
     opinion: screening?.workerOpinion,
     modelResult: screening ? readModelResult(obs) : undefined,
     ...listReason(rowReason(row), screening),
-    // As rowHoldStatus, with when another physician took the case for the pill's tooltip.
+    // As rowHoldStatus, with when another clinician took the case for the pill's tooltip.
     hold: holdDetail(row.stored, viewer, now),
   };
   if (row.kind === "screening") {
@@ -291,7 +291,7 @@ export function EncounterList({ mode }: Props) {
   // Risk, date range) are correct over the whole list, not just one server
   // page; pagination then happens client-side.
   const filterParams = {
-    encounterType: ENCOUNTER_TYPE.physicianReviewForm.name,
+    encounterType: ENCOUNTER_TYPE.clinicianReviewForm.name,
     // Linked-observation filter: only fires when a referral facility is picked.
     linkedEncounterType: referralUuid ? ENCOUNTER_TYPE.oralScreening.name : null,
     linkedObservationConceptUuid: referralUuid ? PLACE_OF_REFERRAL_CONCEPT.uuid : null,
@@ -302,7 +302,7 @@ export function EncounterList({ mode }: Props) {
   // Standalone reviews come from the impl endpoint; reviews recorded inside a
   // program (Tanuh Staging's NCD) are built from the program API with the same
   // filters. An org without program visits adds nothing here.
-  // PE-249: pending reviews are read in the chosen patient location, which is always one of the physician's places,
+  // PE-249: pending reviews are read in the chosen patient location, which is always one of the clinician's places,
   // or else in each of their top places, so nothing outside them is listed. A failure to read their places fails the
   // load. The completed tab reads the same way, so its rows, total and High Risk count are theirs alone, with or
   // without the review queue switch.
@@ -355,7 +355,7 @@ export function EncounterList({ mode }: Props) {
   const queue = usePendingQueue(queueMode, viewer, taking);
   const queueData = queue.data;
   const reloadQueue = queue.reload;
-  // A press still running when the physician leaves the list must not navigate, or set state, afterwards (FW4).
+  // A press still running when the clinician leaves the list must not navigate, or set state, afterwards (FW4).
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -387,7 +387,7 @@ export function EncounterList({ mode }: Props) {
         if (filtered && mounted.current) setListVersion((v) => v + 1);
       }
     } catch (err) {
-      // The physician sees a plain message; the detail goes to the console (FW15).
+      // The clinician sees a plain message; the detail goes to the console (FW15).
       console.error("Review next case failed", err);
       if (mounted.current) {
         setPassedOver(passed);
@@ -425,14 +425,14 @@ export function EncounterList({ mode }: Props) {
   // still needs its patient read), and by the screening's own referral place here; one without a referral drops out
   // while that filter is set. `unchecked` holds the rows kept because their location could not be checked
   // (tanuh-webapp#4 review). The screenings come from the organisation-wide store, so first only those in the
-  // physician's places are kept; one that cannot be placed is left out and counted in `unplaced` (FW5). The location
-  // filter takes the chosen place only when it is one of the physician's, as the read above does.
+  // clinician's places are kept; one that cannot be placed is left out and counted in `unplaced` (FW5). The location
+  // filter takes the chosen place only when it is one of the clinician's, as the read above does.
   const { data: pending, error: rowsError } = useAsync(async () => {
     if (!pendingFromScreenings || !pageData) return null;
     const [catchment, screenings, reviews] = await Promise.all([
       getCatchment(),
       getCachedEncounters(ENCOUNTER_TYPE.oralScreening.name),
-      getCachedEncounters(ENCOUNTER_TYPE.physicianReviewForm.name),
+      getCachedEncounters(ENCOUNTER_TYPE.clinicianReviewForm.name),
     ]);
     const all = selectPendingRows(pageData.content, screenings, reviews);
     const where = await placeScreenings(
@@ -487,7 +487,7 @@ export function EncounterList({ mode }: Props) {
   const { data: reviewPairing, error: pairingError } = useAsync(
     () =>
       getReviewScreeningPairing(
-        ENCOUNTER_TYPE.physicianReviewForm.name,
+        ENCOUNTER_TYPE.clinicianReviewForm.name,
         ENCOUNTER_TYPE.oralScreening.name,
       ),
     [mode],
@@ -502,7 +502,7 @@ export function EncounterList({ mode }: Props) {
     () =>
       mode === "completed"
         ? findCompletedEncounterUuidsWithCodedValue(
-            ENCOUNTER_TYPE.physicianReviewForm.name,
+            ENCOUNTER_TYPE.clinicianReviewForm.name,
             REVIEW_CONCEPTS.highLowRisk,
             RISK.high,
           )
@@ -653,13 +653,13 @@ export function EncounterList({ mode }: Props) {
   const held = shown?.held;
   const heldView =
     held && queueData ? queueRowView(held, queueData.subjects.get(queueRowSubjectId(held)), viewer, queueData.now) : null;
-  // The listed rows whose location, within the physician's places, could not be checked against the chosen patient
+  // The listed rows whose location, within the clinician's places, could not be checked against the chosen patient
   // location, counted where they are still listed: after the referral filter, and without a deleted patient's rows.
   const uncheckedCount =
     !queueMode && pendingFromScreenings && pending && pendingRows
       ? pendingRows.filter((r) => pending.unchecked.has(pendingRowKey(r))).length
       : 0;
-  // The cases left out because they could not be placed in the physician's places, or their patient could not be
+  // The cases left out because they could not be placed in the clinician's places, or their patient could not be
   // read: the queue's, a programme review's on either tab (FW6), a screening's on the pending tab without the queue
   // (FW5).
   const unreadCount = queueMode
@@ -705,7 +705,7 @@ export function EncounterList({ mode }: Props) {
         )}
         {/* KPI row. Totals = all rows across all pages — display filters (group,
             High Risk, date range, search) narrow the rows below, not these numbers.
-            PE-249: the queue's tiles count every waiting case in the physician's places, whatever the filters (D7). */}
+            PE-249: the queue's tiles count every waiting case in the clinician's places, whatever the filters (D7). */}
         <Stack direction="row" spacing={1.5} sx={{ flexWrap: "wrap", rowGap: 1.5 }}>
           {queueMode && queueData ? (
             <>

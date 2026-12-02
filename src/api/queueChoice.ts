@@ -57,10 +57,10 @@ export function reviewedToday(
 }
 
 /**
- * The physician's own tie order for the day (PE-304): the groups rotated by a hash of the username and the local date,
- * so physicians' first groups are spread over the three (two can still share one on a given day), and each one's first
+ * The clinician's own tie order for the day (PE-304): the groups rotated by a hash of the username and the local date,
+ * so clinicians' first groups are spread over the three (two can still share one on a given day), and each one's first
  * group changes from day to day. Before,
- * ties always went FLW marked first, and every physician's first case of the day was an FLW marked one.
+ * ties always went FLW marked first, and every clinician's first case of the day was an FLW marked one.
  */
 export function groupOrderFor(viewer: string, now: Date): QueueGroup[] {
   let hash = 0x811c9dc5;
@@ -72,7 +72,7 @@ export function groupOrderFor(viewer: string, now: Date): QueueGroup[] {
   return [...QUEUE_GROUPS.slice(offset), ...QUEUE_GROUPS.slice(0, offset)];
 }
 
-// Fewest reviewed today first, ties in the physician's `order` (groupOrderFor); skips a group with nothing waiting.
+// Fewest reviewed today first, ties in the clinician's `order` (groupOrderFor); skips a group with nothing waiting.
 export function chooseGroup(reviewed: GroupCounts, waiting: GroupCounts, order: readonly QueueGroup[]): QueueGroup | null {
   const ordered = [...order].sort((a, b) => reviewed[a] - reviewed[b]);
   return ordered.find((g) => waiting[g] > 0) ?? null;

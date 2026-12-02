@@ -48,7 +48,7 @@ export function LocationFilter({ value, onChange, types }: Props) {
 
   const indexed = useMemo(() => {
     if (!state.tree || !state.catchment) return null;
-    // Only places the physician covers; ancestors above their catchment drop out
+    // Only places the clinician covers; ancestors above their catchment drop out
     // and a covered place under an uncovered parent becomes a root.
     const { covered } = state.catchment;
     const coveredNodes = state.tree.nodes

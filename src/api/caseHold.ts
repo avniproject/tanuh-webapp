@@ -23,12 +23,12 @@ import type { QueueRow } from "./queueRows";
 import { buildScheduledVisitRequest, type ScheduledVisitRequest } from "./scheduledVisit";
 import type { EncounterApiResponse } from "./types";
 
-// A case is a physician's for ten minutes from the server's write of the hold (D10).
+// A case is a clinician's for ten minutes from the server's write of the hold (D10).
 export const HOLD_MS = 10 * 60 * 1000;
 
 export interface Hold {
   by: string;
-  // When the physician took it, by the server's clock as the browser reads it (serverClock.ts). Only the fallback for
+  // When the clinician took it, by the server's clock as the browser reads it (serverClock.ts). Only the fallback for
   // takenAt.
   since: string;
   // The review's server time audit["Last modified at"]; the hold write sets it.
@@ -43,7 +43,7 @@ export type ReviewLike = {
   audit?: { "Last modified at"?: string };
 };
 
-// `since` on another physician's hold is when they took the case; only holdDetail gives it.
+// `since` on another clinician's hold is when they took the case; only holdDetail gives it.
 export type HoldStatus =
   | { kind: "waiting" }
   | { kind: "mine"; since: string }
@@ -74,7 +74,7 @@ export function holdStatus(review: ReviewLike | undefined, viewer: string, now: 
   return hold.by === viewer ? { kind: "mine", since: hold.since } : { kind: "other", by: hold.by };
 }
 
-// The hold status, with the time another physician took the case, for the list's Status pill.
+// The hold status, with the time another clinician took the case, for the list's Status pill.
 export function holdDetail(review: ReviewLike | undefined, viewer: string, now: Date): HoldStatus {
   const status = holdStatus(review, viewer, now);
   if (status.kind !== "other" || !review) return status;
@@ -194,7 +194,7 @@ export function reviewUuidFor(screeningUuid: string): Promise<string> {
 export function createReviewVisit(screening: EncounterApiResponse, uuid: string, today: Date): ScheduledVisitRequest {
   return buildScheduledVisitRequest(
     {
-      encounterType: { name: ENCOUNTER_TYPE.physicianReviewForm.name, uuid: ENCOUNTER_TYPE.physicianReviewForm.uuid },
+      encounterType: { name: ENCOUNTER_TYPE.clinicianReviewForm.name, uuid: ENCOUNTER_TYPE.clinicianReviewForm.uuid },
       subjectId: screening["Subject ID"],
       enrolmentId: screening["Enrolment ID"],
       earliestVisitDateTime: startOfDay(today).toISOString(),
@@ -256,7 +256,7 @@ async function writeHoldOnce<Stop extends string>(
  */
 async function hasOwnReview(screening: EncounterApiResponse, derivedUuid: string): Promise<boolean> {
   const [reviews, screenings] = await Promise.all([
-    listVisitsFor(screening, ENCOUNTER_TYPE.physicianReviewForm.name),
+    listVisitsFor(screening, ENCOUNTER_TYPE.clinicianReviewForm.name),
     listVisitsFor(screening, ENCOUNTER_TYPE.oralScreening.name),
   ]);
   const paired = screeningsByReview(reviews, screenings);
@@ -265,7 +265,7 @@ async function hasOwnReview(screening: EncounterApiResponse, derivedUuid: string
 
 /**
  * Creates the derived review on the web save (D1) and gives it as read back. The POST can fail after it, or another
- * physician's take, made the review; the review is then read again and given when it is there (FW7). With none
+ * clinician's take, made the review; the review is then read again and given when it is there (FW7). With none
  * there, the failure is thrown.
  */
 async function createReview(screening: EncounterApiResponse, uuid: string, now: Date): Promise<EncounterApiResponse> {

@@ -19,7 +19,7 @@ import {
 import type { EncounterWithLocation } from "./impl";
 
 // One row of the review queue (PE-249): a booked review, or a ready screening that the queue read has no booked
-// review for. A screening row's `stored` is the planned review made for it when a physician took it (FW7), which the
+// review for. A screening row's `stored` is the planned review made for it when a clinician took it (FW7), which the
 // queue's booked read has not seen yet.
 export type QueueRow =
   | {
@@ -64,7 +64,7 @@ function reviewedScreeningIds(reviews: CachedEncounter[], screenings: CachedEnco
 export const isPlanned = (r: CachedEncounter): boolean =>
   !r["Encounter date time"] && !r["Cancel date time"] && !r.Voided;
 
-// Each screening's open review, made when a physician took the case, by the screening it is stamped with. Read once
+// Each screening's open review, made when a clinician took the case, by the screening it is stamped with. Read once
 // per call, not once per screening; with two for one screening, the first in the store's order.
 function plannedReviewsByScreening(reviews: CachedEncounter[]): Map<string, CachedEncounter> {
   const byScreening = new Map<string, CachedEncounter>();

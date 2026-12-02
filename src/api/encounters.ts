@@ -64,7 +64,7 @@ interface ListParams {
 
 export async function listEncounters(params: ListParams): Promise<PagedResponse<EncounterApiResponse>> {
   // `now` is the required upper bound of the server's lastModified window.
-  // Pad it forward so a physician machine with a slow clock cannot hide
+  // Pad it forward so a clinician machine with a slow clock cannot hide
   // recently-synced encounters.
   const now = params.now ?? new Date(Date.now() + 60 * 60 * 1000).toISOString();
   const response = await http.get<PagedResponse<EncounterApiResponse>>("/api/encounters", {
@@ -180,7 +180,7 @@ export interface UpsertEncounterBody {
 /**
  * When `uuid` is provided, transitions an existing encounter (typically a
  * scheduled one) into a completed state via `PUT /api/encounter/{uuid}`.
- * When `uuid` is null, POSTs a brand-new encounter. The Tanuh Physician
+ * When `uuid` is null, POSTs a brand-new encounter. The Tanuh Clinician
  * Review flow always passes the scheduled review's UUID so the same row is
  * updated rather than a duplicate being created.
  */
@@ -875,7 +875,7 @@ export function screeningsByReview(
   return paired;
 }
 
-// The review a physician recorded for this screening: a live completed review stamped with it, or created from its
+// The review a clinician recorded for this screening: a live completed review stamped with it, or created from its
 // page.
 export function findScreeningReview(
   screening: EncounterApiResponse,
