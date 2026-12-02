@@ -111,7 +111,7 @@ function GatedRoutes() {
   if (state.status === "needs_login") {
     return <LoginPage />;
   }
-  // A clinician's programme modules come from their Avni user groups (Physician: oral, Breast
+  // A clinician's programme modules come from their Avni user groups (Oral Cancer Clinician, once Physician: oral; Breast
   // Cancer Clinician: breast); programme managers see the Data Quality screens. The app opens on
   // the first allocated programme.
   const programmes = allocatedProgrammes(state.user);

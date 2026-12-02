@@ -7,7 +7,8 @@ export type ProgrammeKey = "oral" | "breast";
 export interface Programme {
   key: ProgrammeKey;
   name: string;
-  group: string;
+  /** The Avni user groups that give the module: membership of any one is enough. */
+  groups: string[];
   home: string;
 }
 
@@ -24,11 +25,18 @@ export const OLD_BREAST_HOME = "/breast";
 export const breastSubjectPath = (screeningUuid: string): string => `${BREAST_HOME}/subject/${screeningUuid}`;
 
 export const PROGRAMMES: Record<ProgrammeKey, Programme> = {
-  oral: { key: "oral", name: "Oral Cancer Screening", group: "Physician", home: oralListPath("pending") },
+  oral: {
+    key: "oral",
+    name: "Oral Cancer Screening",
+    // "Physician" is the group's name before its rename to match the breast group. It stays here
+    // until every organisation (UAT, staging, production) has been renamed.
+    groups: ["Oral Cancer Clinician", "Physician"],
+    home: oralListPath("pending"),
+  },
   breast: {
     key: "breast",
     name: "Breast Cancer Screening",
-    group: "Breast Cancer Clinician",
+    groups: ["Breast Cancer Clinician"],
     home: BREAST_HOME,
   },
 };
@@ -37,7 +45,7 @@ const ORDER: ProgrammeKey[] = ["oral", "breast"];
 
 export function allocatedProgrammes(me: MeResponse): ProgrammeKey[] {
   const groups = new Set((me.myUserGroups ?? []).filter((g) => !g.voided).map((g) => g.groupName));
-  return ORDER.filter((key) => groups.has(PROGRAMMES[key].group));
+  return ORDER.filter((key) => PROGRAMMES[key].groups.some((g) => groups.has(g)));
 }
 
 export function landingPath(programmes: ProgrammeKey[]): string {

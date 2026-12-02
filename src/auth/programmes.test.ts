@@ -16,6 +16,12 @@ describe("allocatedProgrammes", () => {
   it("gives a Physician the oral programme only", () => {
     expect(allocatedProgrammes(me("Physician", "Everyone"))).toEqual(["oral"]);
   });
+  it("gives an Oral Cancer Clinician, the Physician group's new name, the oral programme only", () => {
+    expect(allocatedProgrammes(me("Oral Cancer Clinician", "Everyone"))).toEqual(["oral"]);
+  });
+  it("lists the oral programme once for a member of the group under both names", () => {
+    expect(allocatedProgrammes(me("Oral Cancer Clinician", "Physician"))).toEqual(["oral"]);
+  });
   it("gives a Breast Cancer Clinician the breast programme only", () => {
     expect(allocatedProgrammes(me("Breast Cancer Clinician", "Everyone"))).toEqual(["breast"]);
   });
