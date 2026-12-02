@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { BrowserRouter, Route, Routes, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { BrowserRouter, Route, Routes, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { CssBaseline, ThemeProvider, Tab, Tabs, Box, Button, CircularProgress } from "@mui/material";
 import { theme } from "@/theme";
 import { AuthProvider } from "@/auth/AuthProvider";
@@ -10,7 +10,7 @@ import { ReviewListPage } from "@/pages/ReviewListPage";
 import { ReviewDetail } from "@/pages/ReviewDetail";
 import { CaseDetail } from "@/pages/CaseDetail";
 import { LoginPage } from "@/pages/LoginPage";
-import { allocatedProgrammes, landingPath } from "@/auth/programmes";
+import { allocatedProgrammes, BREAST_HOME, breastSubjectPath, landingPath, OLD_BREAST_HOME } from "@/auth/programmes";
 import { isProgrammeManager } from "@/auth/roles";
 import { ProgrammeGuard } from "@/components/ProgrammeGuard";
 import { NoProgramme } from "@/pages/NoProgramme";
@@ -24,6 +24,12 @@ import { Workers } from "@/dataQuality/views/Workers";
 
 // The woman's page brings Avni's rule libraries with it, so it loads only when it is opened.
 const BreastWomanPage = lazy(() => import("@/pages/BreastWomanPage").then((m) => ({ default: m.BreastWomanPage })));
+
+/** A link to a woman's page saved under the module's first address opens the same page. */
+function OldBreastSubject() {
+  const { screeningUuid = "" } = useParams();
+  return <Navigate to={breastSubjectPath(screeningUuid)} replace />;
+}
 
 function Loading() {
   return (
@@ -109,7 +115,7 @@ function GatedRoutes() {
       <ErrorBoundary
         title="This screen can't be displayed."
         description="The rest of the app still works. Reload to try again, or report this to your administrator."
-        action={<Button href="/breast">Back to the list</Button>}
+        action={<Button href={BREAST_HOME}>Back to the list</Button>}
       >
         <Suspense fallback={<Loading />}>{screen}</Suspense>
       </ErrorBoundary>
@@ -163,8 +169,10 @@ function GatedRoutes() {
             </ErrorBoundary>,
           )}
         />
-        <Route path="/breast" element={breast(<BreastListPage />)} />
-        <Route path="/breast/woman/:screeningUuid" element={breast(<BreastWomanPage />)} />
+        <Route path={BREAST_HOME} element={breast(<BreastListPage />)} />
+        <Route path={`${BREAST_HOME}/subject/:screeningUuid`} element={breast(<BreastWomanPage />)} />
+        <Route path={OLD_BREAST_HOME} element={<Navigate to={BREAST_HOME} replace />} />
+        <Route path={`${OLD_BREAST_HOME}/woman/:screeningUuid`} element={<OldBreastSubject />} />
         {programmeManager && (
           <Route
             path="/data-quality"

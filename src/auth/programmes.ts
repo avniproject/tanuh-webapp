@@ -11,13 +11,18 @@ export interface Programme {
   home: string;
 }
 
+/** The breast module's address. `/breast` was its first address and still leads here. */
+export const BREAST_HOME = "/breast-cancer-screening";
+export const OLD_BREAST_HOME = "/breast";
+export const breastSubjectPath = (screeningUuid: string): string => `${BREAST_HOME}/subject/${screeningUuid}`;
+
 export const PROGRAMMES: Record<ProgrammeKey, Programme> = {
   oral: { key: "oral", name: "Oral Cancer Screening", group: "Physician", home: "/pending" },
   breast: {
     key: "breast",
     name: "Breast Cancer Screening",
     group: "Breast Cancer Clinician",
-    home: "/breast",
+    home: BREAST_HOME,
   },
 };
 
@@ -37,7 +42,7 @@ const under = (pathname: string, root: string): boolean => pathname === root || 
 
 /** The programme a screen belongs to, or null for a screen outside the programme modules. */
 export function programmeOfPath(pathname: string): ProgrammeKey | null {
-  if (under(pathname, "/breast")) return "breast";
+  if (under(pathname, BREAST_HOME) || under(pathname, OLD_BREAST_HOME)) return "breast";
   if (ORAL_PATHS.some((p) => under(pathname, p))) return "oral";
   return null;
 }

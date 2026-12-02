@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link as RouterLink, useParams } from "react-router-dom";
 import { invalidateEncounterSweeps, listEncounters, patchEncounter, scheduleEncounter, submitEncounter } from "@/api/encounters";
 import { useAuth } from "@/auth/authContext";
+import { BREAST_HOME } from "@/auth/programmes";
 import { BREAST_OBS, BREAST_VISITS, CLINICIAN_FORMS, type ClinicianFormKey } from "@/breast/breastConcepts";
 import { formVisitFor, placeName, riskClassOf, type FormStatus } from "@/breast/breastList";
 import { deleteDraft, loadDraft, saveDraft, type DraftScope } from "@/breast/drafts";
@@ -26,7 +27,7 @@ const MODEL_ANSWERS = new Set<string>([BREAST_OBS.riskClass]);
 function Crumbs({ subjectId }: { subjectId: string }) {
   return (
     <Stack component="nav" aria-label="Breadcrumb" direction="row" spacing={1} sx={{ mb: 2, fontFamily: CR.font, fontSize: 14 }}>
-      <Box component={RouterLink} to="/breast" sx={{ color: CR.heading, fontWeight: 500, textDecoration: "none", "&:hover": { textDecoration: "underline" } }}>
+      <Box component={RouterLink} to={BREAST_HOME} sx={{ color: CR.heading, fontWeight: 500, textDecoration: "none", "&:hover": { textDecoration: "underline" } }}>
         Breast Cancer Screening
       </Box>
       <Box sx={{ color: CR.textMuted }}>/</Box>

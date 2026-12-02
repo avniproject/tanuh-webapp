@@ -2,7 +2,7 @@ import { AppBar, Avatar, Box, Button, Link, Stack, Toolbar, Typography } from "@
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import tanuhLogo from "@/assets/logo.png";
 import { useAuth } from "@/auth/authContext";
-import { PROGRAMMES, allocatedProgrammes, programmeOfPath } from "@/auth/programmes";
+import { BREAST_HOME, PROGRAMMES, allocatedProgrammes, programmeOfPath } from "@/auth/programmes";
 import { isProgrammeManager } from "@/auth/roles";
 import { CR } from "@/theme/tokens";
 
@@ -19,7 +19,7 @@ export function AppShell() {
   const programmes = state.status === "ready" ? allocatedProgrammes(state.user) : [];
   const programmeManager = state.status === "ready" && isProgrammeManager(state.user);
   const active = programmeOfPath(pathname);
-  const breastList = pathname === "/breast";
+  const breastList = pathname === BREAST_HOME;
   // Each module opens directly; someone with more than one section gets a switch in the header.
   const sections = [
     ...programmes.map((key) => ({ label: PROGRAMMES[key].name, to: PROGRAMMES[key].home, on: active === key })),
