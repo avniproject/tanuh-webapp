@@ -18,7 +18,7 @@ interface Props {
   onTake: () => void;
 }
 
-// PE-249: the only way to start a review. The physician holds one case at a time, so while they hold one the button
+// PE-249: the only way to start a review. The clinician holds one case at a time, so while they hold one the button
 // continues it. It is enabled whenever it is not busy: every press reads the reviews again and the whole queue behind
 // it (queueForPress), so lapsed holds are found by pressing it, and cases that arrived once that read lands.
 export function NextCasePanel({ reviewed, next, held, busy, failed, onTake }: Props) {

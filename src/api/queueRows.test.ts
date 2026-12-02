@@ -105,7 +105,7 @@ describe("selectQueueRows", () => {
     expect(selectQueueRows([], [s], [])).toEqual([]);
   });
 
-  // A case another physician took through a review created for it shows as theirs before the next full load.
+  // A case another clinician took through a review created for it shows as theirs before the next full load.
   it("gives a screening row the planned review stamped with its screening, and the row shows that review's hold", () => {
     const taken = planned("d1", "p1", 20, {
       [REVIEWED_ORAL_SCREENING_CONCEPT.name]: "s1",

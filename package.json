@@ -1,5 +1,5 @@
 {
-  "name": "avni-tanuh-physician-app",
+  "name": "avni-tanuh-clinician-app",
   "version": "1.13.0-mvp.7",
   "private": true,
   "description": "Tanuh webapp: clinician review over Avni Web APIs, and the Data Quality screens over the data quality service",

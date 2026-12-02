@@ -95,7 +95,7 @@ const patient = (id: string, place: string, voided = false): SubjectApiResponse 
 const standalone = (rows: EncounterWithLocation[]) => ({ content: rows, totalElements: rows.length });
 const program = (rows: EncounterWithLocation[], unchecked: string[] = []) => ({ rows, unchecked: new Set(unchecked) });
 
-// The physician covers district d1 (top) and its village v1. `inPlaces` is what the server's lookup places in d1; the
+// The clinician covers district d1 (top) and its village v1. `inPlaces` is what the server's lookup places in d1; the
 // lookup rules out every other screening when `complete`, and leaves it unsettled otherwise.
 // A review of patient `p` written at `minute`, open unless `done`.
 const reviewOf = (id: string, p: string, minute: number, obs: Record<string, unknown>, done = false): CachedEncounter =>
@@ -151,7 +151,7 @@ describe("loadPendingQueue", () => {
   });
 
   // FW10: a screening is placed by the server's lookup, not by reading every patient in the organisation.
-  it("keeps a screening the server places in the physician's places, and drops one outside them unread", async () => {
+  it("keeps a screening the server places in the clinician's places, and drops one outside them unread", async () => {
     given({
       screenings: [screening("sIn", "pIn", 1), screening("sOut", "pOut", 2)],
       patients: new Map([
@@ -235,7 +235,7 @@ describe("loadPendingQueue", () => {
     expect(m.find).not.toHaveBeenCalled();
   });
 
-  it("reads nothing and lists nothing when the physician has no places", async () => {
+  it("reads nothing and lists nothing when the clinician has no places", async () => {
     given({ tops: [], screenings: [screening("s1", "p1", 1)], patients: new Map([["p1", patient("p1", "v1")]]) });
     const q = await loadPendingQueue("dr.a");
     expect(q.rows).toEqual([]);
@@ -256,7 +256,7 @@ describe("loadPendingQueue", () => {
     );
   });
 
-  it("fails when the physician's places cannot be read", async () => {
+  it("fails when the clinician's places cannot be read", async () => {
     given();
     m.getCatchment.mockRejectedValue(new Error("place list cut short"));
     await expect(loadPendingQueue("dr.a")).rejects.toThrow("place list cut short");
@@ -318,7 +318,7 @@ describe("takeNextFromQueue", () => {
 });
 
 // PE-304 press and reopen fixtures: sA and sB are in the store at the load; sNew arrives later. All three lie in the
-// physician's places.
+// clinician's places.
 const atLoad = [screening("sA", "pA", 1), screening("sB", "pB", 2)];
 const later = [...atLoad, screening("sNew", "pNew", 3)];
 const world = () =>
@@ -366,7 +366,7 @@ describe("queueForPress", () => {
     expect(press.full).not.toBeNull();
   });
 
-  it("uses the recent queue for the same physician and places", async () => {
+  it("uses the recent queue for the same clinician and places", async () => {
     world();
     await loadPendingQueue("dr.a");
     store(later);
@@ -393,7 +393,7 @@ describe("queueForPress", () => {
     expect(press.full).toBeNull();
   });
 
-  it("does not use another physician's queue", async () => {
+  it("does not use another clinician's queue", async () => {
     world();
     await loadPendingQueue("dr.a");
     store(later);
@@ -616,7 +616,7 @@ describe("readReviewsByPlace", () => {
   });
 });
 
-// FW5 and FW10: the screenings a list may show are those in the physician's places.
+// FW5 and FW10: the screenings a list may show are those in the clinician's places.
 describe("placeScreenings", () => {
   beforeEach(() => {
     Object.values(m).forEach((f) => f.mockReset());
@@ -778,7 +778,7 @@ describe("placeScreenings", () => {
 
 describe("chosenPlace", () => {
   const c = catchment(["d1", "v1"], ["d1"]);
-  it("is the chosen place when it is one of the physician's, and none for a stale or foreign one", () => {
+  it("is the chosen place when it is one of the clinician's, and none for a stale or foreign one", () => {
     expect(chosenPlace(c, "v1")).toBe("v1");
     expect(chosenPlace(c, "other")).toBeNull();
     expect(chosenPlace(c, null)).toBeNull();
@@ -788,16 +788,16 @@ describe("chosenPlace", () => {
 
 describe("placesToRead", () => {
   const c = catchment(["d1", "v1", "d2"], ["d1", "d2"]);
-  it("reads the chosen place when it is one of the physician's", () => {
+  it("reads the chosen place when it is one of the clinician's", () => {
     expect(placesToRead(c, "v1")).toEqual(["v1"]);
   });
   it("reads every top place when none is chosen", () => {
     expect(placesToRead(c, null)).toEqual(["d1", "d2"]);
   });
-  it("ignores a chosen place outside the physician's places", () => {
+  it("ignores a chosen place outside the clinician's places", () => {
     expect(placesToRead(c, "other")).toEqual(["d1", "d2"]);
   });
-  it("reads nothing for a physician with no places", () => {
+  it("reads nothing for a clinician with no places", () => {
     expect(placesToRead(catchment([], []), "v1")).toEqual([]);
   });
 });
@@ -816,7 +816,7 @@ describe("refreshQueue", () => {
 
   const rowOf = (q: PendingQueue, key: string) => q.rows.find((r) => queueRowKey(r) === key) as QueueRow;
 
-  // Two ready FLW-marked screenings in the physician's places, and nothing taken.
+  // Two ready FLW-marked screenings in the clinician's places, and nothing taken.
   async function loaded(extra: Parameters<typeof given>[0] = {}) {
     given({
       screenings: [screening("s1", "p1", 1), screening("s2", "p2", 2)],
@@ -830,7 +830,7 @@ describe("refreshQueue", () => {
     return loadPendingQueue("dr.a");
   }
 
-  it("shows a case another physician took through a new review, and frees it once the hold lapses", async () => {
+  it("shows a case another clinician took through a new review, and frees it once the hold lapses", async () => {
     const q = await loaded();
     expect(q.waiting.total).toBe(2);
     const reviews = [reviewOf("d1", "p1", 29, takenBy("s1", "dr.b", 29))];

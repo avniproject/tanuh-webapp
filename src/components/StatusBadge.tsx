@@ -277,7 +277,7 @@ const HOLD_PILL: Record<HoldStatus["kind"], { ink: string; fill: string; icon: S
   other: { ink: "#b91c1c", fill: "#fee2e2", icon: LockOutlinedIcon },
 };
 
-// Who is working on a case right now, on one line. Another physician is named without the organisation's
+// Who is working on a case right now, on one line. Another clinician is named without the organisation's
 // `usernameSuffix`; the tooltip gives their full username and when they took the case. A case waiting for its OCSHR
 // result cannot be taken yet, so it shows a clock in place of the open lock; one the OCSHR model will never score shows
 // a no-result mark. `withSince` (the case page's header) adds the time the viewer took their own case.

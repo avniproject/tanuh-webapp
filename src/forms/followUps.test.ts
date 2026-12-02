@@ -42,7 +42,7 @@ describe("bookHighRiskFollowUps", () => {
   });
 
   // Found live: the retry checked again for the slip it had just booked, and the server refuses that check to a
-  // physician who cannot view slips, so the retry could never succeed.
+  // clinician who cannot view slips, so the retry could never succeed.
   it("tries again only the bookings that failed", async () => {
     const referral = vi.fn().mockResolvedValue(undefined);
     const slip = vi.fn().mockRejectedValue(new Error("Request failed with status code 403"));

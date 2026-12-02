@@ -12,7 +12,7 @@ describe("the created review", () => {
     const body = buildCreatedReviewBody(screening, { x: 1 }, "2026-10-07T10:00:00.000Z");
     expect(body["External ID"]).toBe("review-s-uuid");
     expect(body["External ID"]).not.toBe(screening.ID);
-    expect(body).toMatchObject({ "Encounter type": ENCOUNTER_TYPE.physicianReviewForm.name, "Subject ID": "p-uuid", "Encounter date time": "2026-10-07T10:00:00.000Z", observations: { x: 1 } });
+    expect(body).toMatchObject({ "Encounter type": ENCOUNTER_TYPE.clinicianReviewForm.name, "Subject ID": "p-uuid", "Encounter date time": "2026-10-07T10:00:00.000Z", observations: { x: 1 } });
     expect(reviewExternalId("s-uuid")).toBe("review-s-uuid");
   });
 });

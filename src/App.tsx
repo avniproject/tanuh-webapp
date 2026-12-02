@@ -10,7 +10,16 @@ import { ReviewListPage } from "@/pages/ReviewListPage";
 import { ReviewDetail } from "@/pages/ReviewDetail";
 import { CaseDetail } from "@/pages/CaseDetail";
 import { LoginPage } from "@/pages/LoginPage";
-import { allocatedProgrammes, BREAST_HOME, breastSubjectPath, landingPath, OLD_BREAST_HOME } from "@/auth/programmes";
+import {
+  allocatedProgrammes,
+  BREAST_HOME,
+  breastSubjectPath,
+  landingPath,
+  movedOralPath,
+  OLD_BREAST_HOME,
+  ORAL_HOME,
+  oralListPath,
+} from "@/auth/programmes";
 import { isProgrammeManager } from "@/auth/roles";
 import { ProgrammeGuard } from "@/components/ProgrammeGuard";
 import { NoProgramme } from "@/pages/NoProgramme";
@@ -31,6 +40,12 @@ function OldBreastSubject() {
   return <Navigate to={breastSubjectPath(screeningUuid)} replace />;
 }
 
+/** A link saved under one of the oral module's first addresses opens the same screen, with its query kept. */
+function OldOralAddress({ home }: { home: string }) {
+  const { pathname, search } = useLocation();
+  return <Navigate to={{ pathname: movedOralPath(pathname) ?? home, search }} replace />;
+}
+
 function Loading() {
   return (
     <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", height: "60vh" }}>
@@ -42,7 +57,7 @@ function Loading() {
 function ListLayout({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const value = pathname.startsWith("/completed") ? "completed" : "pending";
+  const value = pathname.startsWith(oralListPath("completed")) ? "completed" : "pending";
   return (
     <Box>
       <Tabs
@@ -66,7 +81,7 @@ function ListLayout({ children }: { children: React.ReactNode }) {
             opacity: 1,
           },
         }}
-        onChange={(_, v) => navigate(v === "pending" ? "/pending" : "/completed")}
+        onChange={(_, v) => navigate(oralListPath(v === "pending" ? "pending" : "completed"))}
       >
         <Tab label="Pending Reviews" value="pending" />
         <Tab label="Completed Reviews" value="completed" />
@@ -96,7 +111,7 @@ function GatedRoutes() {
   if (state.status === "needs_login") {
     return <LoginPage />;
   }
-  // A clinician's programme modules come from their Avni user groups (Physician: oral, Breast
+  // A clinician's programme modules come from their Avni user groups (Oral Cancer Clinician, once Physician: oral; Breast
   // Cancer Clinician: breast); programme managers see the Data Quality screens. The app opens on
   // the first allocated programme.
   const programmes = allocatedProgrammes(state.user);
@@ -126,8 +141,9 @@ function GatedRoutes() {
       <Route element={<AppShell />}>
         <Route index element={<Navigate to={home} replace />} />
         <Route path="/no-programme" element={<NoProgramme />} />
+        <Route path={ORAL_HOME} element={<Navigate to={oralListPath("pending")} replace />} />
         <Route
-          path="/pending"
+          path={oralListPath("pending")}
           element={oral(
             <ListLayout>
               <ReviewListPage mode="pending" />
@@ -135,7 +151,7 @@ function GatedRoutes() {
           )}
         />
         <Route
-          path="/completed"
+          path={oralListPath("completed")}
           element={oral(
             <ListLayout>
               <ReviewListPage mode="completed" />
@@ -143,7 +159,7 @@ function GatedRoutes() {
           )}
         />
         <Route
-          path="/review/:encounterUuid"
+          path={`${ORAL_HOME}/review/:encounterUuid`}
           element={oral(
             // Scoped boundary: a review whose data breaks rendering degrades to
             // this message while the list tabs keep working. "Back to reviews"
@@ -151,24 +167,28 @@ function GatedRoutes() {
             <ErrorBoundary
               title="This review can't be displayed."
               description="The rest of the app still works. Reload to try again, or go back to the review list and report this case to your administrator."
-              action={<Button href="/pending">Back to reviews</Button>}
+              action={<Button href={oralListPath("pending")}>Back to reviews</Button>}
             >
               <ReviewDetail />
             </ErrorBoundary>,
           )}
         />
         <Route
-          path="/case/:screeningUuid"
+          path={`${ORAL_HOME}/case/:screeningUuid`}
           element={oral(
             <ErrorBoundary
               title="This case can't be displayed."
               description="The rest of the app still works. Reload to try again, or go back to the review list and report this case to your administrator."
-              action={<Button href="/pending">Back to reviews</Button>}
+              action={<Button href={oralListPath("pending")}>Back to reviews</Button>}
             >
               <CaseDetail />
             </ErrorBoundary>,
           )}
         />
+        <Route path="/pending" element={<OldOralAddress home={home} />} />
+        <Route path="/completed" element={<OldOralAddress home={home} />} />
+        <Route path="/review/:encounterUuid" element={<OldOralAddress home={home} />} />
+        <Route path="/case/:screeningUuid" element={<OldOralAddress home={home} />} />
         <Route path={BREAST_HOME} element={breast(<BreastListPage />)} />
         <Route path={`${BREAST_HOME}/subject/:screeningUuid`} element={breast(<BreastWomanPage />)} />
         <Route path={OLD_BREAST_HOME} element={<Navigate to={BREAST_HOME} replace />} />

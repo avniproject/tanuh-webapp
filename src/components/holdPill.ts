@@ -19,7 +19,7 @@ export type WaitingIcon = "open-lock" | "clock" | "no-result";
 const WAITING_ICON: Record<WaitingFor, WaitingIcon> = { review: "open-lock", ocshr: "clock", "no-ocshr": "no-result" };
 export const waitingIcon = (waitingFor: WaitingFor): WaitingIcon => WAITING_ICON[waitingFor];
 
-// The Status pill's words (PE-249): another physician by their short name, with the full username, and the time they
+// The Status pill's words (PE-249): another clinician by their short name, with the full username, and the time they
 // took the case when it is known, in the tooltip. A case nobody holds reads as `waitingFor` says. `withSince` (the
 // case page's header, PE-250) adds the time the viewer took the case to their own hold; the list leaves it out.
 export function holdPill(

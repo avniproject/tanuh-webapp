@@ -15,7 +15,7 @@ function fakeStorage(entries: Record<string, string>) {
   };
 }
 
-// FW11: a review's unsent answers are kept per case for the session; they are not the next physician's to see.
+// FW11: a review's unsent answers are kept per case for the session; they are not the next clinician's to see.
 describe("review drafts", () => {
   it("are keyed by the review, or by the screening on a case page", () => {
     expect(reviewDraftKey({ encounterUuid: "r1" })).toBe("review-form:r1");

@@ -23,6 +23,7 @@ import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import { differenceInYears, format, parseISO } from "date-fns";
 import { useNavigate } from "react-router-dom";
+import { oralListPath, oralReviewPath } from "@/auth/programmes";
 import {
   computeNextEncounterId,
   getEncounter,
@@ -94,7 +95,7 @@ import { takeNextFromQueue } from "@/components/usePendingQueue";
 import { pageAfterComplete } from "./completeAndNext";
 import { useAsync } from "@/hooks/useAsync";
 
-// One of the two: a review's page (/review/:encounterUuid) or a screening's (/case/:screeningUuid, tanuh-webapp#5).
+// One of the two: a review's page (…/review/:encounterUuid) or a screening's (…/case/:screeningUuid, tanuh-webapp#5).
 interface Props {
   encounterUuid?: string;
   screeningUuid?: string;
@@ -121,7 +122,7 @@ interface LoadedState {
   loadedAt: Date;
 }
 
-// The grey notice of a page the physician cannot change.
+// The grey notice of a page the clinician cannot change.
 const READ_ONLY_ALERT_SX = {
   bgcolor: "grey.100",
   color: "text.primary",
@@ -130,12 +131,12 @@ const READ_ONLY_ALERT_SX = {
   "& .MuiAlert-icon": { color: "text.secondary" },
 } as const;
 
-// PE-249: a patient outside the physician's places gets no page at all.
+// PE-249: a patient outside the clinician's places gets no page at all.
 type CasePage = LoadedState | { refused: true };
 
 const isRefused = (page: CasePage): page is { refused: true } => "refused" in page;
 
-// The case is read together with the physician's places and the queue switch. A failure to read either fails the
+// The case is read together with the clinician's places and the queue switch. A failure to read either fails the
 // load, so a case is never shown when its place could not be checked.
 async function readWithPlaces(uuid: string) {
   const [encounter, catchment, queueOn] = await Promise.all([getEncounter(uuid), getCatchment(), hasReviewQueue()]);
@@ -151,7 +152,7 @@ async function loadReview(encounterUuid: string): Promise<CasePage> {
     await Promise.all([
       getSubject(subjectId),
       listVisitsFor(review, ENCOUNTER_TYPE.oralScreening.name),
-      listVisitsFor(review, ENCOUNTER_TYPE.physicianReviewForm.name),
+      listVisitsFor(review, ENCOUNTER_TYPE.clinicianReviewForm.name),
       getConcept(REVIEW_IMAGE_GROUP_CHILD.physicianVerdict.uuid),
       getConcept(REVIEW_CONCEPTS.provisionalDiagnosis.uuid),
       getConcept(REVIEW_CONCEPTS.provisionalSubType.uuid),
@@ -186,13 +187,13 @@ async function loadCase(screeningUuid: string): Promise<CasePage> {
   const { encounter: screening, catchment, queueOn } = await readWithPlaces(screeningUuid);
   const [subject, reviews, screenings, verdictConcept, diagnosisConcept, subTypeConcept] = await Promise.all([
     getSubject(screening["Subject ID"]),
-    listVisitsFor(screening, ENCOUNTER_TYPE.physicianReviewForm.name),
+    listVisitsFor(screening, ENCOUNTER_TYPE.clinicianReviewForm.name),
     listVisitsFor(screening, ENCOUNTER_TYPE.oralScreening.name),
     getConcept(REVIEW_IMAGE_GROUP_CHILD.physicianVerdict.uuid),
     getConcept(REVIEW_CONCEPTS.provisionalDiagnosis.uuid),
     getConcept(REVIEW_CONCEPTS.provisionalSubType.uuid),
   ]);
-  // Before the route: a patient outside the physician's places is not sent on to their booked review either.
+  // Before the route: a patient outside the clinician's places is not sent on to their booked review either.
   if (!catchment.contains(subject["Location ID"])) return { refused: true };
   const route = decideCaseRoute(screening, subject, reviews, screenings);
   return {
@@ -251,14 +252,14 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
   const [saved, setSaved] = useState<EncounterApiResponse | null>(null);
   // The follow-ups that failed to book for the saved review; "Book the follow-ups again" retries only these.
   const [unbooked, setUnbooked] = useState<FollowUp[]>([]);
-  // PE-249: Release case, for the physician holding the case.
+  // PE-249: Release case, for the clinician holding the case.
   const [releasing, setReleasing] = useState(false);
   const [releaseError, setReleaseError] = useState<string | null>(null);
   const navigate = useNavigate();
   useEffect(() => {
-    if (loaded?.redirect) navigate(`/review/${loaded.redirect}`, { replace: true });
+    if (loaded?.redirect) navigate(oralReviewPath(loaded.redirect), { replace: true });
   }, [loaded, navigate]);
-  // A save or release still running when the physician leaves the page must not navigate afterwards (FW4).
+  // A save or release still running when the clinician leaves the page must not navigate afterwards (FW4).
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -326,7 +327,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
     presentPhotos.length,
   );
   const completed = !!loaded.review && isCompleted(loaded.review);
-  // PE-249: with the review queue on, only the physician holding the case can complete it.
+  // PE-249: with the review queue on, only the clinician holding the case can complete it.
   const access = decideCaseAccess(loaded.queueOn, loaded, viewer, loaded.loadedAt);
   const readOnly = completed || isLegacy || saved !== null || !!loaded.unavailable || access.locked;
   // Once saved, the hold is over: the review is completed.
@@ -360,7 +361,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
   // Risk/action display: "—" while nothing is resolvable yet (no diagnosis, or
   // sub-type still pending); "Not applicable" for diagnoses the mapping table
   // deliberately maps to nothing (Oral submucosal fibrosis) — a bare dash there
-  // reads like a bug to physicians.
+  // reads like a bug to clinicians.
   const derivationPending =
     !limitedMouthFixed &&
     (!effectiveForm.provisionalDiagnosis || (needsSubType && !effectiveForm.provisionalSubType));
@@ -439,7 +440,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
       // PE-249: who reviewed the case and since when, sent only where the organisation has the review queue.
       let markers: Record<string, string> = {};
       if (review) {
-        // Another physician may have completed this review since it was opened —
+        // Another clinician may have completed this review since it was opened —
         // re-check so a second submit can't silently overwrite the first.
         // Best-effort (not transactional), but it closes the common case. The
         // subject's reviews are re-fetched alongside (not reused from load time)
@@ -448,7 +449,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
         // and the re-read gives the time the hold was taken.
         const [fetched, reviewsNow] = await Promise.all([
           getEncounter(review.ID),
-          listVisitsFor(review, ENCOUNTER_TYPE.physicianReviewForm.name),
+          listVisitsFor(review, ENCOUNTER_TYPE.clinicianReviewForm.name),
         ]);
         current = fetched;
         const decision = decideSubmit(loaded.queueOn, current, viewer, serverNow());
@@ -464,10 +465,10 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
           computeNextEncounterId(patientId, "CLR", reviewsNow, review.ID);
       } else {
         // The created review carries External ID review-<screening uuid>, which a GET by id also matches: a review
-        // created from this screening by anyone (another physician, a second window) refuses this submit.
+        // created from this screening by anyone (another clinician, a second window) refuses this submit.
         const [existing, reviewsNow] = await Promise.all([
           findReviewCreatedFrom(loaded.screening.ID),
-          listVisitsFor(loaded.screening, ENCOUNTER_TYPE.physicianReviewForm.name),
+          listVisitsFor(loaded.screening, ENCOUNTER_TYPE.clinicianReviewForm.name),
         ]);
         const decision = decideCreate(existing, patientId, reviewsNow);
         if (decision.kind === "refuse") {
@@ -538,7 +539,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
         await submitEncounter(
           review.ID,
           {
-            "Encounter type": ENCOUNTER_TYPE.physicianReviewForm.name,
+            "Encounter type": ENCOUNTER_TYPE.clinicianReviewForm.name,
             "Subject ID": review["Subject ID"],
             "Encounter date time": new Date().toISOString(),
             // Sent back unchanged: the PUT would otherwise null the window the
@@ -602,7 +603,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
     setReleaseError(null);
     try {
       await releaseCase(loaded.review.ID, viewer);
-      if (mounted.current) navigate("/pending");
+      if (mounted.current) navigate(oralListPath("pending"));
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       if (mounted.current) setReleaseError(`Could not release the case: ${message}`);
@@ -973,7 +974,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
               >
                 {submitting && !andNext ? "Submitting…" : "Complete"}
               </Button>
-              {/* PE-249: where the review queue is on, the physician can go straight on to the next case. */}
+              {/* PE-249: where the review queue is on, the clinician can go straight on to the next case. */}
               {loaded.queueOn && (
                 <Button
                   variant="contained"

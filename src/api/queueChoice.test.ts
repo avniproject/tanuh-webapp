@@ -27,10 +27,10 @@ import {
 
 const NOW = new Date(2026, 9, 7, 10, 30);
 
-// A physician whose order on `now`'s day starts with `group`, for tests whose expectation rests on the tie order.
+// A clinician whose order on `now`'s day starts with `group`, for tests whose expectation rests on the tie order.
 const viewerStartingWith = (group: QueueGroup, now: Date): string => {
-  for (let i = 0; i < 100; i++) if (groupOrderFor(`physician${i}`, now)[0] === group) return `physician${i}`;
-  throw new Error(`No physician starts on ${group}`);
+  for (let i = 0; i < 100; i++) if (groupOrderFor(`clinician${i}`, now)[0] === group) return `clinician${i}`;
+  throw new Error(`No clinician starts on ${group}`);
 };
 const at = (minute: number, day = 7) => new Date(2026, 9, day, 10, minute).toISOString();
 
@@ -75,7 +75,7 @@ describe("chooseGroup", () => {
   it("still takes the group reviewed least, whatever the order", () => {
     expect(chooseGroup({ "FLW marked": 0, "AI marked": 1, "Safety sample": 1 }, waiting, ["Safety sample", "AI marked", "FLW marked"])).toBe("FLW marked");
   });
-  it("breaks a tie by the physician's order, skipping a group with nothing waiting", () => {
+  it("breaks a tie by the clinician's order, skipping a group with nothing waiting", () => {
     const order = ["AI marked", "Safety sample", "FLW marked"] as const;
     expect(chooseGroup(none, waiting, order)).toBe("AI marked");
     expect(chooseGroup(none, { ...waiting, "AI marked": 0 }, order)).toBe("Safety sample");
@@ -85,7 +85,7 @@ describe("chooseGroup", () => {
   });
 });
 
-// PE-304: the dry run saw every physician start on FLW marked, because ties always went that way. Each physician's
+// PE-304: the dry run saw every clinician start on FLW marked, because ties always went that way. Each clinician's
 // tie order is now their own, and changes from day to day.
 describe("groupOrderFor", () => {
   it("gives every group once, and the same order all day", () => {
@@ -94,12 +94,12 @@ describe("groupOrderFor", () => {
     expect(groupOrderFor("physician1", new Date(2026, 10, 27, 0, 0))).toEqual(morning);
     expect(groupOrderFor("physician1", new Date(2026, 10, 27, 23, 59))).toEqual(morning);
   });
-  it("starts physicians on different groups", () => {
+  it("starts clinicians on different groups", () => {
     const day = new Date(2026, 10, 27, 9, 0);
-    const firsts = new Set(Array.from({ length: 30 }, (_, i) => groupOrderFor(`physician${i}`, day)[0]));
+    const firsts = new Set(Array.from({ length: 30 }, (_, i) => groupOrderFor(`clinician${i}`, day)[0]));
     expect(firsts.size).toBe(3);
   });
-  it("moves a physician's first group from day to day", () => {
+  it("moves a clinician's first group from day to day", () => {
     const firsts = new Set(Array.from({ length: 30 }, (_, d) => groupOrderFor("physician1", new Date(2026, 10, 1 + d, 9))[0]));
     expect(firsts.size).toBe(3);
   });
@@ -118,7 +118,7 @@ describe("nextCaseLine", () => {
 });
 
 describe("nextCaseIn", () => {
-  it("returns the oldest and skips one held live by another physician", () => {
+  it("returns the oldest and skips one held live by another clinician", () => {
     const rows = [row("a", 5, true), row("b", 1, true, { by: "dr.b", modifiedMinute: 25 }), row("c", 3, true)];
     expect(nextCaseIn(rows, "FLW marked", "dr.a", NOW)?.screening?.ID).toBe("c");
   });
@@ -157,7 +157,7 @@ describe("reviewedToday", () => {
       observations: { [IN_REVIEW_BY_CONCEPT.name]: by, ...(stamp ? { [REVIEWED_ORAL_SCREENING_CONCEPT.name]: stamp } : {}) },
     }) as unknown as CachedEncounter;
   const screenings = [screening("s1", 1, true), screening("s2", 2, false, "Suspicious")];
-  it("counts today's own reviews by group, not yesterday's, another physician's or unstamped", () => {
+  it("counts today's own reviews by group, not yesterday's, another clinician's or unstamped", () => {
     const reviews = [
       review("r1", "dr.a", "s1"),
       review("r2", "dr.a", "s2"),
@@ -180,7 +180,7 @@ describe("takeNextCase", () => {
   // Tests whose expected order rests on FLW marked coming first on a tie.
   const flwFirst = viewerStartingWith("FLW marked", NOW);
 
-  it("gives a physician who starts on AI marked an AI case, as the panel says", async () => {
+  it("gives a clinician who starts on AI marked an AI case, as the panel says", async () => {
     const viewer = viewerStartingWith("AI marked", NOW);
     const rows = [row("f1", 1, true), row("a1", 2, false)];
     const take = vi.fn(async (r: QueueRow) => ({ reviewUuid: "rev-" + key(r) }));
@@ -283,8 +283,8 @@ describe("takeNextCase", () => {
     logged.mockRestore();
   });
 
-  // FW12: Continue case renews the hold before the page opens, so the physician keeps the case for ten more minutes.
-  describe("continuing the case the physician holds", () => {
+  // FW12: Continue case renews the hold before the page opens, so the clinician keeps the case for ten more minutes.
+  describe("continuing the case the clinician holds", () => {
     const mine = () => row("m1", 0, true, { by: "dr.a", modifiedMinute: 25 });
 
     it("takes the held case again, and gives it, before any waiting case", async () => {
@@ -318,7 +318,7 @@ describe("takeNextCase", () => {
 });
 
 describe("nextCaseButtonLabel", () => {
-  it("reads Start review when the physician holds no case", () => {
+  it("reads Start review when the clinician holds no case", () => {
     expect(nextCaseButtonLabel(null)).toBe("Start review");
   });
   it("reads Continue case with the held case's id", () => {

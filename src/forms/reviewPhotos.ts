@@ -5,7 +5,7 @@
 // Photo identity is the 1-based position of the photo within the encounter, and
 // is deliberately NOT bounded: an encounter carries as many photos as were
 // taken — the 14 protocol sites, plus any extra — and every one must reach the
-// physician. PHOTO_SLOTS/PHOTO_CONCEPTS survive here only for the two legacy
+// clinician. PHOTO_SLOTS/PHOTO_CONCEPTS survive here only for the two legacy
 // flat-layout paths, where the bundle genuinely defines just 8 concepts.
 import {
   ORAL_IMAGE_GROUP,
@@ -43,7 +43,7 @@ export const emptyForm: FormState = {
 };
 
 // A single reviewable photo, normalised across the two Oral Screening capture
-// models. `slot` is its 1-based position; the physician verdict is stored
+// models. `slot` is its 1-based position; the clinician verdict is stored
 // index-aligned in the review form's repeatable `Images` QuestionGroup.
 export interface ReviewPhoto {
   slot: number;
@@ -56,7 +56,7 @@ export interface ReviewPhoto {
 // lesion-photo flow, ORAL_SCREENING_GROUP for the other) — so read both and map
 // their entries to slots 1..N in order. Older encounters used flat
 // `Photo N (image)` keys; fall back to that only when neither group has images.
-// The AI verdict is no longer surfaced in the physician review
+// The AI verdict is no longer surfaced in the clinician review
 // (Requirements 2.0), so it is not read.
 export function collectPhotos(obs: Record<string, unknown>): ReviewPhoto[] {
   const photos: ReviewPhoto[] = [];
@@ -87,7 +87,7 @@ export function isLimitedMouthAutoReview(obs: Record<string, unknown>, photoCoun
   return obs[VISUAL_EXAM_CONCEPTS.ableToOpenMouth.name] === "No" && photoCount === 0;
 }
 
-// Requirements 2.0: classification is computed from the per-photo physician
+// Requirements 2.0: classification is computed from the per-photo clinician
 // verdicts — Suspicious if any photo is Suspicious, else Non-Suspicious once all
 // photos are verdicted. Empty string while still incomplete.
 export function deriveClassification(

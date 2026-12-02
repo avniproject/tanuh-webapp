@@ -5,7 +5,7 @@ import { holdPill, waitingIcon } from "./holdPill";
 const suffix = "tanuh_uat_local";
 
 describe("holdPill", () => {
-  it("names another physician by the short name, with the full username and the time they took it in the tooltip", () => {
+  it("names another clinician by the short name, with the full username and the time they took it in the tooltip", () => {
     const since = new Date(2026, 10, 23, 14, 5).toISOString();
     expect(holdPill({ kind: "other", by: "physician4@tanuh_uat_local", since }, suffix)).toEqual({
       label: "In review by physician4",
@@ -62,7 +62,7 @@ describe("holdPill", () => {
         label: "In review by you",
       });
     });
-    it("changes nothing for another physician's hold or a waiting case", () => {
+    it("changes nothing for another clinician's hold or a waiting case", () => {
       const other = { kind: "other", by: "physician4@tanuh_uat_local", since } as const;
       expect(holdPill(other, suffix, { withSince: true })).toEqual(holdPill(other, suffix));
       expect(holdPill({ kind: "waiting" }, suffix, { withSince: true })).toEqual({ label: "Waiting for review" });
