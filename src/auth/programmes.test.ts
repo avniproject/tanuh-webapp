@@ -34,7 +34,7 @@ describe("allocatedProgrammes", () => {
 describe("landingPath", () => {
   it("opens the first allocated programme", () => {
     expect(landingPath(["oral", "breast"])).toBe("/pending");
-    expect(landingPath(["breast"])).toBe("/breast");
+    expect(landingPath(["breast"])).toBe("/breast-cancer-screening");
   });
   it("opens the no-programme page when nothing is allocated", () => {
     expect(landingPath([])).toBe("/no-programme");
@@ -47,11 +47,15 @@ describe("programmeOfPath", () => {
     expect(programmeOfPath("/completed")).toBe("oral");
     expect(programmeOfPath("/review/abc")).toBe("oral");
     expect(programmeOfPath("/case/abc")).toBe("oral");
+    expect(programmeOfPath("/breast-cancer-screening")).toBe("breast");
+    expect(programmeOfPath("/breast-cancer-screening/subject/abc")).toBe("breast");
+    // The module's first address, which now leads to the one above.
     expect(programmeOfPath("/breast")).toBe("breast");
     expect(programmeOfPath("/breast/woman/abc")).toBe("breast");
   });
   it("places other screens in no programme", () => {
     expect(programmeOfPath("/data-quality/health")).toBeNull();
     expect(programmeOfPath("/breastfeeding")).toBeNull();
+    expect(programmeOfPath("/breast-cancer-screenings")).toBeNull();
   });
 });

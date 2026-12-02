@@ -26,6 +26,7 @@ import { format } from "date-fns";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/auth/authContext";
+import { breastSubjectPath } from "@/auth/programmes";
 import { filterCases, pendingCount, type BreastCase, type CaseFilter } from "@/breast/breastList";
 import { loadBreastCases } from "@/breast/loadBreastCases";
 import { FormStatusPill, RiskPill } from "@/breast/ui";
@@ -73,7 +74,7 @@ export function BreastListPage() {
   // A narrower list starts again from its first page.
   useEffect(() => setPage(0), [filter, search, hospital]);
   const shown = rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-  const open = (c: BreastCase) => navigate(`/breast/woman/${c.screeningUuid}`);
+  const open = (c: BreastCase) => navigate(breastSubjectPath(c.screeningUuid));
 
   return (
     <Box>
