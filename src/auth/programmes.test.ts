@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MeResponse } from "./authContext";
-import { allocatedProgrammes, landingPath, programmeOfPath } from "./programmes";
+import { allocatedProgrammes, landingPath, movedOralPath, programmeOfPath } from "./programmes";
 
 const me = (...groups: Array<string | [string, boolean]>): MeResponse => ({
   userUUID: "u",
@@ -33,7 +33,7 @@ describe("allocatedProgrammes", () => {
 
 describe("landingPath", () => {
   it("opens the first allocated programme", () => {
-    expect(landingPath(["oral", "breast"])).toBe("/pending");
+    expect(landingPath(["oral", "breast"])).toBe("/oral-cancer-screening/pending");
     expect(landingPath(["breast"])).toBe("/breast-cancer-screening");
   });
   it("opens the no-programme page when nothing is allocated", () => {
@@ -43,6 +43,12 @@ describe("landingPath", () => {
 
 describe("programmeOfPath", () => {
   it("places each clinician screen in its programme", () => {
+    expect(programmeOfPath("/oral-cancer-screening")).toBe("oral");
+    expect(programmeOfPath("/oral-cancer-screening/pending")).toBe("oral");
+    expect(programmeOfPath("/oral-cancer-screening/completed")).toBe("oral");
+    expect(programmeOfPath("/oral-cancer-screening/review/abc")).toBe("oral");
+    expect(programmeOfPath("/oral-cancer-screening/case/abc")).toBe("oral");
+    // The module's first addresses, which now lead to the ones above.
     expect(programmeOfPath("/pending")).toBe("oral");
     expect(programmeOfPath("/completed")).toBe("oral");
     expect(programmeOfPath("/review/abc")).toBe("oral");
@@ -57,5 +63,19 @@ describe("programmeOfPath", () => {
     expect(programmeOfPath("/data-quality/health")).toBeNull();
     expect(programmeOfPath("/breastfeeding")).toBeNull();
     expect(programmeOfPath("/breast-cancer-screenings")).toBeNull();
+  });
+});
+
+describe("movedOralPath", () => {
+  it("gives each of the oral module's first addresses its new one", () => {
+    expect(movedOralPath("/pending")).toBe("/oral-cancer-screening/pending");
+    expect(movedOralPath("/completed")).toBe("/oral-cancer-screening/completed");
+    expect(movedOralPath("/review/abc")).toBe("/oral-cancer-screening/review/abc");
+    expect(movedOralPath("/case/abc")).toBe("/oral-cancer-screening/case/abc");
+  });
+  it("leaves every other address alone", () => {
+    expect(movedOralPath("/oral-cancer-screening/pending")).toBeNull();
+    expect(movedOralPath("/breast-cancer-screening")).toBeNull();
+    expect(movedOralPath("/pendingx")).toBeNull();
   });
 });

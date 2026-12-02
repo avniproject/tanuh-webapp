@@ -2,7 +2,7 @@ import { AppBar, Avatar, Box, Button, Link, Stack, Toolbar, Typography } from "@
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import tanuhLogo from "@/assets/logo.png";
 import { useAuth } from "@/auth/authContext";
-import { BREAST_HOME, PROGRAMMES, allocatedProgrammes, programmeOfPath } from "@/auth/programmes";
+import { BREAST_HOME, PROGRAMMES, allocatedProgrammes, oralListPath, programmeOfPath } from "@/auth/programmes";
 import { isProgrammeManager } from "@/auth/roles";
 import { CR } from "@/theme/tokens";
 
@@ -11,7 +11,7 @@ export function AppShell() {
   const { pathname } = useLocation();
   const { state, signOut } = useAuth();
   // The two lists use more of a wide screen; a case page keeps its narrower width.
-  const isList = pathname.startsWith("/pending") || pathname.startsWith("/completed");
+  const isList = pathname.startsWith(oralListPath("pending")) || pathname.startsWith(oralListPath("completed"));
   const username = state.status === "ready" ? state.user.name || state.user.username : "";
   // The Data Quality screens are wider than the review screens, and a user who may open both
   // gets a link to each in the header.

@@ -3,6 +3,8 @@
 // back to the list. When the take fails the review is already saved, so the list opens and says the take failed.
 // Complete and review next case replaces the page it leaves in the history, so the page's back arrow returns to the list
 // rather than walking back through the cases already completed.
+import { oralListPath, oralReviewPath } from "@/auth/programmes";
+
 export interface AfterComplete {
   path: string;
   replace?: true;
@@ -13,13 +15,13 @@ export async function pageAfterComplete(
   andNext: boolean,
   takeNext: () => Promise<string | null>,
 ): Promise<AfterComplete> {
-  if (!andNext) return { path: "/pending" };
+  if (!andNext) return { path: oralListPath("pending") };
   try {
     const reviewUuid = await takeNext();
-    return { path: reviewUuid ? `/review/${reviewUuid}` : "/pending", replace: true };
+    return { path: reviewUuid ? oralReviewPath(reviewUuid) : oralListPath("pending"), replace: true };
   } catch (err) {
     // The physician sees a plain message on the list; the detail goes to the console.
     console.error("Complete and review next case: could not take the next case", err);
-    return { path: "/pending", replace: true, takeFailed: true };
+    return { path: oralListPath("pending"), replace: true, takeFailed: true };
   }
 }

@@ -3,7 +3,8 @@
 The Tanuh webapp has two sections, and a signed-in user sees the ones their Avni user groups
 allow:
 
-- **Clinician Review** (`/pending`, `/completed`, `/review/:uuid`), for the **Physician** group:
+- **Clinician Review** (`/oral-cancer-screening/pending`, `/completed`, `/review/:uuid`, `/case/:uuid`;
+  the bare `/pending`, `/review/:uuid` and so on still lead there), for the **Physician** group:
   lists oral screenings waiting for review and writes the physician's verdict back to Avni.
   It sits on top of Avni Web APIs.
 - **Data Quality** (`/data-quality/*`), for the **Programme Manager** group: the health check,

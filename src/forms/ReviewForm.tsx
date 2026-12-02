@@ -23,6 +23,7 @@ import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import { differenceInYears, format, parseISO } from "date-fns";
 import { useNavigate } from "react-router-dom";
+import { oralListPath, oralReviewPath } from "@/auth/programmes";
 import {
   computeNextEncounterId,
   getEncounter,
@@ -94,7 +95,7 @@ import { takeNextFromQueue } from "@/components/usePendingQueue";
 import { pageAfterComplete } from "./completeAndNext";
 import { useAsync } from "@/hooks/useAsync";
 
-// One of the two: a review's page (/review/:encounterUuid) or a screening's (/case/:screeningUuid, tanuh-webapp#5).
+// One of the two: a review's page (…/review/:encounterUuid) or a screening's (…/case/:screeningUuid, tanuh-webapp#5).
 interface Props {
   encounterUuid?: string;
   screeningUuid?: string;
@@ -256,7 +257,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
   const [releaseError, setReleaseError] = useState<string | null>(null);
   const navigate = useNavigate();
   useEffect(() => {
-    if (loaded?.redirect) navigate(`/review/${loaded.redirect}`, { replace: true });
+    if (loaded?.redirect) navigate(oralReviewPath(loaded.redirect), { replace: true });
   }, [loaded, navigate]);
   // A save or release still running when the physician leaves the page must not navigate afterwards (FW4).
   const mounted = useRef(true);
@@ -602,7 +603,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
     setReleaseError(null);
     try {
       await releaseCase(loaded.review.ID, viewer);
-      if (mounted.current) navigate("/pending");
+      if (mounted.current) navigate(oralListPath("pending"));
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       if (mounted.current) setReleaseError(`Could not release the case: ${message}`);

@@ -26,6 +26,7 @@ import VisibilityIcon from "@mui/icons-material/Visibility";
 import SearchIcon from "@mui/icons-material/Search";
 import ClearIcon from "@mui/icons-material/Clear";
 import { useLocation, useNavigate } from "react-router-dom";
+import { oralCasePath, oralReviewPath } from "@/auth/programmes";
 import { endOfDay, format, parseISO } from "date-fns";
 import type { EncounterWithLocation } from "@/api/impl";
 import { readSubjects } from "@/api/programList";
@@ -179,7 +180,7 @@ interface RowView {
 function reviewRowView(e: EncounterWithLocation, info: LatestScreeningInfo | undefined): RowView {
   return {
     key: e.encounterUuid,
-    href: `/review/${e.encounterUuid}`,
+    href: oralReviewPath(e.encounterUuid),
     subjectId: e.subject.uuid,
     caseId: info?.encounterId || info?.caseId || e.subject.externalId,
     screeningDate: info?.screeningDate,
@@ -210,14 +211,14 @@ function pendingRowView(row: PendingRow, subject: SubjectApiResponse | null | un
   if (row.kind === "screening") {
     return {
       key: row.screening.ID,
-      href: `/case/${row.screening.ID}`,
+      href: oralCasePath(row.screening.ID),
       village: subject?.location?.["Village"],
       ...fromScreening,
     };
   }
   return {
     key: row.review.encounterUuid,
-    href: `/review/${row.review.encounterUuid}`,
+    href: oralReviewPath(row.review.encounterUuid),
     ...fromScreening,
     caseId: fromScreening.caseId || row.review.subject.externalId,
     village: row.review.subject.location?.["Village"] ?? subject?.location?.["Village"],
@@ -243,14 +244,14 @@ function queueRowView(row: QueueRow, subject: SubjectApiResponse | undefined, vi
   if (row.kind === "screening") {
     return {
       key: row.screening.ID,
-      href: `/case/${row.screening.ID}`,
+      href: oralCasePath(row.screening.ID),
       village: subject?.location?.["Village"],
       ...fromScreening,
     };
   }
   return {
     key: row.review.encounterUuid,
-    href: `/review/${row.review.encounterUuid}`,
+    href: oralReviewPath(row.review.encounterUuid),
     ...fromScreening,
     caseId: fromScreening.caseId || row.review.subject.externalId,
     village: row.review.subject.location?.["Village"],
@@ -374,7 +375,7 @@ export function EncounterList({ mode }: Props) {
       const reviewUuid = await takeFromQueue(press, viewer, (row) => takeCase(row, viewer), passed);
       if (!mounted.current) return;
       if (reviewUuid) {
-        navigate(`/review/${reviewUuid}`);
+        navigate(oralReviewPath(reviewUuid));
         return;
       }
       // Nothing could be taken. The press's queue already shows on the tiles and in Reviewed today; when cases were tried
