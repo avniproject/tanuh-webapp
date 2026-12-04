@@ -12,6 +12,7 @@ const question = (name: string, keyValues: ElementDef["keyValues"] = []): Elemen
   keyValues,
   concept: { uuid: "c", name, dataType: "File", answers: [], keyValues: [], unit: null, lowAbsolute: null, highAbsolute: null },
   parentUuid: null,
+  validFormat: null,
 });
 
 describe("uploadKindOf", () => {

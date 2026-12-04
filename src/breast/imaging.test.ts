@@ -61,6 +61,12 @@ describe("groundTruth", () => {
     expect(groundTruth({})).toBeNull();
   });
 
+  it("is not calculated while a performed test still lacks its results", () => {
+    expect(groundTruth({ "PS Imaging performed": "Mammogram" })).toBeNull();
+    expect(groundTruth({ "PS Imaging performed": "Mammogram", "PS Mammogram BI-RADS": "BI-RADS 4" })).toBeNull();
+    expect(groundTruth(mammogram({ "PS Imaging performed": "Mammogram and Ultrasound", "PS Mammogram BI-RADS": "BI-RADS 5" }))).toBeNull();
+  });
+
   it("is High for BI-RADS 3, 4 or 5 on either test", () => {
     for (const n of [3, 4, 5]) {
       expect(groundTruth(mammogram({ "PS Mammogram BI-RADS": `BI-RADS ${n}` }))).toBe("High");

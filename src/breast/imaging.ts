@@ -81,11 +81,12 @@ const biradsNumber = (value: string | null): number | null => {
 
 /**
  * The ground truth outcome: High when any BI-RADS is 3, 4 or 5, or breast density is C or D; Low
- * otherwise; null until imaging is recorded. The rule is the wireframe's and awaits PinkShield's
+ * otherwise; null until the results of every test performed are recorded. The rule is the wireframe's and awaits PinkShield's
  * confirmation (PE-317, open decisions), so it lives in this one function.
  */
 export function groundTruth(obs: Observations): GroundTruth | null {
-  if (!answer(obs, IMAGING_OBS.performed)) return null;
+  // Not until every test that was performed has its results: a half-filled draft has no outcome yet.
+  if (!imagingRecorded(obs)) return null;
   const birads = [answer(obs, IMAGING_OBS.mammogramBirads), answer(obs, IMAGING_OBS.ultrasoundBirads)].map(biradsNumber);
   const density = answer(obs, IMAGING_OBS.density);
   const high = birads.some((n) => n !== null && n >= 3 && n <= 5) || (!!density && /^[CD]\b/.test(density));

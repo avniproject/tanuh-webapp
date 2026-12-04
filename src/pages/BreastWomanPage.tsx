@@ -83,8 +83,8 @@ function savedBy(visit: { audit?: { "Last modified by"?: string; "Last modified 
 export function BreastWomanPage() {
   const { screeningUuid = "" } = useParams();
   const navigate = useNavigate();
-  // Back to the list the case was opened from, with its filters; a page opened from a link goes to the list.
-  const goBack = () => (window.history.length > 1 ? navigate(-1) : navigate(BREAST_HOME));
+  // Always to the list, which keeps its own tab, tile and search: the browser's history may hold this same case.
+  const goBack = () => navigate(BREAST_HOME);
   const { state } = useAuth();
   const user = state.status === "ready" ? state.user : null;
   const scope: DraftScope = useMemo(
@@ -308,7 +308,8 @@ export function BreastWomanPage() {
                 ? `Not yet saved · kept in this browser since ${format(new Date(kept.savedAt), "d MMM, HH:mm")}`
                 : null
         }
-        onSaveDraft={(view) => void submit(formKey, view, "draft")}
+        // A submitted form is updated, never turned back into a draft, so it offers no draft button.
+        onSaveDraft={status === "submitted" ? undefined : (view) => void submit(formKey, view, "draft")}
         submitBlocked={
           formKey === "clinician" && !imagingIn && status !== "submitted"
             ? "This can be submitted once imaging results are recorded in Imaging & reports, or imaging is marked not performed. A draft can be saved now."

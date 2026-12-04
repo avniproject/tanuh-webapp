@@ -3,7 +3,7 @@ import { format } from "date-fns";
 import type { ReactNode } from "react";
 import type { FieldValue } from "@/forms/engine/answers";
 import type { AnswerDef, ElementDef } from "@/forms/engine/formDef";
-import { isReadOnly } from "@/forms/engine/formDef";
+import { breaksFormat, isReadOnly } from "@/forms/engine/formDef";
 import type { ElementStatus } from "@/forms/engine/ruleRunner";
 import { uploadsEnabled } from "@/api/mediaUpload";
 import { FileField } from "@/forms/screen/FileField";
@@ -352,6 +352,11 @@ export function Field(props: FieldProps) {
           {message}
         </Typography>
       ))}
+      {breaksFormat(element, props.value) && (
+        <Typography role="alert" sx={{ mt: 0.5, fontFamily: CR.font, fontSize: 13, color: CR.error }}>
+          {element.validFormat?.message}
+        </Typography>
+      )}
       {required && (
         <Typography role="alert" sx={{ mt: 0.5, fontFamily: CR.font, fontSize: 13, color: CR.error }}>
           This answer is required

@@ -2,7 +2,7 @@ import { Alert, Box, Button, ButtonBase, Stack, Typography } from "@mui/material
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AnswerValue, Answers, FieldValue, Row } from "@/forms/engine/answers";
 import type { ElementDef, FormDef, PageDef } from "@/forms/engine/formDef";
-import { childrenOf, isQuestionGroup, keyValue } from "@/forms/engine/formDef";
+import { allElements, breaksFormat, childrenOf, isQuestionGroup, keyValue } from "@/forms/engine/formDef";
 import { evaluate, formProgress, missingMandatory, sectionProgress, type FormView } from "@/forms/engine/formState";
 import { isVisible, statusKey, type Subject, type VisitDraft } from "@/forms/engine/ruleRunner";
 import { CR } from "@/theme/tokens";
@@ -147,9 +147,18 @@ export function AvniForm({
       rowsOf(group).map((row, i) => (i === index ? { ...row, [conceptUuid]: value } : row)),
     );
 
+  // Typed answers that break their question's pattern, such as two decimals where one is allowed.
+  const misformed = allElements(form).filter(
+    (e) => !e.parentUuid && isVisible(view.statuses, e) && breaksFormat(e, view.answers[e.concept.uuid]),
+  );
   const submit = () => {
     if (submitBlocked) return;
     setAttempted(true);
+    if (misformed.length) {
+      const first = form.pages.find((p) => p.elements.some((e) => e.uuid === misformed[0].uuid));
+      if (first) document.getElementById(sectionId(first))?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
     if (missing.length) {
       const first = form.pages.find((p) => p.elements.some((e) => e.uuid === missing[0].element.uuid));
       if (first) document.getElementById(sectionId(first))?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -351,6 +360,12 @@ export function AvniForm({
         {submitBlocked && (
           <Alert severity="info" sx={{ mb: 1.25 }}>
             {submitBlocked}
+          </Alert>
+        )}
+        {attempted && misformed.length > 0 && (
+          <Alert severity="error" sx={{ mb: 1.25 }}>
+            {misformed.length === 1 ? "One answer is" : `${misformed.length} answers are`} not in the expected form. They
+            are marked in the form.
           </Alert>
         )}
         {attempted && missing.length > 0 && (
