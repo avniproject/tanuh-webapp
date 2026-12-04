@@ -46,10 +46,10 @@ function answer(obs: Observations, name: string): string | null {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
 }
 
-const hadMammogram = (performed: string | null): boolean =>
-  performed === IMAGING_PERFORMED.mammogram || performed === IMAGING_PERFORMED.both;
-const hadUltrasound = (performed: string | null): boolean =>
-  performed === IMAGING_PERFORMED.ultrasound || performed === IMAGING_PERFORMED.both;
+// Read by the words in the answer, whatever their capitals: "Mammogram and Ultrasound" is due to
+// become "Mammogram and ultrasound" in Avni, and both must read the same here.
+const hadMammogram = (performed: string | null): boolean => /mammogram/i.test(performed ?? "");
+const hadUltrasound = (performed: string | null): boolean => /ultrasound/i.test(performed ?? "");
 
 const mammogramRecorded = (obs: Observations): boolean =>
   !!answer(obs, IMAGING_OBS.mammogramBirads) && !!answer(obs, IMAGING_OBS.density);

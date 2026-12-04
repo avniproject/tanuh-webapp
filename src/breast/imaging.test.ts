@@ -30,6 +30,12 @@ describe("imagingRecorded", () => {
     expect(imagingRecorded({ ...both, "PS Ultrasound BI-RADS": "BI-RADS 2" })).toBe(true);
   });
 
+  it("reads 'both' whichever way Avni capitalises it", () => {
+    const both = mammogram({ "PS Imaging performed": "Mammogram and ultrasound" });
+    expect(imagingRecorded(both)).toBe(false);
+    expect(imagingRecorded({ ...both, "PS Ultrasound BI-RADS": "BI-RADS 1" })).toBe(true);
+  });
+
   it("needs only the ultrasound BI-RADS for an ultrasound", () => {
     expect(imagingRecorded({ "PS Imaging performed": "Ultrasound", "PS Ultrasound BI-RADS": "BI-RADS 0" })).toBe(true);
   });
