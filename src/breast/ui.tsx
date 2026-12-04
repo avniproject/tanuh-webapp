@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { StatusBadge } from "@/components/StatusBadge";
 import { CR, TONES, type Tone } from "@/theme/tokens";
 import { HIGH_RISK } from "./breastConcepts";
-import type { FormStatus } from "./breastList";
+import type { FormStatus, ImagingStatus } from "./breastList";
 
 // The breast screens' small parts, drawn with the oral review screens' own: StatusBadge for a
 // status, MUI's Button and outlined Paper for the rest (PE-316).
@@ -59,13 +59,40 @@ export function RiskPill({ risk }: { risk: string | null }) {
 
 const STATUS: Record<FormStatus, { label: string; tone: "neutral" | "caution" | "good"; tooltip: string }> = {
   not_started: { label: "Not started", tone: "neutral", tooltip: "This form has not been started." },
-  draft: { label: "Draft", tone: "caution", tooltip: "Started in this browser and not yet submitted." },
+  draft: { label: "Draft", tone: "caution", tooltip: "Started and not yet submitted." },
   submitted: { label: "Submitted", tone: "good", tooltip: "This form has been submitted." },
 };
 
 export function FormStatusPill({ status }: { status: FormStatus }) {
   const s = STATUS[status];
   return <StatusBadge tone={s.tone} label={s.label} tooltip={s.tooltip} testId="breast-form-status" state={status} />;
+}
+
+const IMAGING: Record<ImagingStatus, { label: string; tone: "neutral" | "caution" | "good"; tooltip: string }> = {
+  not_started: { label: "Not started", tone: "neutral", tooltip: "No imaging has been recorded." },
+  results_pending: { label: "Results pending", tone: "caution", tooltip: "A test was done and its results are not all recorded." },
+  biopsy_pending: { label: "Biopsy pending", tone: "caution", tooltip: "A biopsy was advised or done and its result is not recorded." },
+  draft: { label: "Draft", tone: "caution", tooltip: "Saved as a draft and not yet submitted." },
+  submitted: { label: "Submitted", tone: "good", tooltip: "Imaging and reports have been submitted." },
+};
+
+export function ImagingStatusPill({ status }: { status: ImagingStatus }) {
+  const s = IMAGING[status];
+  return <StatusBadge tone={s.tone} label={s.label} tooltip={s.tooltip} testId="breast-imaging-status" state={status} />;
+}
+
+/** The clinician assessment's place in the list: its own status, or that it waits for imaging. */
+export function ClinicianStatusPill({ status, waitsForImaging }: { status: FormStatus; waitsForImaging: boolean }) {
+  if (!waitsForImaging) return <FormStatusPill status={status} />;
+  return (
+    <StatusBadge
+      tone="neutral"
+      label="After imaging"
+      tooltip="It can be submitted once imaging results are recorded, or imaging is marked not performed."
+      testId="breast-form-status"
+      state="after_imaging"
+    />
+  );
 }
 
 export function Card({ children, sx }: { children: ReactNode; sx?: SxProps<Theme> }) {

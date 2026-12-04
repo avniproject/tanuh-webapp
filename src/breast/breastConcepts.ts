@@ -21,6 +21,12 @@ export const BREAST_VISITS = {
     formUuid: "b4cbc312-63ce-571a-b84f-fb2d5e0a610d",
     idCode: "BCL",
   },
+  // PE-317. The visit hospital staff record imaging results and reports on. Field workers have no
+  // access to it in Avni. The form is fetched by its uuid, which the bundle round that adds it sets.
+  imaging: {
+    name: "Breast Imaging and Reports",
+    idCode: "BIR",
+  },
 } as const;
 
 /** The two forms a clinician fills, in the order they are filled. */
@@ -45,3 +51,21 @@ export const BREAST_OBS = {
 
 export const HIGH_RISK = "HIGH RISK";
 export const LOW_RISK = "LOW RISK";
+
+// PE-317: answers the app itself writes on the clinician-filled forms. A form saved before these
+// existed carries no status and counts as submitted.
+export const FORM_STATUS_OBS = {
+  assessment: "PS Assessment form status",
+  clinician: "PS Clinician form status",
+  imaging: "PS Imaging form status",
+} as const;
+export const FORM_DRAFT = "Draft";
+export const FORM_SUBMITTED = "Submitted";
+
+export const CASE_OBS = {
+  status: "PS Case status",
+  completedBy: "PS Case completed by",
+  completedOn: "PS Case completed on",
+} as const;
+export const CASE_COMPLETED = "Completed";
+export const CASE_OPEN = "Open";
