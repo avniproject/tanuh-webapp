@@ -5,6 +5,8 @@ import type { FieldValue } from "@/forms/engine/answers";
 import type { AnswerDef, ElementDef } from "@/forms/engine/formDef";
 import { isReadOnly } from "@/forms/engine/formDef";
 import type { ElementStatus } from "@/forms/engine/ruleRunner";
+import { uploadsEnabled } from "@/api/mediaUpload";
+import { FileField } from "@/forms/screen/FileField";
 import { CR } from "@/theme/tokens";
 
 export interface PlaceOption {
@@ -302,6 +304,8 @@ function Control(props: FieldProps): ReactNode {
       return <DateField {...props} />;
     case "Location":
       return <PlaceField {...props} />;
+    case "File":
+      return <FileField {...props} />;
     default:
       return (
         <Typography sx={{ fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>
@@ -314,6 +318,8 @@ function Control(props: FieldProps): ReactNode {
 /** One question: its label, the reason it is asked when that comes from the screening, and its control. */
 export function Field(props: FieldProps) {
   const { element, status, required, id } = props;
+  // PE-317: with uploads switched off for the site, a file question is not on the page at all.
+  if (element.concept.dataType === "File" && !uploadsEnabled()) return null;
   const fromScreening = !!element.rule && element.rule.includes("findLatestObservationFromEncounters");
   return (
     <Box sx={{ py: 1.5 }} data-field={element.uuid}>

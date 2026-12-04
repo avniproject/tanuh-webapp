@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_UPLOAD_BYTES, extensionOf, storedFileName, storedUrl, uploadRefusal } from "./mediaUpload";
+import { MAX_UPLOAD_BYTES, extensionOf, storedFileName, storedUrl, uploadRefusal, uploadsEnabled } from "./mediaUpload";
 
 describe("uploadRefusal", () => {
   it("takes only .dcm in a DICOM zone", () => {
@@ -43,5 +43,22 @@ describe("storedUrl", () => {
       "https://bucket.s3.ap-south-1.amazonaws.com/org/abc.dcm",
     );
     expect(storedUrl("https://bucket/org/abc.dcm")).toBe("https://bucket/org/abc.dcm");
+  });
+});
+
+describe("ultrasound zones", () => {
+  it("take DICOM and ordinary images, not PDF", () => {
+    for (const name of ["USG_L.dcm", "usg.jpg", "usg.png"]) expect(uploadRefusal({ name, size: 1 }, "scan")).toBeNull();
+    expect(uploadRefusal({ name: "report.pdf", size: 1 }, "scan")).toMatch(/DICOM/);
+  });
+});
+
+describe("uploadsEnabled", () => {
+  it("is on unless the site sets the switch to false", () => {
+    expect(uploadsEnabled(undefined)).toBe(true);
+    expect(uploadsEnabled("")).toBe(true);
+    expect(uploadsEnabled("true")).toBe(true);
+    expect(uploadsEnabled("false")).toBe(false);
+    expect(uploadsEnabled(" FALSE ")).toBe(false);
   });
 });

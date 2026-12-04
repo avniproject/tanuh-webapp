@@ -11,11 +11,31 @@ import { http } from "@/auth/httpClient";
 
 export const MAX_UPLOAD_BYTES = 100 * 1000 * 1000;
 
-export type UploadKind = "dicom" | "document";
+/** What a drop zone takes: mammogram DICOM, ultrasound pictures (DICOM or an ordinary image), or a report. */
+export type UploadKind = "dicom" | "scan" | "document";
 const EXTENSIONS: Record<UploadKind, readonly string[]> = {
   dicom: ["dcm"],
+  scan: ["dcm", "jpg", "jpeg", "png"],
   document: ["pdf", "jpg", "jpeg", "png"],
 };
+const REFUSAL: Record<UploadKind, string> = {
+  dicom: "Only DICOM (.dcm) files can be added here.",
+  scan: "Only DICOM (.dcm), JPG or PNG files can be added here.",
+  document: "Only PDF, JPG or PNG files can be added here.",
+};
+/** The line a drop zone shows about what it takes. */
+export const UPLOAD_HINT: Record<UploadKind, string> = {
+  dicom: "DICOM files · max 100 MB per file",
+  scan: "DICOM or image files · max 100 MB per file",
+  document: "PDF or image · max 100 MB per file",
+};
+
+/**
+ * The site's switch for uploads (PE-317): set VITE_BREAST_UPLOADS_ENABLED=false at build time and
+ * every file question disappears, the rest of each form working as before.
+ */
+export const uploadsEnabled = (flag: string | undefined = import.meta.env.VITE_BREAST_UPLOADS_ENABLED): boolean =>
+  String(flag ?? "").trim().toLowerCase() !== "false";
 
 export function extensionOf(fileName: string): string | null {
   const match = fileName.match(/\.([A-Za-z0-9]+)$/);
@@ -25,9 +45,7 @@ export function extensionOf(fileName: string): string | null {
 /** Why a chosen file cannot be uploaded to a zone of this kind, or null when it can. */
 export function uploadRefusal(file: { name: string; size: number }, kind: UploadKind): string | null {
   const ext = extensionOf(file.name);
-  if (!ext || !EXTENSIONS[kind].includes(ext)) {
-    return kind === "dicom" ? "Only DICOM (.dcm) files can be added here." : "Only PDF, JPG or PNG files can be added here.";
-  }
+  if (!ext || !EXTENSIONS[kind].includes(ext)) return REFUSAL[kind];
   if (file.size > MAX_UPLOAD_BYTES) return "This file is larger than 100 MB.";
   if (file.size === 0) return "This file is empty.";
   return null;

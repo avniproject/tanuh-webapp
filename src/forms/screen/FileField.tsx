@@ -1,0 +1,210 @@
+import { Box, ButtonBase, LinearProgress, Stack, Typography } from "@mui/material";
+import { useRef, useState } from "react";
+import { getSignedMediaUrl, evictSignedMediaUrl } from "@/api/media";
+import { UPLOAD_HINT, extensionOf, uploadFile, uploadRefusal } from "@/api/mediaUpload";
+import type { FieldValue } from "@/forms/engine/answers";
+import type { ElementDef } from "@/forms/engine/formDef";
+import { uploadKindOf } from "@/forms/screen/uploadKind";
+import { CR } from "@/theme/tokens";
+
+// PE-317: a file question. Files go to storage as soon as they are chosen and the answer is the
+// list of their stored links, so "Save draft" and "Submit" only have links to send.
+
+/** Shown under every zone: nothing in the app can check a file for the woman's details. */
+export const ANONYMISE_NOTE = "Upload anonymised files only. Remove the woman's name and hospital ID before uploading.";
+
+interface Sending {
+  key: number;
+  fraction: number;
+}
+
+const megabytes = (bytes: number): string => `${(bytes / 1_000_000).toFixed(1)} MB`;
+
+export interface FileFieldProps {
+  element: ElementDef;
+  value: FieldValue | undefined;
+  onChange: (value: FieldValue | undefined) => void;
+  disabled: boolean;
+  id: string;
+}
+
+export function FileField({ element, value, onChange, disabled, id }: FileFieldProps) {
+  const kind = uploadKindOf(element);
+  const links = Array.isArray(value) ? value : [];
+  const input = useRef<HTMLInputElement>(null);
+  const nextKey = useRef(0);
+  // The newest list, for uploads that finish after another file was added or removed.
+  const latest = useRef(links);
+  latest.current = links;
+  const [sending, setSending] = useState<Sending[]>([]);
+  const [problems, setProblems] = useState<string[]>([]);
+  // Sizes are known only for files added in this sitting; storage is not asked for the others.
+  const [sizes, setSizes] = useState<Record<string, number>>({});
+  const [over, setOver] = useState(false);
+
+  const add = (files: File[]) => {
+    const refused: string[] = [];
+    for (const file of files) {
+      const refusal = uploadRefusal(file, kind);
+      if (refusal) {
+        refused.push(refusal);
+        continue;
+      }
+      const key = ++nextKey.current;
+      setSending((s) => [...s, { key, fraction: 0 }]);
+      uploadFile(file, (fraction) => setSending((s) => s.map((x) => (x.key === key ? { ...x, fraction } : x))))
+        .then((link) => {
+          setSizes((s) => ({ ...s, [link]: file.size }));
+          onChange([...latest.current, link]);
+        })
+        .catch(() => setProblems((p) => [...p, "A file could not be uploaded. Check the connection and add it again."]))
+        .finally(() => setSending((s) => s.filter((x) => x.key !== key)));
+    }
+    setProblems([...new Set(refused)]);
+  };
+
+  const remove = (link: string) => {
+    const next = links.filter((l) => l !== link);
+    onChange(next.length ? next : undefined);
+  };
+
+  // The stored link cannot be opened by itself: Avni signs it for two minutes at a time, so it is
+  // signed at the click. The tab is opened first, in the click, or the browser blocks it.
+  const open = (link: string) => {
+    const tab = window.open("", "_blank");
+    evictSignedMediaUrl(link);
+    getSignedMediaUrl(link)
+      .then((signed) => {
+        if (tab) tab.location.href = signed;
+      })
+      .catch(() => {
+        tab?.close();
+        setProblems(["The file could not be opened. Try again."]);
+      });
+  };
+
+  return (
+    <Box>
+      {!disabled && (
+        <Stack
+          direction="row"
+          alignItems="center"
+          spacing={2}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setOver(true);
+          }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setOver(false);
+            add([...e.dataTransfer.files]);
+          }}
+          sx={{
+            px: 2,
+            py: 1.5,
+            border: `1.5px dashed ${over ? CR.brand : CR.inputBorder}`,
+            borderRadius: CR.radius.panel,
+            bgcolor: over ? CR.selected : CR.surface,
+          }}
+        >
+          <Box sx={{ flex: 1 }}>
+            <Typography sx={{ fontFamily: CR.font, fontSize: 14, fontWeight: 600, color: CR.text }}>Drop files here</Typography>
+            <Typography sx={{ fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>{UPLOAD_HINT[kind]}</Typography>
+          </Box>
+          <ButtonBase
+            onClick={() => input.current?.click()}
+            sx={{
+              px: 2,
+              minHeight: 36,
+              borderRadius: CR.radius.pill,
+              border: `1.5px solid ${CR.brand}`,
+              color: CR.brandPressed,
+              fontFamily: CR.font,
+              fontSize: 14,
+              fontWeight: 600,
+              "&:focus-visible": { outline: `2px solid ${CR.brand}`, outlineOffset: 2 },
+            }}
+          >
+            Choose files
+          </ButtonBase>
+          <input
+            ref={input}
+            id={id}
+            type="file"
+            multiple
+            hidden
+            onChange={(e) => {
+              add([...(e.target.files ?? [])]);
+              // The same file can be chosen again after it was removed.
+              e.target.value = "";
+            }}
+          />
+        </Stack>
+      )}
+      <Stack spacing={0.75} sx={{ mt: links.length || sending.length ? 1 : 0 }}>
+        {links.map((link, i) => (
+          <Stack
+            key={link}
+            direction="row"
+            alignItems="center"
+            spacing={1.5}
+            sx={{ px: 1.5, py: 1, border: `1px solid ${CR.border}`, borderRadius: CR.radius.input }}
+          >
+            <Box
+              sx={{
+                px: 0.75,
+                borderRadius: "4px",
+                bgcolor: CR.tableHead,
+                fontFamily: CR.font,
+                fontSize: 11,
+                fontWeight: 700,
+                color: CR.textSecondary,
+              }}
+            >
+              {(extensionOf(link) ?? "file").toUpperCase()}
+            </Box>
+            <Typography sx={{ flex: 1, fontFamily: CR.font, fontSize: 14, fontWeight: 500, color: CR.text }}>
+              File {i + 1}
+              <Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 13, color: CR.textSecondary }}>
+                {sizes[link] ? `${megabytes(sizes[link])} · uploaded` : "uploaded"}
+              </Box>
+            </Typography>
+            <ButtonBase
+              onClick={() => open(link)}
+              sx={{ fontFamily: CR.font, fontSize: 13, fontWeight: 600, color: CR.brandPressed }}
+            >
+              {extensionOf(link) === "dcm" ? "Download" : "Open"}
+            </ButtonBase>
+            {!disabled && (
+              <ButtonBase
+                onClick={() => remove(link)}
+                aria-label={`Remove file ${i + 1}`}
+                sx={{ fontFamily: CR.font, fontSize: 13, fontWeight: 600, color: CR.error }}
+              >
+                Remove
+              </ButtonBase>
+            )}
+          </Stack>
+        ))}
+        {sending.map((s) => (
+          <Box key={s.key} sx={{ px: 1.5, py: 1, border: `1px solid ${CR.border}`, borderRadius: CR.radius.input }}>
+            <Typography sx={{ mb: 0.5, fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>
+              Uploading… {Math.round(s.fraction * 100)}%
+            </Typography>
+            <LinearProgress variant="determinate" value={s.fraction * 100} />
+          </Box>
+        ))}
+      </Stack>
+      {problems.map((message) => (
+        <Typography key={message} role="alert" sx={{ mt: 0.5, fontFamily: CR.font, fontSize: 13, color: CR.error }}>
+          {message}
+        </Typography>
+      ))}
+      {disabled && links.length === 0 && (
+        <Typography sx={{ fontFamily: CR.font, fontSize: 14, color: CR.textSecondary }}>No file added</Typography>
+      )}
+      <Typography sx={{ mt: 0.75, fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>{ANONYMISE_NOTE}</Typography>
+    </Box>
+  );
+}
