@@ -1,5 +1,5 @@
 import { Alert, Box, Button, ButtonBase, Stack, Typography } from "@mui/material";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { AnswerValue, Answers, FieldValue, Row } from "@/forms/engine/answers";
 import type { ElementDef, FormDef, PageDef } from "@/forms/engine/formDef";
 import { allElements, breaksFormat, childrenOf, isQuestionGroup, keyValue } from "@/forms/engine/formDef";
@@ -32,6 +32,8 @@ interface Props {
   submitBlocked?: string | null;
   /** Shown above the sections: something the page works out for this form. */
   header?: React.ReactNode;
+  /** Shown under a question, for what the page adds to it: the self-examination video under its question. */
+  below?: (element: ElementDef, value: FieldValue | undefined) => React.ReactNode;
 }
 
 const sectionId = (page: PageDef): string => `section-${page.uuid}`;
@@ -120,6 +122,7 @@ export function AvniForm({
   onSaveDraft,
   submitBlocked,
   header,
+  below,
 }: Props) {
   const [answers, setAnswers] = useState<Answers>(initialAnswers);
   const [attempted, setAttempted] = useState(false);
@@ -333,7 +336,18 @@ export function AvniForm({
           {header}
           {sections.map(({ page, progress: p }, i) => (
             <Section key={page.uuid} index={i + 1} page={page} notApplicable={p.notApplicable}>
-              {page.elements.filter((e) => !e.parentUuid).map((e) => (isQuestionGroup(e) ? group(e) : field(e)))}
+              {page.elements
+                .filter((e) => !e.parentUuid)
+                .map((e) =>
+                  isQuestionGroup(e) ? (
+                    group(e)
+                  ) : (
+                    <Fragment key={e.uuid}>
+                      {field(e)}
+                      {below && isVisible(view.statuses, e) && below(e, view.answers[e.concept.uuid] as FieldValue | undefined)}
+                    </Fragment>
+                  ),
+                )}
               {/* PE-317: a section that holds only uploads is not left as a bare heading when uploads are off. */}
               {!uploadsEnabled() && page.elements.every((e) => e.concept.dataType === "File") && (
                 <Typography sx={{ fontFamily: CR.font, fontSize: 14, color: CR.textSecondary }}>

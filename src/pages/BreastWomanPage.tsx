@@ -13,12 +13,14 @@ import {
   CASE_OBS,
   CLINICIAN_FORMS,
   FORM_STATUS_OBS,
+  SELF_EXAM_VIDEO_QUESTION,
   type ClinicianFormKey,
 } from "@/breast/breastConcepts";
 import { formVisitFor, placeName, riskClassOf, savedStatus, type FormStatus } from "@/breast/breastList";
 import { caseProgress, groundTruth, imagingRecorded, pendingItems, type ProgressState } from "@/breast/imaging";
 import { deleteDraft, loadDraft, saveDraft, type DraftScope } from "@/breast/drafts";
 import { prefillPlaces } from "@/breast/places";
+import { SelfExamVideo } from "@/breast/SelfExamVideo";
 import { submitClinicianForm } from "@/breast/submit";
 import { Card, FormStatusPill, Pill, PillButton, RiskPill } from "@/breast/ui";
 import { loadWomanCase, registryOf, ruleSubject, visitAnswers, type WomanCase } from "@/breast/womanCase";
@@ -319,6 +321,13 @@ export function BreastWomanPage() {
           formKey === "clinician" && !imagingIn && status !== "submitted"
             ? "This can be submitted once imaging results are recorded in Imaging & reports, or imaging is marked not performed. A draft can be saved now."
             : null
+        }
+        below={(element, value) =>
+          // Once she says yes to the video, it is offered right under that question.
+          element.concept.name === SELF_EXAM_VIDEO_QUESTION &&
+          element.concept.answers.find((a) => a.uuid === value)?.name === "Yes" ? (
+            <SelfExamVideo />
+          ) : null
         }
         header={
           formKey === "clinician" ? (

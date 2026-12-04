@@ -56,6 +56,9 @@ export const BREAST_OBS = {
   encounterId: "Encounter ID",
 } as const;
 
+/** PE-317: the Additional assessment question that offers the self-examination video. */
+export const SELF_EXAM_VIDEO_QUESTION = "PS Wants self-examination video";
+
 export const HIGH_RISK = "HIGH RISK";
 export const LOW_RISK = "LOW RISK";
 
