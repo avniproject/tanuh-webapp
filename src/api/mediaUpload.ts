@@ -1,5 +1,6 @@
 import axios from "axios";
 import { http } from "@/auth/httpClient";
+import { cleanDicom } from "@/breast/dicomClean";
 
 // PE-317: files a clinician attaches (mammogram DICOM, reports) go straight to the storage bucket,
 // the way the mobile app sends photos (avni-client MediaQueueService): ask Avni for a one-time
@@ -75,19 +76,38 @@ const SIGNED_CONTENT_TYPE: Record<string, string | null> = {
 /** The stored answer for an uploaded file: its upload link with the signature cut off. */
 export const storedUrl = (uploadUrl: string): string => uploadUrl.split("?")[0];
 
-export async function uploadFile(file: File, onProgress?: (fraction: number) => void): Promise<string> {
+export interface Uploaded {
+  /** The stored link: the answer kept on the form. */
+  link: string;
+  /** For a DICOM file, the kinds of identifying detail found in its header and blanked before it was sent. */
+  removed: string[];
+}
+
+/**
+ * Sends one file to storage. A DICOM file is first cleaned here in the browser (dicomClean.ts): the
+ * woman's name and the other identifying header fields are blanked, and that copy is what leaves
+ * the computer. One that cannot be read is refused (DicomRefused) and nothing is sent.
+ */
+export async function uploadFile(file: File, onProgress?: (fraction: number) => void): Promise<Uploaded> {
   const name = storedFileName(file.name);
+  let body: Blob = file;
+  let removed: string[] = [];
+  if (extensionOf(file.name) === "dcm") {
+    const cleaned = cleanDicom(await file.arrayBuffer());
+    body = new Blob([cleaned.bytes as Uint8Array<ArrayBuffer>]);
+    removed = cleaned.removed;
+  }
   const { data: uploadUrl } = await http.get<string>(`/media/uploadUrl/${encodeURIComponent(name)}`, {
     responseType: "text",
   });
   const contentType = SIGNED_CONTENT_TYPE[extensionOf(name) ?? ""] ?? null;
   // A bare axios call: the shared client would send the Avni sign-in header and cookies to S3.
-  await axios.put(uploadUrl, file, {
+  await axios.put(uploadUrl, body, {
     // An empty type stops the browser adding the file's own, which the signature would not match.
     headers: { "Content-Type": contentType ?? "" },
     onUploadProgress: (e) => {
       if (onProgress && e.total) onProgress(e.loaded / e.total);
     },
   });
-  return storedUrl(uploadUrl);
+  return { link: storedUrl(uploadUrl), removed };
 }

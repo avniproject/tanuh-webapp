@@ -5,13 +5,17 @@ import { UPLOAD_HINT, extensionOf, uploadFile, uploadRefusal } from "@/api/media
 import type { FieldValue } from "@/forms/engine/answers";
 import type { ElementDef } from "@/forms/engine/formDef";
 import { uploadKindOf } from "@/forms/screen/uploadKind";
+import { DicomRefused } from "@/breast/dicomClean";
 import { CR } from "@/theme/tokens";
 
 // PE-317: a file question. Files go to storage as soon as they are chosen and the answer is the
 // list of their stored links, so "Save draft" and "Submit" only have links to send.
 
-/** Shown under every zone: nothing in the app can check a file for the woman's details. */
+/** Shown under every zone. A report or a picture cannot be checked here, so the person uploading must. */
 export const ANONYMISE_NOTE = "Upload anonymised files only. Remove the woman's name and hospital ID before uploading.";
+/** Under a zone that takes DICOM: the header is cleaned here, the picture cannot be. */
+export const DICOM_NOTE =
+  "The woman's name and the hospital's details stored inside a DICOM file are removed before it is uploaded. Anything printed on the picture itself is not, so check the picture first.";
 
 interface Sending {
   key: number;
@@ -41,6 +45,8 @@ export function FileField({ element, value, onChange, disabled, id }: FileFieldP
   // Sizes are known only for files added in this sitting; storage is not asked for the others.
   const [sizes, setSizes] = useState<Record<string, number>>({});
   const [over, setOver] = useState(false);
+  // What the browser took out of DICOM files added in this sitting, so the person uploading sees it happened.
+  const [cleaned, setCleaned] = useState<string[]>([]);
 
   const add = (files: File[]) => {
     const refused: string[] = [];
@@ -53,11 +59,21 @@ export function FileField({ element, value, onChange, disabled, id }: FileFieldP
       const key = ++nextKey.current;
       setSending((s) => [...s, { key, fraction: 0 }]);
       uploadFile(file, (fraction) => setSending((s) => s.map((x) => (x.key === key ? { ...x, fraction } : x))))
-        .then((link) => {
+        .then(({ link, removed }) => {
           setSizes((s) => ({ ...s, [link]: file.size }));
+          if (removed.length) setCleaned((c) => [...new Set([...c, ...removed])]);
           onChange([...latest.current, link]);
         })
-        .catch(() => setProblems((p) => [...p, "A file could not be uploaded. Check the connection and add it again."]))
+        .catch((err: unknown) =>
+          setProblems((p) => [
+            ...new Set([
+              ...p,
+              err instanceof DicomRefused
+                ? `${err.message} It was not uploaded, because it could not be checked for the woman's details.`
+                : "A file could not be uploaded. Check the connection and add it again.",
+            ]),
+          ]),
+        )
         .finally(() => setSending((s) => s.filter((x) => x.key !== key)));
     }
     setProblems([...new Set(refused)]);
@@ -201,10 +217,17 @@ export function FileField({ element, value, onChange, disabled, id }: FileFieldP
           {message}
         </Typography>
       ))}
+      {cleaned.length > 0 && (
+        <Typography role="status" sx={{ mt: 0.5, fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>
+          Removed from the file before upload: {cleaned.sort().join(", ")}. The picture is unchanged.
+        </Typography>
+      )}
       {disabled && links.length === 0 && (
         <Typography sx={{ fontFamily: CR.font, fontSize: 14, color: CR.textSecondary }}>No file added</Typography>
       )}
-      <Typography sx={{ mt: 0.75, fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>{ANONYMISE_NOTE}</Typography>
+      <Typography sx={{ mt: 0.75, fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>
+        {kind === "dicom" ? DICOM_NOTE : kind === "scan" ? `${DICOM_NOTE} ${ANONYMISE_NOTE}` : ANONYMISE_NOTE}
+      </Typography>
     </Box>
   );
 }
