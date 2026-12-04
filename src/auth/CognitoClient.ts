@@ -75,7 +75,7 @@ export class CognitoClient implements IdpClient {
       const step = result.nextStep?.signInStep;
       throw new Error(
         step === "CONFIRM_SIGN_IN_WITH_NEW_PASSWORD_REQUIRED"
-          ? "Password reset required. Sign in via the main Avni webapp first to set a new password."
+          ? "Password reset required. Sign in to the TANUH SAMVIT mobile app first to set a new password."
           : `Additional sign-in step required: ${step}`,
       );
     }

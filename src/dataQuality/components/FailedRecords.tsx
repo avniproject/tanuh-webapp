@@ -102,7 +102,7 @@ function Body({ target, onClose, onRule }: {
             result.records.length ? (
               <Stack spacing={1.5}>
                 <Typography variant="body2" sx={{ color: DQ.textMuted }}>
-                  {int(result.total)} record{result.total === 1 ? "" : "s"} failed this check. Open one in Avni to see the
+                  {int(result.total)} record{result.total === 1 ? "" : "s"} failed this check. Open one in TANUH SAMVIT to see the
                   patient and the form.
                 </Typography>
                 <Box sx={{ overflowX: "auto" }}>
@@ -111,7 +111,7 @@ function Body({ target, onClose, onRule }: {
                       <TableRow>
                         <TableCell>Visit</TableCell>
                         <TableCell>What was wrong</TableCell>
-                        <TableCell align="right">In Avni</TableCell>
+                        <TableCell align="right">In TANUH SAMVIT</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>

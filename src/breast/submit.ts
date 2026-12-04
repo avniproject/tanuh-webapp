@@ -13,10 +13,17 @@ import type { ElementDef, FormDef } from "@/forms/engine/formDef";
 import { allElements } from "@/forms/engine/formDef";
 import type { FormView } from "@/forms/engine/formState";
 import { isVisible, statusKey } from "@/forms/engine/ruleRunner";
-import { BREAST_VISITS, type ClinicianFormKey } from "./breastConcepts";
+import { BREAST_VISITS, FORM_DRAFT, FORM_STATUS_OBS, FORM_SUBMITTED, type ClinicianFormKey } from "./breastConcepts";
+import { savedStatus } from "./breastList";
+import { IMAGING_OBS, groundTruth } from "./imaging";
 
 export interface SubmitInput {
   formKey: ClinicianFormKey;
+  /**
+   * PE-317. "draft" keeps unfinished work in Avni, where a colleague can carry on with it; "submit"
+   * says the form is done. A form once submitted stays submitted, whichever button saves it later.
+   */
+  mode: "draft" | "submit";
   form: FormDef;
   view: FormView;
   subject: SubjectApiResponse;
@@ -25,7 +32,7 @@ export interface SubmitInput {
   existing: EncounterApiResponse | null;
   /** The woman's visits of this form's type, for numbering. */
   siblings: EncounterApiResponse[];
-  /** A Clinician Assessment is already booked and open for her. */
+  /** A Clinician Assessment already exists for her, booked or saved, so none needs booking. */
   openClinicianVisit: boolean;
   /** The uuids of the places the form's Location questions offer. */
   placeUuids: ReadonlySet<string>;
@@ -37,7 +44,7 @@ export interface SubmitInput {
 export interface SubmitDeps {
   create: (body: UpsertEncounterBody) => Promise<EncounterApiResponse>;
   patch: (uuid: string, body: PatchEncounterBody) => Promise<EncounterApiResponse>;
-  /** Read from Avni now: the submitted visit of this form that answers the screening, if any. */
+  /** Read from Avni now: the saved visit of this form that answers the screening, if any. */
   findSubmitted: () => Promise<EncounterApiResponse | null>;
   schedule: (visit: ScheduleEncounterBody) => Promise<void>;
   /** Called once the form is in Avni: drop the draft, refresh the lists. */
@@ -54,6 +61,12 @@ export type Submission =
   | { kind: "patch"; uuid: string; body: PatchEncounterBody };
 
 const isLocation = (e: ElementDef): boolean => e.concept.dataType === "Location";
+
+/** The form was submitted before this save, as against never saved or saved only as a draft. */
+export function wasSubmitted(input: Pick<SubmitInput, "existing" | "formKey">): boolean {
+  const { existing } = input;
+  return !!existing?.["Encounter date time"] && savedStatus(existing, FORM_STATUS_OBS[input.formKey]) === "submitted";
+}
 
 export function buildSubmission(input: SubmitInput): Submission {
   const visit = BREAST_VISITS[input.formKey];
@@ -82,6 +95,14 @@ export function buildSubmission(input: SubmitInput): Submission {
       existing?.ID ?? "",
     );
   if (encounterId) observations[ENCOUNTER_ID_CONCEPT.name] = encounterId;
+  // What the app itself records on the form. These are hidden questions, so nothing above sent or cleared them.
+  observations[FORM_STATUS_OBS[input.formKey]] = input.mode === "submit" || wasSubmitted(input) ? FORM_SUBMITTED : FORM_DRAFT;
+  if (input.formKey === "imaging") {
+    // The ground truth is worked out from the imaging answers on every save, so it never lags them.
+    const outcome = groundTruth(observations);
+    if (outcome) observations[IMAGING_OBS.groundTruth] = outcome;
+    else if (existing) observations[IMAGING_OBS.groundTruth] = null;
+  }
 
   if (!existing) {
     return {
@@ -125,7 +146,7 @@ function failure(err: unknown): string {
     typeof data === "string"
       ? data
       : ((data as { message?: string } | undefined)?.message ?? (data as { errorMessage?: string } | undefined)?.errorMessage);
-  return `Avni did not save the form${detail ? `: ${detail}` : e?.message ? `: ${e.message}` : ""}. Your answers are kept; try again.`;
+  return `The form was not saved${detail ? `: ${detail}` : e?.message ? `: ${e.message}` : ""}. Your answers are kept; try again.`;
 }
 
 export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps): Promise<SubmitResult> {
@@ -138,8 +159,22 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
         ok: false,
         stale: true,
         message:
-          "This form has been submitted for her since you opened this page, in another tab or by a colleague. Nothing was saved. Your answers are kept as a draft; the page now shows what is in Avni.",
+          "This form has been saved for her since you opened this page, in another tab or by a colleague. Nothing was saved. Your answers are kept in this browser; the page now shows what is saved.",
       };
+    }
+    // An update would overwrite what a colleague saved to the same form after this page was opened.
+    if (submission.kind === "patch" && input.existing?.["Encounter date time"]) {
+      const current = await deps.findSubmitted();
+      const then = input.existing.audit?.["Last modified at"];
+      const now = current?.audit?.["Last modified at"];
+      if (current && then && now && then !== now) {
+        const who = current.audit?.["Last modified by"];
+        return {
+          ok: false,
+          stale: true,
+          message: `This form was changed${who ? ` by ${who}` : ""} after you opened this page. Nothing was saved. The page now shows what is saved; make your change again.`,
+        };
+      }
     }
     if (submission.kind === "create") await deps.create(submission.body);
     else await deps.patch(submission.uuid, submission.body);
@@ -147,7 +182,8 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
     return { ok: false, message: failure(err) };
   }
   deps.onSaved();
-  const firstAssessment = input.formKey === "assessment" && !input.existing?.["Encounter date time"];
+  // The Clinician Assessment is booked when the additional assessment is first submitted, not at a draft.
+  const firstAssessment = input.formKey === "assessment" && input.mode === "submit" && !wasSubmitted(input);
   if (!firstAssessment || input.openClinicianVisit) return { ok: true, warning: null };
   // As the form's visit-schedule rule does on the phone, in local time: due today, overdue after seven days.
   const earliest = startOfDay(input.now);
@@ -162,7 +198,7 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
     const why = err instanceof Error ? err.message : String(err);
     return {
       ok: true,
-      warning: `Saved. The Clinician Assessment visit could not be booked in Avni (${why}); it can still be filled here.`,
+      warning: `Saved. The Clinician Assessment visit could not be booked (${why}); it can still be filled here.`,
     };
   }
   return { ok: true, warning: null };

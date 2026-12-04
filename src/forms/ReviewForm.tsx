@@ -1,3 +1,4 @@
+import { BackButton } from "@/components/BackButton";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Alert,
@@ -926,7 +927,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
               </Box>
 
               <TextField
-                label="Notes for Health Worker / patient"
+                label="Notes for health worker / patient"
                 multiline
                 minRows={3}
                 value={effectiveForm.notes}
@@ -996,25 +997,6 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
   );
 }
 
-function BackButton({ onBack }: { onBack: () => void }) {
-  return (
-    <Button
-      onClick={onBack}
-      size="large"
-      sx={{
-        minWidth: 0,
-        px: { xs: 1, sm: 1.5 },
-        fontSize: { xs: 24, sm: 28 },
-        lineHeight: 1,
-        flexShrink: 0,
-      }}
-      aria-label="Back"
-    >
-      ←
-    </Button>
-  );
-}
-
 function RegDetailsCard({ subject, screening }: { subject: SubjectApiResponse; screening: EncounterApiResponse }) {
   const obs = subject.observations ?? {};
   const dob = obs["Date of birth"] as string | undefined;
@@ -1065,7 +1047,7 @@ function HabitHistoryCard({ screening }: { screening: EncounterApiResponse }) {
           Habit History
         </Typography>
         <DetailRow label="Cigarettes / Bidi" value={obs[HABIT_CONCEPTS.cigarettesBidi.name] ?? "—"} />
-        <DetailRow label="Smokeless Tobacco" value={obs[HABIT_CONCEPTS.smokelessTobacco.name] ?? "—"} />
+        <DetailRow label="Smokeless tobacco" value={obs[HABIT_CONCEPTS.smokelessTobacco.name] ?? "—"} />
         <DetailRow label="Areca nut" value={obs[HABIT_CONCEPTS.arecaNut.name] ?? "—"} />
         <DetailRow label="Alcohol" value={obs[HABIT_CONCEPTS.alcohol.name] ?? "—"} />
         {/* Frequency is only meaningful for current drinkers. */}
@@ -1260,7 +1242,7 @@ function PhotoReviewRow({
                           onChange={(_, checked) => onHighestRiskChange(checked)}
                         />
                       }
-                      label="Highest Risk Photo? *"
+                      label="Highest risk photo? *"
                     />
                     {highestRiskMissing && (
                       <FormHelperText>Mark the highest risk photo.</FormHelperText>

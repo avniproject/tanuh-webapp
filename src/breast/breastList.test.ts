@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EncounterApiResponse } from "@/api/types";
-import { buildBreastCases, filterCases, pendingCount } from "./breastList";
+import { buildBreastCases, filterCases, inFacilities, inTab, openCount, tileCount } from "./breastList";
 
 let n = 0;
 const visit = (
@@ -35,8 +35,13 @@ const referred = (extra: Record<string, unknown> = {}) => ({
 const screening = (subject: string, daysAgo: number | null, obs: Record<string, unknown> = referred()) =>
   visit("Breast Cancer Screening", subject, daysAgo, obs);
 const none = new Set<string>();
-const build = (s: EncounterApiResponse[], r: EncounterApiResponse[] = [], c: EncounterApiResponse[] = [], drafts = none) =>
-  buildBreastCases(s, r, c, drafts);
+const build = (
+  s: EncounterApiResponse[],
+  r: EncounterApiResponse[] = [],
+  c: EncounterApiResponse[] = [],
+  drafts = none,
+  imaging: EncounterApiResponse[] = [],
+) => buildBreastCases(s, r, c, drafts, imaging);
 
 describe("buildBreastCases", () => {
   it("lists a referred woman with her id, age, risk and both forms not started", () => {
@@ -46,6 +51,7 @@ describe("buildBreastCases", () => {
         screeningUuid: s.ID,
         subjectUuid: "w1",
         subjectId: "P4001",
+        caseId: "P4001BCS001",
         screenedOn: s["Encounter date time"],
         age: 43,
         risk: "LOW RISK",
@@ -53,6 +59,17 @@ describe("buildBreastCases", () => {
         reason: "FLW decision",
         assessment: "not_started",
         clinician: "not_started",
+        imaging: "not_started",
+        imagingDraft: false,
+        clinicianWaitsForImaging: true,
+        biopsyPending: false,
+        progress: [
+          { label: "Additional assessment", state: "pending" },
+          { label: "Imaging results", state: "pending", note: "not yet recorded" },
+          { label: "Clinician assessment", state: "pending" },
+        ],
+        nextPending: { label: "Additional assessment", state: "pending" },
+        completed: false,
       },
     ]);
   });
@@ -127,6 +144,7 @@ describe("buildBreastCases", () => {
   it("falls back to the start of the subject uuid when the screening carries no Encounter ID", () => {
     const s = screening("0f3c9a1e-aaaa-bbbb-cccc-000000000000", 1, referred({ "Encounter ID": undefined }));
     expect(build([s])[0].subjectId).toBe("0f3c9a1e");
+    expect(build([s])[0].caseId).toBe("0f3c9a1e");
   });
 
   it("puts the newest screening first", () => {
@@ -136,25 +154,107 @@ describe("buildBreastCases", () => {
   });
 });
 
-describe("pendingCount and filterCases", () => {
-  const s1 = screening("w1", 5);
-  const s2 = screening("w2", 4, referred({ "Encounter ID": "P4002BCS001" }));
-  const cases = build(
-    [s1, s2],
-    [visit("Breast Cancer Risk Assessment", "w2", 1)],
-    [visit("Breast Clinician Assessment", "w2", 1)],
-  );
+// PE-317
+describe("imaging, drafts kept in Avni, and completion", () => {
+  const mammogram = { "PS Imaging performed": "Mammogram", "PS Mammogram BI-RADS": "BI-RADS 2", "PS Breast density": "B · scattered fibroglandular" };
+  const imagingVisit = (subject: string, obs: Record<string, unknown>) => visit("Breast Imaging and Reports", subject, 1, obs);
+  const one = (imaging: Record<string, unknown> | null, clinicianObs: Record<string, unknown> | null = null) => {
+    const s = screening("w1", 10);
+    return build(
+      [s],
+      [visit("Breast Cancer Risk Assessment", "w1", 5)],
+      clinicianObs ? [visit("Breast Clinician Assessment", "w1", 1, clinicianObs)] : [],
+      none,
+      imaging ? [imagingVisit("w1", imaging)] : [],
+    )[0];
+  };
 
-  it("counts a woman as waiting until both forms are submitted", () => {
-    expect(pendingCount(cases)).toBe(1);
+  it("words the imaging column by what the step still waits for", () => {
+    expect(one(null).imaging).toBe("not_started");
+    expect(one({ "PS Imaging performed": "Mammogram" }).imaging).toBe("results_pending");
+    expect(one({ ...mammogram, "PS Biopsy status": "Done – result awaited" }).imaging).toBe("biopsy_pending");
+    expect(one({ ...mammogram, "PS Imaging form status": "Draft" }).imaging).toBe("draft");
+    expect(one({ ...mammogram, "PS Imaging form status": "Submitted" }).imaging).toBe("submitted");
+    expect(one(mammogram).imaging).toBe("submitted");
   });
-  it("filters by waiting or assessed", () => {
-    expect(filterCases(cases, "awaiting", "").map((c) => c.subjectUuid)).toEqual(["w1"]);
-    expect(filterCases(cases, "assessed", "").map((c) => c.subjectUuid)).toEqual(["w2"]);
-    expect(filterCases(cases, "all", "")).toHaveLength(2);
+
+  it("holds the clinician assessment until imaging results are in or imaging was not performed", () => {
+    expect(one(null).clinicianWaitsForImaging).toBe(true);
+    expect(one(mammogram).clinicianWaitsForImaging).toBe(false);
+    expect(one({ "PS Imaging performed": "Not performed" }).clinicianWaitsForImaging).toBe(false);
+    expect(one({ ...mammogram, "PS Biopsy status": "Advised – not yet done" }).clinicianWaitsForImaging).toBe(false);
   });
-  it("searches by subject id or hospital, ignoring case", () => {
-    expect(filterCases(cases, "all", "p4002").map((c) => c.subjectUuid)).toEqual(["w2"]);
-    expect(filterCases(cases, "all", "nowhere")).toEqual([]);
+
+  it("reads a form saved to Avni as a draft, and one saved with no status as submitted", () => {
+    expect(one(mammogram, { "PS Clinician form status": "Draft" }).clinician).toBe("draft");
+    expect(one(mammogram, { "PS Clinician form status": "Submitted" }).clinician).toBe("submitted");
+    expect(one(mammogram, {}).clinician).toBe("submitted");
+  });
+
+  it("says what the case waits for next", () => {
+    expect(one(null).nextPending?.label).toBe("Imaging results");
+    expect(one(mammogram).nextPending?.label).toBe("Clinician assessment");
+    expect(one({ ...mammogram, "PS Biopsy status": "Done – result awaited" }, {}).nextPending?.label).toBe("Biopsy result");
+    expect(one(mammogram, {}).nextPending).toBeNull();
+  });
+
+  it("is completed only once the case is marked complete", () => {
+    expect(one(mammogram, {}).completed).toBe(false);
+    expect(one(mammogram, { "PS Case status": "Completed" }).completed).toBe(true);
+    expect(one(mammogram, { "PS Case status": "Open" }).completed).toBe(false);
+  });
+
+  it("does not read an imaging visit recorded before this screening", () => {
+    const s = screening("w1", 3);
+    const old = visit("Breast Imaging and Reports", "w1", 30, mammogram);
+    expect(build([s], [], [], none, [old])[0].imaging).toBe("not_started");
+  });
+});
+
+describe("tabs, tiles, search and the facility limit", () => {
+  const at = (hospital: string, extra: Record<string, unknown> = {}) =>
+    referred({ "PS Breast referral facility": { "Mammography Centre": hospital }, ...extra });
+  const s1 = screening("w1", 5, at("JSS Hospital", { "Encounter ID": "P4001BCS001", "PS Risk Class": "HIGH RISK" }));
+  const s2 = screening("w2", 4, at("JSS Hospital", { "Encounter ID": "P4002BCS001" }));
+  const s3 = screening("w3", 3, at("KMCH", { "Encounter ID": "P4003BCS001" }));
+  const s4 = screening("w4", 2, referred({ "Encounter ID": "P4004BCS001", "PS Breast referral other facility": "City Clinic" }));
+  const mammogram = { "PS Imaging performed": "Not performed" };
+  const cases = build(
+    [s1, s2, s3, s4],
+    [visit("Breast Cancer Risk Assessment", "w2", 1), visit("Breast Cancer Risk Assessment", "w1", 1, { "PS Assessment form status": "Draft" })],
+    [visit("Breast Clinician Assessment", "w2", 1, { "PS Case status": "Completed" })],
+    none,
+    [visit("Breast Imaging and Reports", "w2", 1, mammogram)],
+  );
+  const mine = inFacilities(cases, new Set(["JSS Hospital"]));
+
+  it("shows a user only the women referred to a hospital in her area", () => {
+    expect(mine.map((c) => c.subjectUuid).sort()).toEqual(["w1", "w2"]);
+    expect(inFacilities(cases, new Set())).toEqual([]);
+  });
+
+  it("splits open from completed, and counts open cases for the module's badge", () => {
+    expect(inTab(mine, "open").map((c) => c.subjectUuid)).toEqual(["w1"]);
+    expect(inTab(mine, "completed").map((c) => c.subjectUuid)).toEqual(["w2"]);
+    expect(openCount(mine)).toBe(1);
+    expect(openCount(cases)).toBe(3);
+  });
+
+  it("counts and filters by one tile at a time", () => {
+    const open = inTab(cases, "open");
+    expect(tileCount(open, "assessment")).toBe(3);
+    expect(tileCount(open, "imaging")).toBe(3);
+    expect(tileCount(open, "biopsy")).toBe(0);
+    expect(tileCount(open, "clinician")).toBe(3);
+    expect(tileCount(open, "drafts")).toBe(1);
+    expect(tileCount(open, "high")).toBe(1);
+    expect(filterCases(open, "drafts", "").map((c) => c.subjectUuid)).toEqual(["w1"]);
+    expect(filterCases(open, null, "")).toHaveLength(3);
+  });
+
+  it("searches by Case ID, ignoring case", () => {
+    expect(filterCases(cases, null, "p4003").map((c) => c.subjectUuid)).toEqual(["w3"]);
+    expect(filterCases(cases, "high", "p4003")).toEqual([]);
+    expect(filterCases(cases, null, "bcs001")).toHaveLength(4);
   });
 });

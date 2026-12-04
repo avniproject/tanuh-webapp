@@ -21,12 +21,22 @@ export const BREAST_VISITS = {
     formUuid: "b4cbc312-63ce-571a-b84f-fb2d5e0a610d",
     idCode: "BCL",
   },
+  // PE-317. The visit hospital staff record imaging results and reports on. Field workers have no
+  // access to it in Avni. Round uat70_breast_imaging.
+  imaging: {
+    name: "Breast Imaging and Reports",
+    uuid: "f56772d4-f017-5c48-9634-3039b68a5bdb",
+    formUuid: "bb7c5dce-f9a2-5430-b704-b7bd5768fdb8",
+    idCode: "BIR",
+  },
 } as const;
 
-/** The two forms a clinician fills, in the order they are filled. */
-export type ClinicianFormKey = "assessment" | "clinician";
+/** The three forms hospital staff fill, in the order they are filled. */
+export type ClinicianFormKey = "assessment" | "imaging" | "clinician";
+export const CLINICIAN_FORM_KEYS: ClinicianFormKey[] = ["assessment", "imaging", "clinician"];
 export const CLINICIAN_FORMS: Record<ClinicianFormKey, { title: string; submit: string }> = {
   assessment: { title: "Additional assessment", submit: "Submit" },
+  imaging: { title: "Imaging & reports", submit: "Submit imaging & reports" },
   clinician: { title: "Clinician assessment", submit: "Submit" },
 };
 
@@ -36,6 +46,9 @@ export const BREAST_OBS = {
   riskClass: "PS Risk Class",
   riskProbability: "PS Risk Probability",
   riskModel: "PS Risk Model",
+  // PE-317. What the model says pushed the risk up. No model writes this yet: the name is the one
+  // proposed to the field-app work that will, and the screen says so until an answer arrives.
+  contributingFactors: "PS Risk contributing factors",
   age: "PS Age years",
   referTo: "PS Breast referral - refer to",
   facility: "PS Breast referral facility",
@@ -43,5 +56,26 @@ export const BREAST_OBS = {
   encounterId: "Encounter ID",
 } as const;
 
+/** PE-317: the Additional assessment question that offers the self-examination video. */
+export const SELF_EXAM_VIDEO_QUESTION = "PS Wants self-examination video";
+
 export const HIGH_RISK = "HIGH RISK";
 export const LOW_RISK = "LOW RISK";
+
+// PE-317: answers the app itself writes on the clinician-filled forms. A form saved before these
+// existed carries no status and counts as submitted.
+export const FORM_STATUS_OBS = {
+  assessment: "PS Assessment form status",
+  clinician: "PS Clinician form status",
+  imaging: "PS Imaging form status",
+} as const;
+export const FORM_DRAFT = "Draft";
+export const FORM_SUBMITTED = "Submitted";
+
+export const CASE_OBS = {
+  status: "PS Case status",
+  completedBy: "PS Case completed by",
+  completedOn: "PS Case completed on",
+} as const;
+export const CASE_COMPLETED = "Completed";
+export const CASE_OPEN = "Open";

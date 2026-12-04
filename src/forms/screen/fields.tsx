@@ -3,8 +3,10 @@ import { format } from "date-fns";
 import type { ReactNode } from "react";
 import type { FieldValue } from "@/forms/engine/answers";
 import type { AnswerDef, ElementDef } from "@/forms/engine/formDef";
-import { isReadOnly } from "@/forms/engine/formDef";
+import { breaksFormat, isReadOnly } from "@/forms/engine/formDef";
 import type { ElementStatus } from "@/forms/engine/ruleRunner";
+import { uploadsEnabled } from "@/api/mediaUpload";
+import { FileField } from "@/forms/screen/FileField";
 import { CR } from "@/theme/tokens";
 
 export interface PlaceOption {
@@ -247,7 +249,7 @@ function PlaceField({ value, onChange, disabled, id, places, placesFailed }: Fie
         <Typography sx={{ mt: 0.5, fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>
           {placesFailed
             ? "The list of hospitals could not be loaded, so this cannot be chosen now. Reload to try again."
-            : "No hospital is listed in your area in Avni, so this cannot be chosen here."}
+            : "No hospital is listed in your area, so this cannot be chosen here."}
         </Typography>
       )}
     </Box>
@@ -302,10 +304,12 @@ function Control(props: FieldProps): ReactNode {
       return <DateField {...props} />;
     case "Location":
       return <PlaceField {...props} />;
+    case "File":
+      return <FileField {...props} />;
     default:
       return (
         <Typography sx={{ fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>
-          This kind of question ({element.concept.dataType}) cannot be answered here yet. Fill it in Avni.
+          This kind of question ({element.concept.dataType}) cannot be answered here yet.
         </Typography>
       );
   }
@@ -314,6 +318,8 @@ function Control(props: FieldProps): ReactNode {
 /** One question: its label, the reason it is asked when that comes from the screening, and its control. */
 export function Field(props: FieldProps) {
   const { element, status, required, id } = props;
+  // PE-317: with uploads switched off for the site, a file question is not on the page at all.
+  if (element.concept.dataType === "File" && !uploadsEnabled()) return null;
   const fromScreening = !!element.rule && element.rule.includes("findLatestObservationFromEncounters");
   return (
     <Box sx={{ py: 1.5 }} data-field={element.uuid}>
@@ -346,6 +352,11 @@ export function Field(props: FieldProps) {
           {message}
         </Typography>
       ))}
+      {breaksFormat(element, props.value) && (
+        <Typography role="alert" sx={{ mt: 0.5, fontFamily: CR.font, fontSize: 13, color: CR.error }}>
+          {element.validFormat?.message}
+        </Typography>
+      )}
       {required && (
         <Typography role="alert" sx={{ mt: 0.5, fontFamily: CR.font, fontSize: 13, color: CR.error }}>
           This answer is required

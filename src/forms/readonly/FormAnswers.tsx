@@ -1,5 +1,6 @@
 import { Box, Stack, Typography } from "@mui/material";
-import type { Answers } from "@/forms/engine/answers";
+import type { Answers, FieldValue } from "@/forms/engine/answers";
+import { FileField } from "@/forms/screen/FileField";
 import type { FormDef } from "@/forms/engine/formDef";
 import { answeredSections } from "./answered";
 import { CR } from "@/theme/tokens";
@@ -50,7 +51,23 @@ export function FormAnswers({ form, answers, skip }: { form: FormDef; answers: A
                 </Stack>
               </Box>
             ) : (
-              <Line key={row.element.uuid} label={row.element.name} text={row.text} />
+              <Line
+                key={row.element.uuid}
+                label={row.element.name}
+                text={
+                  row.element.concept.dataType === "File" ? (
+                    <FileField
+                      element={row.element}
+                      value={answers[row.element.concept.uuid] as FieldValue | undefined}
+                      onChange={() => undefined}
+                      disabled
+                      id={`file-${row.element.uuid}`}
+                    />
+                  ) : (
+                    row.text
+                  )
+                }
+              />
             ),
           )}
         </Box>
