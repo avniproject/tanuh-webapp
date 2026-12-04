@@ -108,7 +108,7 @@ function status(
 }
 
 /** A saved form is a draft only when it says so; one saved before drafts were kept in Avni says nothing. */
-function savedStatus(visit: EncounterApiResponse, statusName: string): FormStatus {
+export function savedStatus(visit: EncounterApiResponse, statusName: string): FormStatus {
   const raw = visit.observations?.[statusName];
   return (Array.isArray(raw) ? raw[0] : raw) === FORM_DRAFT ? "draft" : "submitted";
 }

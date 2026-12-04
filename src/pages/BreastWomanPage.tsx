@@ -5,8 +5,17 @@ import { Link as RouterLink, useParams } from "react-router-dom";
 import { invalidateEncounterSweeps, listEncounters, patchEncounter, scheduleEncounter, submitEncounter } from "@/api/encounters";
 import { useAuth } from "@/auth/authContext";
 import { BREAST_HOME } from "@/auth/programmes";
-import { BREAST_OBS, BREAST_VISITS, CLINICIAN_FORMS, type ClinicianFormKey } from "@/breast/breastConcepts";
-import { formVisitFor, placeName, riskClassOf, type FormStatus } from "@/breast/breastList";
+import {
+  BREAST_OBS,
+  BREAST_VISITS,
+  CASE_COMPLETED,
+  CASE_OBS,
+  CLINICIAN_FORMS,
+  FORM_STATUS_OBS,
+  type ClinicianFormKey,
+} from "@/breast/breastConcepts";
+import { formVisitFor, placeName, riskClassOf, savedStatus, type FormStatus } from "@/breast/breastList";
+import { caseProgress, groundTruth, imagingRecorded, pendingItems, type ProgressState } from "@/breast/imaging";
 import { deleteDraft, loadDraft, saveDraft, type DraftScope } from "@/breast/drafts";
 import { prefillPlaces } from "@/breast/places";
 import { submitClinicianForm } from "@/breast/submit";
@@ -18,7 +27,7 @@ import type { FormView } from "@/forms/engine/formState";
 import type { VisitDraft } from "@/forms/engine/ruleRunner";
 import { FormAnswers, Line } from "@/forms/readonly/FormAnswers";
 import { AvniForm } from "@/forms/screen/AvniForm";
-import { CR, crText } from "@/theme/tokens";
+import { CR, crText, type Tone } from "@/theme/tokens";
 
 type Step = "responses" | ClinicianFormKey;
 
@@ -54,6 +63,20 @@ function ModelPanel({ woman }: { woman: WomanCase }) {
       <Line label="Referred to" text={hospital || "Not recorded"} />
     </Box>
   );
+}
+
+const PROGRESS: Record<ProgressState, { label: string; tone: Tone }> = {
+  done: { label: "Done", tone: "submitted" },
+  draft: { label: "Draft", tone: "draft" },
+  pending: { label: "Pending", tone: "draft" },
+  na: { label: "Not required", tone: "idle" },
+};
+
+/** "radiology.desk · 30 Nov": who last saved a form and when, as Avni records it. */
+function savedBy(visit: { audit?: { "Last modified by"?: string; "Last modified at"?: string } } | null): string {
+  const who = visit?.audit?.["Last modified by"];
+  const at = visit?.audit?.["Last modified at"];
+  return [who, at ? format(new Date(at), "d MMM") : null].filter(Boolean).join(" · ");
 }
 
 export function BreastWomanPage() {
@@ -127,19 +150,61 @@ export function BreastWomanPage() {
   const screenedBy = woman.screening.audit?.["Created by"];
   const screenedOn = format(new Date(woman.screening["Encounter date time"]!), "d MMM yyyy");
 
-  const statusOf = (formKey: ClinicianFormKey): FormStatus =>
-    woman.submitted[formKey]
-      ? "submitted"
-      : draftSaved[formKey] || loadDraft(window.localStorage, scope, screeningUuid, formKey)
-        ? "draft"
-        : "not_started";
+  // A form saved to Avni says itself whether it is a draft. Before the first save, a draft is what this browser holds.
+  const statusOf = (formKey: ClinicianFormKey): FormStatus => {
+    const saved = woman.submitted[formKey];
+    if (saved) return savedStatus(saved, FORM_STATUS_OBS[formKey]);
+    return draftSaved[formKey] || loadDraft(window.localStorage, scope, screeningUuid, formKey) ? "draft" : "not_started";
+  };
+  const imagingObs = woman.submitted.imaging?.observations ?? {};
+  const imagingIn = imagingRecorded(imagingObs);
   const stepLine = (formKey: ClinicianFormKey): string => {
     const s = statusOf(formKey);
-    if (s === "submitted") return "Submitted";
-    return s === "draft" ? "Draft · kept in this browser" : "Not started";
+    const by = savedBy(woman.submitted[formKey]);
+    if (s === "submitted") return by ? `Submitted by ${by}` : "Submitted";
+    if (s === "draft") return woman.submitted[formKey] ? `Draft${by ? ` · ${by}` : ""}` : "Draft · not yet saved";
+    return formKey === "clinician" && !imagingIn ? "Available after imaging results" : "Not started";
+  };
+  const progress = caseProgress({ assessment: statusOf("assessment"), clinician: statusOf("clinician") }, imagingObs);
+  const stillPending = pendingItems(progress);
+  const clinicianObs = woman.submitted.clinician?.observations ?? {};
+  const completed = clinicianObs[CASE_OBS.status] === CASE_COMPLETED;
+  const outcome = groundTruth(imagingObs);
+
+  const reloadCase = () => {
+    drafts.current = {};
+    setWoman(null);
+    setReload((n) => n + 1);
   };
 
-  const submit = async (formKey: ClinicianFormKey, view: FormView) => {
+  // PE-317: completion is the user's own statement that nothing more is expected on the case. It
+  // is recorded on the clinician assessment, with who said so and when.
+  const markComplete = async () => {
+    const visit = woman.submitted.clinician;
+    if (!visit || stillPending > 0) return;
+    setSubmitting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await patchEncounter(visit.ID, {
+        "Encounter type": BREAST_VISITS.clinician.name,
+        observations: {
+          [CASE_OBS.status]: CASE_COMPLETED,
+          [CASE_OBS.completedBy]: user?.name || user?.username || "",
+          [CASE_OBS.completedOn]: new Date().toISOString(),
+        },
+      });
+      invalidateEncounterSweeps();
+      setNotice(`Case ${subjectId} marked complete.`);
+      reloadCase();
+    } catch {
+      setError("The case could not be marked complete. Check the connection and try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const submit = async (formKey: ClinicianFormKey, view: FormView, mode: "draft" | "submit") => {
     setSubmitting(true);
     setError(null);
     setNotice(null);
@@ -147,13 +212,14 @@ export function BreastWomanPage() {
     const result = await submitClinicianForm(
       {
         formKey,
+        mode,
         form: woman.forms[formKey],
         view,
         subject: woman.subject,
         screening: woman.screening,
         existing,
         siblings: woman.visits[formKey],
-        openClinicianVisit: !!woman.booked.clinician,
+        openClinicianVisit: !!woman.booked.clinician || !!woman.submitted.clinician,
         placeUuids: new Set(
           allElements(woman.forms[formKey])
             .filter((e) => e.concept.dataType === "Location")
@@ -184,20 +250,17 @@ export function BreastWomanPage() {
     setSubmitting(false);
     if (!result.ok) {
       setError(result.message);
-      if (result.stale) {
-        drafts.current = {};
-        setWoman(null);
-        setReload((n) => n + 1);
-      }
+      if (result.stale) reloadCase();
       return;
     }
-    setNotice(result.warning ?? `${CLINICIAN_FORMS[formKey].title} saved.`);
+    setNotice(result.warning ?? `${CLINICIAN_FORMS[formKey].title} ${mode === "draft" ? "saved as a draft" : "saved"}.`);
     // What is on screen is now older than Avni. Drop it and load afresh, so the form redraws from
     // the saved visit and a second save cannot be built from, or sent to, what was there before.
-    drafts.current = {};
-    setWoman(null);
-    setReload((n) => n + 1);
-    if (formKey === "assessment" && !woman.submitted.clinician) setStep("clinician");
+    reloadCase();
+    // A first submit moves on to the step that follows; a draft or an update stays where it is.
+    const first = mode === "submit" && statusOf(formKey) !== "submitted";
+    if (first && formKey === "assessment") setStep("imaging");
+    if (first && formKey === "imaging" && statusOf("clinician") !== "submitted") setStep("clinician");
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -211,6 +274,8 @@ export function BreastWomanPage() {
       encounterDateTime: submitted?.["Encounter date time"] ? new Date(submitted["Encounter date time"]) : new Date(),
     });
     const saved = draftSaved[formKey];
+    const status = statusOf(formKey);
+    const by = savedBy(submitted);
     return (
       <AvniForm
         // A reload after a save, or another form, starts the screen from what Avni now holds.
@@ -228,21 +293,45 @@ export function BreastWomanPage() {
         }
         placesOf={woman.placesOf}
         placesFailed={woman.placesFailed}
-        submitLabel={submitted ? "Update" : CLINICIAN_FORMS[formKey].submit}
+        submitLabel={status === "submitted" ? "Update" : CLINICIAN_FORMS[formKey].submit}
         savedNote={
           submitted
-            ? `Submitted on ${format(new Date(submitted["Encounter date time"]!), "d MMM yyyy")}`
+            ? `${status === "submitted" ? "Submitted" : "Draft"}${by ? ` · last change by ${by}` : ""}`
             : saved
-              ? "Draft saved in this browser"
+              ? "Not yet saved · kept in this browser"
               : kept
-                ? `Draft from ${format(new Date(kept.savedAt), "d MMM, HH:mm")}`
+                ? `Not yet saved · kept in this browser since ${format(new Date(kept.savedAt), "d MMM, HH:mm")}`
                 : null
+        }
+        onSaveDraft={(view) => void submit(formKey, view, "draft")}
+        submitBlocked={
+          formKey === "clinician" && !imagingIn && status !== "submitted"
+            ? "This can be submitted once imaging results are recorded in Imaging & reports, or imaging is marked not performed. A draft can be saved now."
+            : null
+        }
+        header={
+          formKey === "clinician" ? (
+            <Card sx={{ p: { xs: 2, sm: 3 } }}>
+              <Typography component="h3" sx={{ fontFamily: CR.font, fontSize: 16, fontWeight: 600, color: CR.heading }}>
+                Ground truth outcome
+              </Typography>
+              <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mt: 1, flexWrap: "wrap", rowGap: 0.5 }}>
+                <Pill tone={outcome === "High" ? "high" : outcome === "Low" ? "low" : "idle"}>
+                  {outcome ?? "Not yet calculated"}
+                </Pill>
+                <Typography sx={{ fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>
+                  From Imaging &amp; reports: High when any BI-RADS is 3, 4 or 5, or breast density is C or D. Low otherwise. Not
+                  editable.
+                </Typography>
+              </Stack>
+            </Card>
+          ) : undefined
         }
         readOnly={false}
         submitting={submitting}
         error={error}
         onChange={(answers) => keepDraft(formKey, answers)}
-        onSubmit={(view) => void submit(formKey, view)}
+        onSubmit={(view) => void submit(formKey, view, "submit")}
       />
     );
   };
@@ -256,6 +345,7 @@ export function BreastWomanPage() {
   const steps: Array<{ key: Step; title: string; line: string }> = [
     { key: "responses", title: "Screening responses", line: "TANUH SAMVIT mobile app" },
     { key: "assessment", title: CLINICIAN_FORMS.assessment.title, line: stepLine("assessment") },
+    { key: "imaging", title: CLINICIAN_FORMS.imaging.title, line: stepLine("imaging") },
     { key: "clinician", title: CLINICIAN_FORMS.clinician.title, line: stepLine("clinician") },
   ];
 
@@ -270,6 +360,9 @@ export function BreastWomanPage() {
           </Typography>
           <RiskPill risk={riskClassOf(obs)} />
           {hospital && <Pill tone="idle">Referred to {hospital}</Pill>}
+          <Pill tone={completed ? "submitted" : "draft"}>
+            {completed ? "Case complete" : stillPending ? `Open · ${stillPending} pending` : "Open · nothing pending"}
+          </Pill>
         </Stack>
         <Typography sx={{ mt: 0.75, fontFamily: CR.font, fontSize: 14, color: CR.textSecondary }}>
           {typeof obs[BREAST_OBS.age] === "number" ? `${obs[BREAST_OBS.age] as number} years · ` : ""}
@@ -289,6 +382,55 @@ export function BreastWomanPage() {
           {notice}
         </Alert>
       )}
+
+      <Card sx={{ p: { xs: 2, sm: 2.5 }, mb: 2 }}>
+        <Stack direction="row" alignItems="center" sx={{ flexWrap: "wrap", columnGap: 2.5, rowGap: 1 }}>
+          <Typography sx={{ fontFamily: CR.font, fontSize: 12, fontWeight: 700, letterSpacing: 0.6, color: CR.textSecondary }}>
+            CASE PROGRESS
+          </Typography>
+          {progress.map((item) => (
+            <Stack key={item.label} direction="row" alignItems="center" spacing={0.75} data-testid="breast-progress-item">
+              <Pill tone={PROGRESS[item.state].tone}>{PROGRESS[item.state].label}</Pill>
+              <Typography sx={{ fontFamily: CR.font, fontSize: 14, color: CR.text }}>
+                {item.label}
+                {item.note && (
+                  <Box component="span" sx={{ color: CR.textSecondary }}>
+                    {" "}
+                    · {item.note}
+                  </Box>
+                )}
+              </Typography>
+            </Stack>
+          ))}
+        </Stack>
+        <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mt: 1.5, flexWrap: "wrap", rowGap: 1 }}>
+          {!completed && (
+            <PillButton
+              variant={stillPending ? "outlined" : "filled"}
+              disabled={stillPending > 0 || submitting || !woman.submitted.clinician}
+              onClick={() => void markComplete()}
+            >
+              Mark case complete
+            </PillButton>
+          )}
+          <Typography sx={{ fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>
+            {completed
+              ? `Marked complete${clinicianObs[CASE_OBS.completedBy] ? ` by ${String(clinicianObs[CASE_OBS.completedBy])}` : ""}${
+                  typeof clinicianObs[CASE_OBS.completedOn] === "string"
+                    ? ` on ${format(new Date(clinicianObs[CASE_OBS.completedOn] as string), "d MMM yyyy")}`
+                    : ""
+                }. The forms can still be updated.`
+              : stillPending
+                ? `${stillPending} ${stillPending === 1 ? "item" : "items"} pending. Mark case complete is available once nothing is pending.`
+                : "Nothing pending. Mark the case complete to move it to Completed cases."}
+          </Typography>
+        </Stack>
+        {error && step === "responses" && (
+          <Alert severity="error" sx={{ mt: 1.5 }}>
+            {error}
+          </Alert>
+        )}
+      </Card>
 
       <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} role="tablist" aria-label="Steps" sx={{ mb: 2.5 }}>
         {steps.map((s, i) => {

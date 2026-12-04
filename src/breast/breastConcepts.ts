@@ -22,17 +22,21 @@ export const BREAST_VISITS = {
     idCode: "BCL",
   },
   // PE-317. The visit hospital staff record imaging results and reports on. Field workers have no
-  // access to it in Avni. The form is fetched by its uuid, which the bundle round that adds it sets.
+  // access to it in Avni. Round uat70_breast_imaging.
   imaging: {
     name: "Breast Imaging and Reports",
+    uuid: "f56772d4-f017-5c48-9634-3039b68a5bdb",
+    formUuid: "bb7c5dce-f9a2-5430-b704-b7bd5768fdb8",
     idCode: "BIR",
   },
 } as const;
 
-/** The two forms a clinician fills, in the order they are filled. */
-export type ClinicianFormKey = "assessment" | "clinician";
+/** The three forms hospital staff fill, in the order they are filled. */
+export type ClinicianFormKey = "assessment" | "imaging" | "clinician";
+export const CLINICIAN_FORM_KEYS: ClinicianFormKey[] = ["assessment", "imaging", "clinician"];
 export const CLINICIAN_FORMS: Record<ClinicianFormKey, { title: string; submit: string }> = {
   assessment: { title: "Additional assessment", submit: "Submit" },
+  imaging: { title: "Imaging & reports", submit: "Submit imaging & reports" },
   clinician: { title: "Clinician assessment", submit: "Submit" },
 };
 

@@ -8,7 +8,7 @@ import { ConceptRegistry, answersFromApi, type ReadAnswers } from "@/forms/engin
 import { allElements, type ElementDef, type FormDef } from "@/forms/engine/formDef";
 import type { EarlierVisit, Subject } from "@/forms/engine/ruleRunner";
 import type { PlaceOption } from "@/forms/screen/fields";
-import { BREAST_VISITS, type ClinicianFormKey } from "./breastConcepts";
+import { BREAST_VISITS, CLINICIAN_FORM_KEYS, type ClinicianFormKey } from "./breastConcepts";
 import { formVisitFor } from "./breastList";
 import { placesFor, type AddressLevelType } from "./places";
 
@@ -19,7 +19,7 @@ export interface WomanCase {
   subject: SubjectApiResponse;
   forms: Record<VisitKey, FormDef>;
   visits: Record<VisitKey, EncounterApiResponse[]>;
-  /** The submitted visit of each clinician form that answers this screening, if there is one. */
+  /** The saved visit of each clinician form that answers this screening, a draft or a submitted one, if there is one. */
   submitted: Record<ClinicianFormKey, EncounterApiResponse | null>;
   /** A visit of each clinician form that is booked and still open. */
   booked: Record<ClinicianFormKey, EncounterApiResponse | null>;
@@ -31,7 +31,7 @@ export interface WomanCase {
   placesFailed: boolean;
 }
 
-const KEYS: VisitKey[] = ["screening", "assessment", "clinician"];
+const KEYS: VisitKey[] = ["screening", ...CLINICIAN_FORM_KEYS];
 
 interface PlaceData {
   nodes: CatchmentLocationNode[];
@@ -64,21 +64,24 @@ export async function loadWomanCase(screeningUuid: string): Promise<WomanCase> {
     // size must exceed any real per-woman count: the API pages by last change, not by date.
     ...KEYS.map((k) => listEncounters({ encounterType: BREAST_VISITS[k].name, subjectId: subjectUuid, size: 100 })),
   ]);
-  const defs = rest.slice(0, 3) as FormDef[];
-  const lists = (rest.slice(3) as Array<{ content: EncounterApiResponse[] }>).map((p) => p.content.filter((e) => !e.Voided));
-  const forms = { screening: defs[0], assessment: defs[1], clinician: defs[2] };
-  const visits = { screening: lists[0], assessment: lists[1], clinician: lists[2] };
+  const defs = rest.slice(0, KEYS.length) as FormDef[];
+  const lists = (rest.slice(KEYS.length) as Array<{ content: EncounterApiResponse[] }>).map((p, i) =>
+    // Avni answers a visit type it cannot resolve with visits of every type, so each list is checked.
+    p.content.filter((e) => !e.Voided && e["Encounter type"] === BREAST_VISITS[KEYS[i]].name),
+  );
+  const byKey = <T,>(values: T[]) => Object.fromEntries(KEYS.map((k, i) => [k, values[i]])) as Record<VisitKey, T>;
+  const forms = byKey(defs);
+  const visits = byKey(lists);
+  const each = <T,>(of: (k: ClinicianFormKey) => T) =>
+    Object.fromEntries(CLINICIAN_FORM_KEYS.map((k) => [k, of(k)])) as Record<ClinicianFormKey, T>;
   const open = (list: EncounterApiResponse[]) => list.find(isScheduled) ?? null;
   return {
     screening,
     subject,
     forms,
     visits,
-    submitted: {
-      assessment: formVisitFor(screening, visits.assessment),
-      clinician: formVisitFor(screening, visits.clinician),
-    },
-    booked: { assessment: open(visits.assessment), clinician: open(visits.clinician) },
+    submitted: each((k) => formVisitFor(screening, visits[k])),
+    booked: each((k) => open(visits[k])),
     newerScreening: visits.screening.some(
       (s) => s["Encounter date time"] != null && s["Encounter date time"] > screening["Encounter date time"]!,
     ),

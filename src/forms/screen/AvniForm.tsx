@@ -25,6 +25,12 @@ interface Props {
   /** Every change, with the form's computed values written in: the page keeps the draft. */
   onChange: (answers: Answers) => void;
   onSubmit: (view: FormView) => void;
+  /** Keeps the form as it stands, required answers missing or not. With none given there is no draft button. */
+  onSaveDraft?: (view: FormView) => void;
+  /** Why the form cannot be submitted yet, though it may be saved as a draft. Shown in place of a submit. */
+  submitBlocked?: string | null;
+  /** Shown above the sections: something the page works out for this form. */
+  header?: React.ReactNode;
 }
 
 const sectionId = (page: PageDef): string => `section-${page.uuid}`;
@@ -110,6 +116,9 @@ export function AvniForm({
   error,
   onChange,
   onSubmit,
+  onSaveDraft,
+  submitBlocked,
+  header,
 }: Props) {
   const [answers, setAnswers] = useState<Answers>(initialAnswers);
   const [attempted, setAttempted] = useState(false);
@@ -139,6 +148,7 @@ export function AvniForm({
     );
 
   const submit = () => {
+    if (submitBlocked) return;
     setAttempted(true);
     if (missing.length) {
       const first = form.pages.find((p) => p.elements.some((e) => e.uuid === missing[0].element.uuid));
@@ -310,6 +320,7 @@ export function AvniForm({
 
         {/* The sections fill the width left of the section list, so the panel's right edge meets the cards above. */}
         <Stack spacing={2} sx={{ flexGrow: 1, minWidth: 0, width: "100%" }}>
+          {header}
           {sections.map(({ page, progress: p }, i) => (
             <Section key={page.uuid} index={i + 1} page={page} notApplicable={p.notApplicable}>
               {page.elements.filter((e) => !e.parentUuid).map((e) => (isQuestionGroup(e) ? group(e) : field(e)))}
@@ -335,6 +346,11 @@ export function AvniForm({
         {error && (
           <Alert severity="error" sx={{ mb: 1.25 }}>
             {error}
+          </Alert>
+        )}
+        {submitBlocked && (
+          <Alert severity="info" sx={{ mb: 1.25 }}>
+            {submitBlocked}
           </Alert>
         )}
         {attempted && missing.length > 0 && (
@@ -366,8 +382,20 @@ export function AvniForm({
               {savedNote ? ` · ${savedNote}` : ""}
             </Typography>
           </Box>
+          {!readOnly && onSaveDraft && (
+            <Button variant="outlined" size="large" onClick={() => onSaveDraft(view)} disabled={submitting} sx={{ whiteSpace: "nowrap" }}>
+              Save draft
+            </Button>
+          )}
           {!readOnly && (
-            <Button variant="contained" size="large" disableElevation onClick={submit} disabled={submitting} sx={{ whiteSpace: "nowrap" }}>
+            <Button
+              variant="contained"
+              size="large"
+              disableElevation
+              onClick={submit}
+              disabled={submitting || !!submitBlocked}
+              sx={{ whiteSpace: "nowrap" }}
+            >
               {submitting ? "Saving…" : submitLabel}
             </Button>
           )}
