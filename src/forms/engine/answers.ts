@@ -1,6 +1,7 @@
 // The clinician's answers while a form is open, keyed by concept uuid.
 //   coded, single: the answer's uuid        coded, multi: answer uuids
 //   numeric: a number                        text, notes, date, location: a string
+//   file: the stored links of its files, in the order they were added
 //   question group: one object per row, its fields keyed the same way
 import type { ConceptDef, ElementDef, FormDef } from "./formDef";
 import { allElements, childrenOf, isQuestionGroup } from "./formDef";
@@ -39,6 +40,13 @@ const READABLE = new Set(["Coded", "Numeric", "Text", "Notes", "Date", "DateTime
 /** `lossy`: the stored value was not taken over whole, so it must never be written back from here. */
 function fieldFromApi(concept: ConceptDef, value: unknown): { value: FieldValue | undefined; lossy: boolean } {
   if (value === null || value === undefined) return { value: undefined, lossy: false };
+  if (concept.dataType === "File") {
+    // PE-317. One stored file comes back as its link, several as a list of links. A name without a
+    // link is a file the mobile app has not finished sending; it is not one of ours to rewrite.
+    const links = Array.isArray(value) ? value : [value];
+    const stored = links.filter((l): l is string => typeof l === "string" && /^https?:\/\//i.test(l));
+    return { value: stored.length ? stored : undefined, lossy: stored.length !== links.length };
+  }
   if (!READABLE.has(concept.dataType)) return { value: undefined, lossy: true };
   if (concept.dataType === "Coded") {
     // One stored answer comes back as a name, a stored list as a list of names, whatever the question's type.
@@ -118,6 +126,8 @@ function fieldToApi(concept: ConceptDef, value: FieldValue | undefined): unknown
     if (!names.length) return undefined;
     return Array.isArray(value) ? names : names[0];
   }
+  // A file question takes several files, so it is always sent as a list, one file included.
+  if (concept.dataType === "File") return Array.isArray(value) ? value : [String(value)];
   return value;
 }
 
