@@ -103,7 +103,15 @@ function element(json: Json): ElementDef {
   };
 }
 
-/** Voided pages and questions are dropped: the clinician never sees them and nothing is sent for them. */
+/** A question Avni marks hidden (its concept's `hidden` setting): a value a rule or the app writes, never asked. */
+const isHiddenConcept = (e: Json): boolean =>
+  arr((e.concept as Json | undefined)?.keyValues).some((k) => k.key === "hidden" && (k.value === true || k.value === "true"));
+
+/**
+ * Voided pages and questions are dropped: the clinician never sees them and nothing is sent for them.
+ * So are hidden questions, as on the phone: they are not shown, not counted, and a save neither
+ * sends nor clears their saved values.
+ */
 export function parseForm(json: unknown): FormDef {
   const form = json as Json;
   const pages = arr(form.formElementGroups)
@@ -115,7 +123,7 @@ export function parseForm(json: unknown): FormDef {
       rule: text(g.rule),
       elements: byOrder(
         (arr(g.applicableFormElements).length ? arr(g.applicableFormElements) : arr(g.formElements))
-          .filter((e) => !e.voided)
+          .filter((e) => !e.voided && !isHiddenConcept(e))
           .map(element),
       ),
     }));
