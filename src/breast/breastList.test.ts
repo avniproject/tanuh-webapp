@@ -51,6 +51,7 @@ describe("buildBreastCases", () => {
         screeningUuid: s.ID,
         subjectUuid: "w1",
         subjectId: "P4001",
+        caseId: "P4001BCS001",
         screenedOn: s["Encounter date time"],
         age: 43,
         risk: "LOW RISK",
@@ -143,6 +144,7 @@ describe("buildBreastCases", () => {
   it("falls back to the start of the subject uuid when the screening carries no Encounter ID", () => {
     const s = screening("0f3c9a1e-aaaa-bbbb-cccc-000000000000", 1, referred({ "Encounter ID": undefined }));
     expect(build([s])[0].subjectId).toBe("0f3c9a1e");
+    expect(build([s])[0].caseId).toBe("0f3c9a1e");
   });
 
   it("puts the newest screening first", () => {
@@ -250,8 +252,9 @@ describe("tabs, tiles, search and the facility limit", () => {
     expect(filterCases(open, null, "")).toHaveLength(3);
   });
 
-  it("searches by Subject ID, ignoring case", () => {
+  it("searches by Case ID, ignoring case", () => {
     expect(filterCases(cases, null, "p4003").map((c) => c.subjectUuid)).toEqual(["w3"]);
     expect(filterCases(cases, "high", "p4003")).toEqual([]);
+    expect(filterCases(cases, null, "bcs001")).toHaveLength(4);
   });
 });

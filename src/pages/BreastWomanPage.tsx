@@ -1,9 +1,10 @@
 import { Alert, Box, ButtonBase, CircularProgress, Stack, Typography } from "@mui/material";
 import { format } from "date-fns";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link as RouterLink, useParams } from "react-router-dom";
+import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
 import { invalidateEncounterSweeps, listEncounters, patchEncounter, scheduleEncounter, submitEncounter } from "@/api/encounters";
 import { useAuth } from "@/auth/authContext";
+import { BackButton } from "@/components/BackButton";
 import { BREAST_HOME } from "@/auth/programmes";
 import {
   BREAST_OBS,
@@ -33,14 +34,14 @@ type Step = "responses" | ClinicianFormKey;
 
 const MODEL_ANSWERS = new Set<string>([BREAST_OBS.riskClass]);
 
-function Crumbs({ subjectId }: { subjectId: string }) {
+function Crumbs({ caseId }: { caseId: string }) {
   return (
     <Stack component="nav" aria-label="Breadcrumb" direction="row" spacing={1} sx={{ mb: 2, fontFamily: CR.font, fontSize: 14 }}>
       <Box component={RouterLink} to={BREAST_HOME} sx={{ color: CR.heading, fontWeight: 500, textDecoration: "none", "&:hover": { textDecoration: "underline" } }}>
         Breast Cancer Screening
       </Box>
       <Box sx={{ color: CR.textMuted }}>/</Box>
-      <Box sx={{ color: CR.textSecondary }}>Subject {subjectId}</Box>
+      <Box sx={{ color: CR.textSecondary }}>{caseId ? `Case ${caseId}` : "Case"}</Box>
     </Stack>
   );
 }
@@ -56,9 +57,9 @@ function ModelPanel({ woman }: { woman: WomanCase }) {
       <Typography component="h3" sx={{ mb: 0.5, fontFamily: CR.font, fontSize: 16, fontWeight: 600, color: CR.heading }}>
         Risk and referral · calculated by form rule
       </Typography>
-      <Line label="PS Risk Class" text={<RiskPill risk={riskClassOf(obs)} />} />
-      <Line label="PS Risk Probability" text={typeof probability === "number" ? `${(probability * 100).toFixed(1)}%` : "Not calculated"} />
-      <Line label="PS Risk Model" text={typeof model === "string" ? model : "Not recorded"} />
+      <Line label="Risk class" text={<RiskPill risk={riskClassOf(obs)} />} />
+      <Line label="Risk probability" text={typeof probability === "number" ? `${(probability * 100).toFixed(1)}%` : "Not calculated"} />
+      <Line label="Risk model" text={typeof model === "string" ? model : "Not recorded"} />
       <Line label="Referral decision" text={obs[BREAST_OBS.refer] === "Yes" ? "Referred" : "Not referred"} />
       <Line label="Referred to" text={hospital || "Not recorded"} />
     </Box>
@@ -81,6 +82,9 @@ function savedBy(visit: { audit?: { "Last modified by"?: string; "Last modified 
 
 export function BreastWomanPage() {
   const { screeningUuid = "" } = useParams();
+  const navigate = useNavigate();
+  // Back to the list the case was opened from, with its filters; a page opened from a link goes to the list.
+  const goBack = () => (window.history.length > 1 ? navigate(-1) : navigate(BREAST_HOME));
   const { state } = useAuth();
   const user = state.status === "ready" ? state.user : null;
   const scope: DraftScope = useMemo(
@@ -125,7 +129,7 @@ export function BreastWomanPage() {
   if (loadError) {
     return (
       <Box sx={crText}>
-        <Crumbs subjectId="" />
+        <Crumbs caseId="" />
         <Card sx={{ p: 4 }}>
           <Alert severity="error">This woman's record could not be opened: {loadError}</Alert>
           <Box sx={{ mt: 2 }}>
@@ -145,7 +149,8 @@ export function BreastWomanPage() {
 
   const obs = woman.screening.observations ?? {};
   const encounterId = typeof obs[BREAST_OBS.encounterId] === "string" ? (obs[BREAST_OBS.encounterId] as string) : "";
-  const subjectId = encounterId.replace(new RegExp(`${BREAST_VISITS.screening.idCode}\\d+$`), "") || woman.subject.ID.slice(0, 8);
+  // The screening's own number in full, as the list shows it (the oral screens' Case ID).
+  const caseId = encounterId || woman.subject.ID.slice(0, 8);
   const hospital = placeName(obs[BREAST_OBS.facility]) ?? (obs[BREAST_OBS.otherFacility] as string | undefined) ?? null;
   const screenedBy = woman.screening.audit?.["Created by"];
   const screenedOn = format(new Date(woman.screening["Encounter date time"]!), "d MMM yyyy");
@@ -195,7 +200,7 @@ export function BreastWomanPage() {
         },
       });
       invalidateEncounterSweeps();
-      setNotice(`Case ${subjectId} marked complete.`);
+      setNotice(`Case ${caseId} marked complete.`);
       reloadCase();
     } catch {
       setError("The case could not be marked complete. Check the connection and try again.");
@@ -351,12 +356,13 @@ export function BreastWomanPage() {
 
   return (
     <Box sx={crText}>
-      <Crumbs subjectId={subjectId} />
+      <Crumbs caseId={caseId} />
 
       <Card sx={{ p: { xs: 2, sm: 3 }, mb: 2 }}>
         <Stack direction="row" alignItems="center" spacing={1.5} sx={{ flexWrap: "wrap", rowGap: 1 }}>
-          <Typography variant="h5" component="h1">
-            Subject {subjectId}
+          <BackButton onBack={goBack} />
+          <Typography variant="h5" component="h1" sx={{ fontWeight: 700 }}>
+            Case {caseId}
           </Typography>
           <RiskPill risk={riskClassOf(obs)} />
           {hospital && <Pill tone="idle">Referred to {hospital}</Pill>}
@@ -368,7 +374,6 @@ export function BreastWomanPage() {
           {typeof obs[BREAST_OBS.age] === "number" ? `${obs[BREAST_OBS.age] as number} years · ` : ""}
           Screened {screenedOn}
           {screenedBy ? ` · recorded by ${screenedBy}` : ""}
-          {encounterId ? ` · ${encounterId}` : ""}
         </Typography>
         {woman.newerScreening && (
           <Alert severity="warning" sx={{ mt: 1.5 }}>
@@ -385,8 +390,8 @@ export function BreastWomanPage() {
 
       <Card sx={{ p: { xs: 2, sm: 2.5 }, mb: 2 }}>
         <Stack direction="row" alignItems="center" sx={{ flexWrap: "wrap", columnGap: 2.5, rowGap: 1 }}>
-          <Typography sx={{ fontFamily: CR.font, fontSize: 12, fontWeight: 700, letterSpacing: 0.6, color: CR.textSecondary }}>
-            CASE PROGRESS
+          <Typography sx={{ fontFamily: CR.font, fontSize: 14, fontWeight: 600, color: CR.textSecondary }}>
+            Case progress
           </Typography>
           {progress.map((item) => (
             <Stack key={item.label} direction="row" alignItems="center" spacing={0.75} data-testid="breast-progress-item">

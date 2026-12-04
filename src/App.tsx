@@ -83,8 +83,8 @@ function ListLayout({ children }: { children: React.ReactNode }) {
         }}
         onChange={(_, v) => navigate(oralListPath(v === "pending" ? "pending" : "completed"))}
       >
-        <Tab label="Pending Reviews" value="pending" />
-        <Tab label="Completed Reviews" value="completed" />
+        <Tab label="Pending reviews" value="pending" />
+        <Tab label="Completed reviews" value="completed" />
       </Tabs>
       {children}
     </Box>

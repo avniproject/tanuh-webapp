@@ -16,12 +16,14 @@ import {
   TableRow,
   TextField,
   ButtonBase,
+  IconButton,
   Tab,
   Tabs,
   Typography,
   useMediaQuery,
 } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
+import ClearIcon from "@mui/icons-material/Clear";
 import SearchIcon from "@mui/icons-material/Search";
 import { format } from "date-fns";
 import { useEffect, useMemo, useState } from "react";
@@ -42,6 +44,30 @@ function referral(c: BreastCase): string {
   return c.hospital ? `${c.hospital} · ${c.reason}` : c.reason;
 }
 
+interface ListState {
+  tab: CaseTab;
+  tile: CaseTile | null;
+  search: string;
+  hospital: string;
+}
+
+function readListState(key: string): ListState {
+  const fresh: ListState = { tab: "open", tile: null, search: "", hospital: "" };
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    const stored = raw ? (JSON.parse(raw) as Partial<ListState>) : {};
+    const tab: CaseTab = stored.tab === "completed" ? "completed" : "open";
+    return {
+      tab,
+      tile: TILES[tab].some((t) => t.key === stored.tile) ? (stored.tile as CaseTile) : null,
+      search: typeof stored.search === "string" ? stored.search : "",
+      hospital: typeof stored.hospital === "string" ? stored.hospital : "",
+    };
+  } catch {
+    return fresh;
+  }
+}
+
 /** What the case waits for next, or that it is ready to be marked complete. */
 function nextText(c: BreastCase): string {
   if (c.completed) return "Completed";
@@ -55,13 +81,24 @@ export function BreastListPage() {
   const navigate = useNavigate();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
-  const [tab, setTab] = useState<CaseTab>("open");
-  // At most one tile filters the list; null is the tab's own "all" tile.
-  const [tile, setTile] = useState<CaseTile | null>(null);
-  const [search, setSearch] = useState("");
-  const [hospital, setHospital] = useState("");
-  const [page, setPage] = useState(0);
   const user = state.status === "ready" ? state.user : null;
+  // As on the oral lists: the tab, tile, search and hospital are kept for the session, so they are
+  // still there when the user comes back from a case.
+  const storeKey = `breast-list|${user?.organisationId ?? "org"}|${user?.userUUID ?? ""}`;
+  const kept = useMemo(() => readListState(storeKey), [storeKey]);
+  const [tab, setTab] = useState<CaseTab>(kept.tab);
+  // At most one tile filters the list; null is the tab's own "all" tile.
+  const [tile, setTile] = useState<CaseTile | null>(kept.tile);
+  const [search, setSearch] = useState(kept.search);
+  const [hospital, setHospital] = useState(kept.hospital);
+  const [page, setPage] = useState(0);
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(storeKey, JSON.stringify({ tab, tile, search, hospital }));
+    } catch {
+      // Storage full or switched off: the list still works, it just starts afresh next time.
+    }
+  }, [storeKey, tab, tile, search, hospital]);
   const { data, error, loading } = useAsync(
     () => loadBreastCases({ orgId: user?.organisationId, userUuid: user?.userUUID ?? "" }),
     [user?.userUUID],
@@ -187,14 +224,21 @@ export function BreastListPage() {
             size="small"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by Subject ID"
-            inputProps={{ "aria-label": "Search by Subject ID" }}
+            placeholder="Search by Case ID"
+            inputProps={{ "aria-label": "Search by Case ID" }}
             InputProps={{
               startAdornment: (
                 <InputAdornment position="start">
-                  <SearchIcon fontSize="small" />
+                  <SearchIcon fontSize="small" color="action" />
                 </InputAdornment>
               ),
+              endAdornment: search ? (
+                <InputAdornment position="end">
+                  <IconButton aria-label="Clear search" size="small" edge="end" onClick={() => setSearch("")}>
+                    <ClearIcon fontSize="small" />
+                  </IconButton>
+                </InputAdornment>
+              ) : null,
             }}
             sx={{ width: { xs: "100%", md: 320 } }}
           />
@@ -233,7 +277,7 @@ export function BreastListPage() {
                 sx={{ p: 1.5, cursor: "pointer" }}
               >
                 <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
-                  <Typography sx={{ fontWeight: 700 }}>{c.subjectId}</Typography>
+                  <Typography sx={{ fontWeight: 700 }}>{c.caseId}</Typography>
                   <RiskPill risk={c.risk} />
                 </Stack>
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
@@ -261,8 +305,8 @@ export function BreastListPage() {
               <TableHead>
                 <TableRow>
                   <TableCell>S.No</TableCell>
-                  <TableCell>Subject ID</TableCell>
-                  <TableCell>Screened on</TableCell>
+                  <TableCell>Case ID</TableCell>
+                  <TableCell>Screening date</TableCell>
                   <TableCell>Age</TableCell>
                   <TableCell>AI risk</TableCell>
                   <TableCell>Referral</TableCell>
@@ -277,7 +321,7 @@ export function BreastListPage() {
                 {shown.map((c, i) => (
                   <TableRow key={c.screeningUuid} hover onClick={() => open(c)} sx={{ cursor: "pointer" }}>
                     <TableCell>{page * PAGE_SIZE + i + 1}</TableCell>
-                    <TableCell sx={{ fontWeight: 600 }}>{c.subjectId}</TableCell>
+                    <TableCell sx={{ fontWeight: 600 }}>{c.caseId}</TableCell>
                     <TableCell sx={{ whiteSpace: "nowrap" }}>{screened(c)}</TableCell>
                     <TableCell>{c.age ?? "—"}</TableCell>
                     <TableCell>

@@ -21,6 +21,8 @@ export interface BreastCase {
   subjectUuid: string;
   /** Her Patient ID, as the screening's Encounter ID carries it. */
   subjectId: string;
+  /** The screening's own number in full, such as P4001BCS001: what the lists and the case page show and search by. */
+  caseId: string;
   screenedOn: string;
   age: number | null;
   risk: typeof HIGH_RISK | typeof LOW_RISK | null;
@@ -156,6 +158,7 @@ export function buildBreastCases(
         screeningUuid: s.ID,
         subjectUuid: s["Subject ID"],
         subjectId: subjectId(s),
+        caseId: text(obs[BREAST_OBS.encounterId]) ?? subjectId(s),
         screenedOn: s["Encounter date time"]!,
         age: typeof age === "number" ? age : null,
         risk: riskClassOf(obs),
@@ -209,10 +212,10 @@ const MATCHES: Record<CaseTile, (c: BreastCase) => boolean> = {
 
 export const tileCount = (cases: BreastCase[], tile: CaseTile): number => cases.filter(MATCHES[tile]).length;
 
-/** One tab's rows under at most one tile and a Subject ID search. */
+/** One tab's rows under at most one tile and a Case ID search. */
 export function filterCases(cases: BreastCase[], tile: CaseTile | null, search: string): BreastCase[] {
   const q = search.trim().toLowerCase();
-  return cases.filter((c) => (!tile || MATCHES[tile](c)) && (!q || c.subjectId.toLowerCase().includes(q)));
+  return cases.filter((c) => (!tile || MATCHES[tile](c)) && (!q || c.caseId.toLowerCase().includes(q)));
 }
 
 /** The number beside the module's name: open cases in the user's hospitals. */
