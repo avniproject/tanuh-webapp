@@ -26,7 +26,9 @@ interface Sending {
   fraction: number;
 }
 
-const megabytes = (bytes: number): string => `${(bytes / 1_000_000).toFixed(1)} MB`;
+/** A file's size in the unit that reads sensibly: a 409-byte report is not "0.0 MB". */
+const sizeText = (bytes: number): string =>
+  bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : bytes >= 1000 ? `${Math.round(bytes / 1000)} KB` : `${bytes} bytes`;
 
 export interface FileFieldProps {
   element: ElementDef;
@@ -188,8 +190,8 @@ export function FileField({ element, value, onChange, disabled, id }: FileFieldP
             </Box>
             <Typography sx={{ flex: 1, fontFamily: CR.font, fontSize: 14, fontWeight: 500, color: CR.text }}>
               File {i + 1}
-              <Box component="span" sx={{ ml: 1, fontWeight: 400, fontSize: 13, color: CR.textSecondary }}>
-                {sizes[link] ? `${megabytes(sizes[link])} · uploaded` : "uploaded"}
+              <Box component="span" sx={{ fontWeight: 400, fontSize: 13, color: CR.textSecondary }}>
+                {sizes[link] ? ` · ${sizeText(sizes[link])} · uploaded` : " · uploaded"}
               </Box>
             </Typography>
             {extensionOf(link) === "dcm" && (
