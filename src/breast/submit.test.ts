@@ -162,7 +162,7 @@ describe("submitClinicianForm", () => {
     expect(result).toEqual({
       ok: false,
       stale: true,
-      message: "This form has been saved for her since you opened this page, in another tab or by a colleague. Nothing was saved. Your answers are kept in this browser; the page now shows what is in Avni.",
+      message: "This form has been saved for her since you opened this page, in another tab or by a colleague. Nothing was saved. Your answers are kept in this browser; the page now shows what is saved.",
     });
     expect(d.create).not.toHaveBeenCalled();
     expect(d.onSaved).not.toHaveBeenCalled();
@@ -210,7 +210,7 @@ describe("submitClinicianForm", () => {
     const result = await submitClinicianForm(input({ formKey: "assessment" }), d);
     expect(result).toEqual({
       ok: true,
-      warning: "Saved. The Clinician Assessment visit could not be booked in Avni (outside catchment); it can still be filled here.",
+      warning: "Saved. The Clinician Assessment visit could not be booked (outside catchment); it can still be filled here.",
     });
     expect(d.onSaved).toHaveBeenCalled();
   });

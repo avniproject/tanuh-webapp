@@ -146,7 +146,7 @@ function failure(err: unknown): string {
     typeof data === "string"
       ? data
       : ((data as { message?: string } | undefined)?.message ?? (data as { errorMessage?: string } | undefined)?.errorMessage);
-  return `Avni did not save the form${detail ? `: ${detail}` : e?.message ? `: ${e.message}` : ""}. Your answers are kept; try again.`;
+  return `The form was not saved${detail ? `: ${detail}` : e?.message ? `: ${e.message}` : ""}. Your answers are kept; try again.`;
 }
 
 export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps): Promise<SubmitResult> {
@@ -159,7 +159,7 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
         ok: false,
         stale: true,
         message:
-          "This form has been saved for her since you opened this page, in another tab or by a colleague. Nothing was saved. Your answers are kept in this browser; the page now shows what is in Avni.",
+          "This form has been saved for her since you opened this page, in another tab or by a colleague. Nothing was saved. Your answers are kept in this browser; the page now shows what is saved.",
       };
     }
     // An update would overwrite what a colleague saved to the same form after this page was opened.
@@ -172,7 +172,7 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
         return {
           ok: false,
           stale: true,
-          message: `This form was changed${who ? ` by ${who}` : ""} after you opened this page. Nothing was saved. The page now shows what is in Avni; make your change again.`,
+          message: `This form was changed${who ? ` by ${who}` : ""} after you opened this page. Nothing was saved. The page now shows what is saved; make your change again.`,
         };
       }
     }
@@ -198,7 +198,7 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
     const why = err instanceof Error ? err.message : String(err);
     return {
       ok: true,
-      warning: `Saved. The Clinician Assessment visit could not be booked in Avni (${why}); it can still be filled here.`,
+      warning: `Saved. The Clinician Assessment visit could not be booked (${why}); it can still be filled here.`,
     };
   }
   return { ok: true, warning: null };

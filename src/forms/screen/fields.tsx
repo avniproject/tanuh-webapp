@@ -249,7 +249,7 @@ function PlaceField({ value, onChange, disabled, id, places, placesFailed }: Fie
         <Typography sx={{ mt: 0.5, fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>
           {placesFailed
             ? "The list of hospitals could not be loaded, so this cannot be chosen now. Reload to try again."
-            : "No hospital is listed in your area in Avni, so this cannot be chosen here."}
+            : "No hospital is listed in your area, so this cannot be chosen here."}
         </Typography>
       )}
     </Box>
@@ -309,7 +309,7 @@ function Control(props: FieldProps): ReactNode {
     default:
       return (
         <Typography sx={{ fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>
-          This kind of question ({element.concept.dataType}) cannot be answered here yet. Fill it in Avni.
+          This kind of question ({element.concept.dataType}) cannot be answered here yet.
         </Typography>
       );
   }

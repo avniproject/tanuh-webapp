@@ -507,7 +507,6 @@ export function BreastWomanPage() {
               {CLINICIAN_FORMS[step].title}
             </Typography>
             <FormStatusPill status={statusOf(step)} />
-            <Typography sx={{ fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>{woman.forms[step].name} · from Avni</Typography>
           </Stack>
           {formStep(step)}
         </Box>

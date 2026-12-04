@@ -1,4 +1,4 @@
-import { AppBar, Avatar, Box, Button, Link, Stack, Toolbar, Typography } from "@mui/material";
+import { AppBar, Avatar, Box, Button, Stack, Toolbar, Typography } from "@mui/material";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import tanuhLogo from "@/assets/logo.png";
 import { useAuth } from "@/auth/authContext";
@@ -140,29 +140,6 @@ export function AppShell() {
         }}
       >
         <Outlet />
-      </Box>
-      <Box
-        component="footer"
-        sx={{
-          mt: "auto",
-          py: 2,
-          borderTop: "1px solid #e5e7eb",
-          bgcolor: "white",
-          textAlign: "center",
-        }}
-      >
-        <Typography variant="body2" color="text.secondary">
-          Powered by{" "}
-          <Link
-            href="https://avniproject.org"
-            target="_blank"
-            rel="noopener noreferrer"
-            underline="hover"
-            sx={{ fontWeight: 600 }}
-          >
-            Avni
-          </Link>
-        </Typography>
       </Box>
     </Box>
   );
