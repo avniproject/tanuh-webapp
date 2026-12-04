@@ -1,5 +1,6 @@
 import { Box, ButtonBase, LinearProgress, Stack, Typography } from "@mui/material";
-import { useRef, useState } from "react";
+import axios from "axios";
+import { lazy, Suspense, useRef, useState } from "react";
 import { getSignedMediaUrl, evictSignedMediaUrl } from "@/api/media";
 import { UPLOAD_HINT, extensionOf, uploadFile, uploadRefusal } from "@/api/mediaUpload";
 import type { FieldValue } from "@/forms/engine/answers";
@@ -10,6 +11,9 @@ import { CR } from "@/theme/tokens";
 
 // PE-317: a file question. Files go to storage as soon as they are chosen and the answer is the
 // list of their stored links, so "Save draft" and "Submit" only have links to send.
+
+// The viewer is fetched only when a mammogram is opened: most visits to the form never need it.
+const DicomViewer = lazy(() => import("@/breast/DicomViewer").then((m) => ({ default: m.DicomViewer })));
 
 /** Shown under every zone. A report or a picture cannot be checked here, so the person uploading must. */
 export const ANONYMISE_NOTE = "Upload anonymised files only. Remove the woman's name and hospital ID before uploading.";
@@ -47,6 +51,8 @@ export function FileField({ element, value, onChange, disabled, id }: FileFieldP
   const [over, setOver] = useState(false);
   // What the browser took out of DICOM files added in this sitting, so the person uploading sees it happened.
   const [cleaned, setCleaned] = useState<string[]>([]);
+  /** The file open in the viewer, by its place in the list. */
+  const [viewing, setViewing] = useState<number | null>(null);
 
   const add = (files: File[]) => {
     const refused: string[] = [];
@@ -186,6 +192,11 @@ export function FileField({ element, value, onChange, disabled, id }: FileFieldP
                 {sizes[link] ? `${megabytes(sizes[link])} · uploaded` : "uploaded"}
               </Box>
             </Typography>
+            {extensionOf(link) === "dcm" && (
+              <ButtonBase onClick={() => setViewing(i)} sx={{ fontFamily: CR.font, fontSize: 13, fontWeight: 600, color: CR.brandPressed }}>
+                View
+              </ButtonBase>
+            )}
             <ButtonBase
               onClick={() => open(link)}
               sx={{ fontFamily: CR.font, fontSize: 13, fontWeight: 600, color: CR.brandPressed }}
@@ -217,6 +228,20 @@ export function FileField({ element, value, onChange, disabled, id }: FileFieldP
           {message}
         </Typography>
       ))}
+      {viewing !== null && links[viewing] && (
+        <Suspense fallback={null}>
+          <DicomViewer
+            title={`${element.name} · file ${viewing + 1}`}
+            // Signed afresh at the click, and fetched without the Avni sign-in header, which storage would refuse.
+            load={async () => {
+              evictSignedMediaUrl(links[viewing]);
+              const signed = await getSignedMediaUrl(links[viewing]);
+              return (await axios.get<ArrayBuffer>(signed, { responseType: "arraybuffer" })).data;
+            }}
+            onClose={() => setViewing(null)}
+          />
+        </Suspense>
+      )}
       {cleaned.length > 0 && (
         <Typography role="status" sx={{ mt: 0.5, fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>
           Removed from the file before upload: {cleaned.sort().join(", ")}. The picture is unchanged.

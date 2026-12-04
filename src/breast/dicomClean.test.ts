@@ -100,7 +100,7 @@ describe("cleanDicom", () => {
   });
 
   it("refuses the two storage forms it cannot read", () => {
-    expect(() => cleanDicom(dicom(fields(), true, "1.2.840.10008.1.2.2"))).toThrow(/cannot be checked/);
-    expect(() => cleanDicom(dicom(fields(), true, "1.2.840.10008.1.2.1.99"))).toThrow(/cannot be checked/);
+    expect(() => cleanDicom(dicom(fields(), true, "1.2.840.10008.1.2.2"))).toThrow(/cannot be read/);
+    expect(() => cleanDicom(dicom(fields(), true, "1.2.840.10008.1.2.1.99"))).toThrow(/cannot be read/);
   });
 });

@@ -33,6 +33,10 @@ import { Workers } from "@/dataQuality/views/Workers";
 
 // The woman's page brings Avni's rule libraries with it, so it loads only when it is opened.
 const BreastWomanPage = lazy(() => import("@/pages/BreastWomanPage").then((m) => ({ default: m.BreastWomanPage })));
+// PE-317: a page for checking the DICOM viewer with a file from this computer. Development builds only.
+const DevDicomViewer = import.meta.env.DEV
+  ? lazy(() => import("@/pages/DevDicomViewer").then((m) => ({ default: m.DevDicomViewer })))
+  : null;
 
 /** A link to a woman's page saved under the module's first address opens the same page. */
 function OldBreastSubject() {
@@ -212,6 +216,16 @@ function GatedRoutes() {
             <Route path="map" element={<Villages />} />
             <Route path="guide" element={<Guide />} />
           </Route>
+        )}
+        {DevDicomViewer && (
+          <Route
+            path="/dev/dicom-viewer"
+            element={
+              <Suspense fallback={<Loading />}>
+                <DevDicomViewer />
+              </Suspense>
+            }
+          />
         )}
         <Route path="*" element={<Navigate to={home} replace />} />
       </Route>
