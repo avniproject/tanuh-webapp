@@ -5,6 +5,7 @@ import type { ElementDef, FormDef, PageDef } from "@/forms/engine/formDef";
 import { allElements, breaksFormat, childrenOf, isQuestionGroup, keyValue } from "@/forms/engine/formDef";
 import { evaluate, formProgress, missingMandatory, sectionProgress, type FormView } from "@/forms/engine/formState";
 import { isVisible, statusKey, type Subject, type VisitDraft } from "@/forms/engine/ruleRunner";
+import { uploadsEnabled } from "@/api/mediaUpload";
 import { CR } from "@/theme/tokens";
 import { Field, type PlaceOption } from "./fields";
 
@@ -333,6 +334,12 @@ export function AvniForm({
           {sections.map(({ page, progress: p }, i) => (
             <Section key={page.uuid} index={i + 1} page={page} notApplicable={p.notApplicable}>
               {page.elements.filter((e) => !e.parentUuid).map((e) => (isQuestionGroup(e) ? group(e) : field(e)))}
+              {/* PE-317: a section that holds only uploads is not left as a bare heading when uploads are off. */}
+              {!uploadsEnabled() && page.elements.every((e) => e.concept.dataType === "File") && (
+                <Typography sx={{ fontFamily: CR.font, fontSize: 14, color: CR.textSecondary }}>
+                  File uploads are switched off for this site.
+                </Typography>
+              )}
             </Section>
           ))}
         </Stack>

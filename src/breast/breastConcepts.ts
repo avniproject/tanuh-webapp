@@ -46,6 +46,9 @@ export const BREAST_OBS = {
   riskClass: "PS Risk Class",
   riskProbability: "PS Risk Probability",
   riskModel: "PS Risk Model",
+  // PE-317. What the model says pushed the risk up. No model writes this yet: the name is the one
+  // proposed to the field-app work that will, and the screen says so until an answer arrives.
+  contributingFactors: "PS Risk contributing factors",
   age: "PS Age years",
   referTo: "PS Breast referral - refer to",
   facility: "PS Breast referral facility",

@@ -52,14 +52,19 @@ function ModelPanel({ woman }: { woman: WomanCase }) {
   const probability = obs[BREAST_OBS.riskProbability];
   const model = obs[BREAST_OBS.riskModel];
   const hospital = placeName(obs[BREAST_OBS.facility]) ?? (obs[BREAST_OBS.otherFacility] as string | undefined);
+  // The factors are shown as the model gave them and never worked out here.
+  const given = obs[BREAST_OBS.contributingFactors];
+  const factors = (Array.isArray(given) ? given : [given]).filter((f): f is string => typeof f === "string" && f.trim() !== "");
   return (
     <Box>
       <Typography component="h3" sx={{ mb: 0.5, fontFamily: CR.font, fontSize: 16, fontWeight: 600, color: CR.heading }}>
-        Risk and referral · calculated by form rule
+        Risk and referral · calculated from the screening answers
       </Typography>
       <Line label="Risk class" text={<RiskPill risk={riskClassOf(obs)} />} />
       <Line label="Risk probability" text={typeof probability === "number" ? `${(probability * 100).toFixed(1)}%` : "Not calculated"} />
-      <Line label="Risk model" text={typeof model === "string" ? model : "Not recorded"} />
+      <Line label="Contributing factors" text={factors.length ? factors.join(", ") : "Not available from the model yet"} />
+      {/* The stored value carries the model's settings after its name; the clinician needs only which model it was. */}
+      <Line label="Risk model" text={typeof model === "string" && model.trim() ? model.split("|")[0] : "Not recorded"} />
       <Line label="Referral decision" text={obs[BREAST_OBS.refer] === "Yes" ? "Referred" : "Not referred"} />
       <Line label="Referred to" text={hospital || "Not recorded"} />
     </Box>

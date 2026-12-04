@@ -19,7 +19,7 @@ const DicomViewer = lazy(() => import("@/breast/DicomViewer").then((m) => ({ def
 export const ANONYMISE_NOTE = "Upload anonymised files only. Remove the woman's name and hospital ID before uploading.";
 /** Under a zone that takes DICOM: the header is cleaned here, the picture cannot be. */
 export const DICOM_NOTE =
-  "The woman's name and the hospital's details stored inside a DICOM file are removed before it is uploaded. Anything printed on the picture itself is not, so check the picture first.";
+  "Her name and the hospital's details inside the file are removed before upload. Check that nothing is printed on the picture itself.";
 
 interface Sending {
   key: number;
