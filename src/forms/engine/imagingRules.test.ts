@@ -20,7 +20,16 @@ const shown = (answers: Answers): string[] => {
     .map((e) => e.concept.name);
 };
 const ALWAYS = ["PS Imaging performed", "PS Biopsy status", "PS Additional documents"];
-const MAMMOGRAM = ["PS Mammogram BI-RADS", "PS Breast density", "PS Left breast mammogram DICOM", "PS Right breast mammogram DICOM", "PS Mammogram report"];
+const MAMMOGRAM = [
+  "PS Mammogram BI-RADS",
+  "PS Breast density",
+  "PS Left CC mammogram DICOM",
+  "PS Left MLO mammogram DICOM",
+  "PS Right CC mammogram DICOM",
+  "PS Right MLO mammogram DICOM",
+  "PS Other mammogram views DICOM",
+  "PS Mammogram report",
+];
 const ULTRASOUND = ["PS Ultrasound BI-RADS", "PS Left breast ultrasound images", "PS Right breast ultrasound images", "PS Ultrasound report"];
 
 describe("Imaging & reports show/hide rules", () => {
@@ -37,7 +46,7 @@ describe("Imaging & reports show/hide rules", () => {
   });
 
   it("opens both for both, and neither when imaging was not performed", () => {
-    expect(shown(coded("PS Imaging performed", "Mammogram and Ultrasound")).sort()).toEqual(
+    expect(shown(coded("PS Imaging performed", "Mammogram and ultrasound")).sort()).toEqual(
       [...ALWAYS, ...MAMMOGRAM, ...ULTRASOUND].sort(),
     );
     expect(shown(coded("PS Imaging performed", "Not performed")).sort()).toEqual([...ALWAYS].sort());

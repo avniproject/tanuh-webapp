@@ -16,7 +16,7 @@ export const IMAGING_OBS = {
 export const IMAGING_PERFORMED = {
   mammogram: "Mammogram",
   ultrasound: "Ultrasound",
-  both: "Mammogram and Ultrasound",
+  both: "Mammogram and ultrasound",
   none: "Not performed",
 } as const;
 
@@ -46,8 +46,8 @@ function answer(obs: Observations, name: string): string | null {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
 }
 
-// Read by the words in the answer, whatever their capitals: "Mammogram and Ultrasound" is due to
-// become "Mammogram and ultrasound" in Avni, and both must read the same here.
+// Read by the words in the answer, whatever their capitals: "Mammogram and Ultrasound" became
+// "Mammogram and ultrasound" in Avni on 4 Dec 2026, and an org not yet renamed must read the same.
 const hadMammogram = (performed: string | null): boolean => /mammogram/i.test(performed ?? "");
 const hadUltrasound = (performed: string | null): boolean => /ultrasound/i.test(performed ?? "");
 

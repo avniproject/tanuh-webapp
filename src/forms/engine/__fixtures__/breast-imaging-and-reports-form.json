@@ -18,24 +18,40 @@
             "dataType": "Coded",
             "answers": [
               {
-                "name": "Mammogram",
-                "uuid": "4e1a180a-2632-5421-aa4d-6117745500a5",
-                "order": 0.0
-              },
-              {
                 "name": "Ultrasound",
                 "uuid": "565a619a-a0e1-5f20-86c5-c0b1d90394f6",
-                "order": 1.0
+                "dataType": "NA",
+                "answers": [],
+                "order": 1.0,
+                "active": true,
+                "media": []
               },
               {
-                "name": "Mammogram and Ultrasound",
+                "name": "Mammogram and ultrasound",
                 "uuid": "d55593a5-75a0-55d2-b6f5-f089cd12f040",
-                "order": 2.0
+                "dataType": "NA",
+                "answers": [],
+                "order": 2.0,
+                "active": true,
+                "media": []
               },
               {
                 "name": "Not performed",
                 "uuid": "8fcba43a-38e2-531f-934c-5098c42033a9",
-                "order": 3.0
+                "dataType": "NA",
+                "answers": [],
+                "order": 3.0,
+                "active": true,
+                "media": []
+              },
+              {
+                "name": "Mammogram",
+                "uuid": "4e1a180a-2632-5421-aa4d-6117745500a5",
+                "dataType": "NA",
+                "answers": [],
+                "order": 0.0,
+                "active": true,
+                "media": []
               }
             ],
             "active": true,
@@ -43,12 +59,11 @@
           },
           "displayOrder": 1.0,
           "type": "SingleSelect",
-          "mandatory": true,
-          "rule": ""
+          "rule": "",
+          "mandatory": true
         }
       ],
       "rule": "",
-      "declarativeRule": null,
       "timed": false,
       "display": "Visit details"
     },
@@ -69,37 +84,65 @@
               {
                 "name": "BI-RADS 0",
                 "uuid": "cfa69cbe-f637-5fa2-a7ff-85e4dfd24a33",
-                "order": 0.0
-              },
-              {
-                "name": "BI-RADS 1",
-                "uuid": "289d36cf-9410-589d-a23f-95f71fef83fa",
-                "order": 1.0
+                "dataType": "NA",
+                "answers": [],
+                "order": 0.0,
+                "active": true,
+                "media": []
               },
               {
                 "name": "BI-RADS 2",
                 "uuid": "d4b83642-6aca-5dea-8cbc-18148616c2c2",
-                "order": 2.0
-              },
-              {
-                "name": "BI-RADS 3",
-                "uuid": "4694a137-c6fe-55be-bb33-f922cb63bb4e",
-                "order": 3.0
+                "dataType": "NA",
+                "answers": [],
+                "order": 2.0,
+                "active": true,
+                "media": []
               },
               {
                 "name": "BI-RADS 4",
                 "uuid": "2b2df4e0-f85c-55f7-9c94-c9e10b011864",
-                "order": 4.0
+                "dataType": "NA",
+                "answers": [],
+                "order": 4.0,
+                "active": true,
+                "media": []
               },
               {
                 "name": "BI-RADS 5",
                 "uuid": "c863d956-aa61-5877-ac7c-99657b3dbf62",
-                "order": 5.0
+                "dataType": "NA",
+                "answers": [],
+                "order": 5.0,
+                "active": true,
+                "media": []
+              },
+              {
+                "name": "BI-RADS 3",
+                "uuid": "4694a137-c6fe-55be-bb33-f922cb63bb4e",
+                "dataType": "NA",
+                "answers": [],
+                "order": 3.0,
+                "active": true,
+                "media": []
               },
               {
                 "name": "BI-RADS 6",
                 "uuid": "7e073e9b-c591-5dd7-ae14-d87b396eda21",
-                "order": 6.0
+                "dataType": "NA",
+                "answers": [],
+                "order": 6.0,
+                "active": true,
+                "media": []
+              },
+              {
+                "name": "BI-RADS 1",
+                "uuid": "289d36cf-9410-589d-a23f-95f71fef83fa",
+                "dataType": "NA",
+                "answers": [],
+                "order": 1.0,
+                "active": true,
+                "media": []
               }
             ],
             "active": true,
@@ -107,8 +150,8 @@
           },
           "displayOrder": 1.0,
           "type": "SingleSelect",
-          "mandatory": true,
-          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"bc3f5591-fa4c-5507-95a3-e04376779b6f\";\n    const ANSWER_DRIVER_UUID = \"4e1a180a-2632-5421-aa4d-6117745500a5\";\n    const ANSWER_SECOND_DRIVER_UUID = \"d55593a5-75a0-55d2-b6f5-f089cd12f040\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnyAnswerConceptName(ANSWER_DRIVER_UUID, ANSWER_SECOND_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n"
+          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"bc3f5591-fa4c-5507-95a3-e04376779b6f\";\n    const ANSWER_DRIVER_UUID = \"4e1a180a-2632-5421-aa4d-6117745500a5\";\n    const ANSWER_SECOND_DRIVER_UUID = \"d55593a5-75a0-55d2-b6f5-f089cd12f040\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnyAnswerConceptName(ANSWER_DRIVER_UUID, ANSWER_SECOND_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n",
+          "mandatory": true
         },
         {
           "name": "Breast density",
@@ -120,24 +163,40 @@
             "dataType": "Coded",
             "answers": [
               {
-                "name": "A · almost entirely fatty",
-                "uuid": "dc198f6b-218b-54ed-ab5c-448dd5ca4720",
-                "order": 0.0
+                "name": "C · heterogeneously dense",
+                "uuid": "4a289630-694a-512b-a5ac-a4c66fc5abc1",
+                "dataType": "NA",
+                "answers": [],
+                "order": 2.0,
+                "active": true,
+                "media": []
               },
               {
                 "name": "B · scattered fibroglandular",
                 "uuid": "245d028f-c8b2-5055-ad4e-0bd0fcb51fd1",
-                "order": 1.0
+                "dataType": "NA",
+                "answers": [],
+                "order": 1.0,
+                "active": true,
+                "media": []
               },
               {
-                "name": "C · heterogeneously dense",
-                "uuid": "4a289630-694a-512b-a5ac-a4c66fc5abc1",
-                "order": 2.0
+                "name": "A · almost entirely fatty",
+                "uuid": "dc198f6b-218b-54ed-ab5c-448dd5ca4720",
+                "dataType": "NA",
+                "answers": [],
+                "order": 0.0,
+                "active": true,
+                "media": []
               },
               {
                 "name": "D · extremely dense",
                 "uuid": "3b6888c7-dd33-5896-9e1f-8404ab67392a",
-                "order": 3.0
+                "dataType": "NA",
+                "answers": [],
+                "order": 3.0,
+                "active": true,
+                "media": []
               }
             ],
             "active": true,
@@ -145,8 +204,8 @@
           },
           "displayOrder": 2.0,
           "type": "SingleSelect",
-          "mandatory": true,
-          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"bc3f5591-fa4c-5507-95a3-e04376779b6f\";\n    const ANSWER_DRIVER_UUID = \"4e1a180a-2632-5421-aa4d-6117745500a5\";\n    const ANSWER_SECOND_DRIVER_UUID = \"d55593a5-75a0-55d2-b6f5-f089cd12f040\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnyAnswerConceptName(ANSWER_DRIVER_UUID, ANSWER_SECOND_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n"
+          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"bc3f5591-fa4c-5507-95a3-e04376779b6f\";\n    const ANSWER_DRIVER_UUID = \"4e1a180a-2632-5421-aa4d-6117745500a5\";\n    const ANSWER_SECOND_DRIVER_UUID = \"d55593a5-75a0-55d2-b6f5-f089cd12f040\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnyAnswerConceptName(ANSWER_DRIVER_UUID, ANSWER_SECOND_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n",
+          "mandatory": true
         },
         {
           "name": "Left breast · mammogram DICOM images",
@@ -163,12 +222,14 @@
             "dataType": "File",
             "answers": [],
             "active": true,
-            "media": []
+            "media": [],
+            "voided": true
           },
           "displayOrder": 3.0,
           "type": "MultiSelect",
-          "mandatory": false,
-          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"bc3f5591-fa4c-5507-95a3-e04376779b6f\";\n    const ANSWER_DRIVER_UUID = \"4e1a180a-2632-5421-aa4d-6117745500a5\";\n    const ANSWER_SECOND_DRIVER_UUID = \"d55593a5-75a0-55d2-b6f5-f089cd12f040\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnyAnswerConceptName(ANSWER_DRIVER_UUID, ANSWER_SECOND_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n"
+          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"bc3f5591-fa4c-5507-95a3-e04376779b6f\";\n    const ANSWER_DRIVER_UUID = \"4e1a180a-2632-5421-aa4d-6117745500a5\";\n    const ANSWER_SECOND_DRIVER_UUID = \"d55593a5-75a0-55d2-b6f5-f089cd12f040\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnyAnswerConceptName(ANSWER_DRIVER_UUID, ANSWER_SECOND_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n",
+          "voided": true,
+          "mandatory": false
         },
         {
           "name": "Right breast · mammogram DICOM images",
@@ -185,12 +246,124 @@
             "dataType": "File",
             "answers": [],
             "active": true,
-            "media": []
+            "media": [],
+            "voided": true
           },
           "displayOrder": 4.0,
           "type": "MultiSelect",
-          "mandatory": false,
-          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"bc3f5591-fa4c-5507-95a3-e04376779b6f\";\n    const ANSWER_DRIVER_UUID = \"4e1a180a-2632-5421-aa4d-6117745500a5\";\n    const ANSWER_SECOND_DRIVER_UUID = \"d55593a5-75a0-55d2-b6f5-f089cd12f040\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnyAnswerConceptName(ANSWER_DRIVER_UUID, ANSWER_SECOND_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n"
+          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"bc3f5591-fa4c-5507-95a3-e04376779b6f\";\n    const ANSWER_DRIVER_UUID = \"4e1a180a-2632-5421-aa4d-6117745500a5\";\n    const ANSWER_SECOND_DRIVER_UUID = \"d55593a5-75a0-55d2-b6f5-f089cd12f040\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnyAnswerConceptName(ANSWER_DRIVER_UUID, ANSWER_SECOND_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n",
+          "voided": true,
+          "mandatory": false
+        },
+        {
+          "name": "Left breast · CC view (DICOM)",
+          "uuid": "b845b124-4230-53f0-8719-d2a19f85b027",
+          "keyValues": [
+            {
+              "key": "allowedMaxSize",
+              "value": 100
+            }
+          ],
+          "concept": {
+            "name": "PS Left CC mammogram DICOM",
+            "uuid": "bfba38b0-a476-5899-b8f0-7970b4bafd81",
+            "dataType": "File",
+            "answers": [],
+            "active": true,
+            "media": []
+          },
+          "displayOrder": 6.0,
+          "type": "MultiSelect",
+          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"bc3f5591-fa4c-5507-95a3-e04376779b6f\";\n    const ANSWER_DRIVER_UUID = \"4e1a180a-2632-5421-aa4d-6117745500a5\";\n    const ANSWER_SECOND_DRIVER_UUID = \"d55593a5-75a0-55d2-b6f5-f089cd12f040\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnyAnswerConceptName(ANSWER_DRIVER_UUID, ANSWER_SECOND_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n",
+          "mandatory": false
+        },
+        {
+          "name": "Left breast · MLO view (DICOM)",
+          "uuid": "7305dddd-ec85-5925-ad37-f7b4e34972f5",
+          "keyValues": [
+            {
+              "key": "allowedMaxSize",
+              "value": 100
+            }
+          ],
+          "concept": {
+            "name": "PS Left MLO mammogram DICOM",
+            "uuid": "49064ca7-5e92-5ec3-a0af-1e0f2fe8eedd",
+            "dataType": "File",
+            "answers": [],
+            "active": true,
+            "media": []
+          },
+          "displayOrder": 7.0,
+          "type": "MultiSelect",
+          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"bc3f5591-fa4c-5507-95a3-e04376779b6f\";\n    const ANSWER_DRIVER_UUID = \"4e1a180a-2632-5421-aa4d-6117745500a5\";\n    const ANSWER_SECOND_DRIVER_UUID = \"d55593a5-75a0-55d2-b6f5-f089cd12f040\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnyAnswerConceptName(ANSWER_DRIVER_UUID, ANSWER_SECOND_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n",
+          "mandatory": false
+        },
+        {
+          "name": "Right breast · CC view (DICOM)",
+          "uuid": "2de27a59-29d7-5f7b-a410-ad95cdb40c03",
+          "keyValues": [
+            {
+              "key": "allowedMaxSize",
+              "value": 100
+            }
+          ],
+          "concept": {
+            "name": "PS Right CC mammogram DICOM",
+            "uuid": "be68139e-9e8e-518c-a752-56d0000f3f6f",
+            "dataType": "File",
+            "answers": [],
+            "active": true,
+            "media": []
+          },
+          "displayOrder": 8.0,
+          "type": "MultiSelect",
+          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"bc3f5591-fa4c-5507-95a3-e04376779b6f\";\n    const ANSWER_DRIVER_UUID = \"4e1a180a-2632-5421-aa4d-6117745500a5\";\n    const ANSWER_SECOND_DRIVER_UUID = \"d55593a5-75a0-55d2-b6f5-f089cd12f040\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnyAnswerConceptName(ANSWER_DRIVER_UUID, ANSWER_SECOND_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n",
+          "mandatory": false
+        },
+        {
+          "name": "Right breast · MLO view (DICOM)",
+          "uuid": "8cbc5194-d89a-510c-ae8e-baab3c404c87",
+          "keyValues": [
+            {
+              "key": "allowedMaxSize",
+              "value": 100
+            }
+          ],
+          "concept": {
+            "name": "PS Right MLO mammogram DICOM",
+            "uuid": "13ddd34e-7a79-5894-b379-2ad3f7c2b445",
+            "dataType": "File",
+            "answers": [],
+            "active": true,
+            "media": []
+          },
+          "displayOrder": 9.0,
+          "type": "MultiSelect",
+          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"bc3f5591-fa4c-5507-95a3-e04376779b6f\";\n    const ANSWER_DRIVER_UUID = \"4e1a180a-2632-5421-aa4d-6117745500a5\";\n    const ANSWER_SECOND_DRIVER_UUID = \"d55593a5-75a0-55d2-b6f5-f089cd12f040\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnyAnswerConceptName(ANSWER_DRIVER_UUID, ANSWER_SECOND_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n",
+          "mandatory": false
+        },
+        {
+          "name": "Other mammogram views (DICOM)",
+          "uuid": "628a5d7d-892a-5fc4-8671-c0f605856b7d",
+          "keyValues": [
+            {
+              "key": "allowedMaxSize",
+              "value": 100
+            }
+          ],
+          "concept": {
+            "name": "PS Other mammogram views DICOM",
+            "uuid": "2b1fb7e5-787b-537e-a1e3-44b30ffbd955",
+            "dataType": "File",
+            "answers": [],
+            "active": true,
+            "media": []
+          },
+          "displayOrder": 10.0,
+          "type": "MultiSelect",
+          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"bc3f5591-fa4c-5507-95a3-e04376779b6f\";\n    const ANSWER_DRIVER_UUID = \"4e1a180a-2632-5421-aa4d-6117745500a5\";\n    const ANSWER_SECOND_DRIVER_UUID = \"d55593a5-75a0-55d2-b6f5-f089cd12f040\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnyAnswerConceptName(ANSWER_DRIVER_UUID, ANSWER_SECOND_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n",
+          "mandatory": false
         },
         {
           "name": "Mammogram report",
@@ -209,14 +382,13 @@
             "active": true,
             "media": []
           },
-          "displayOrder": 5.0,
+          "displayOrder": 11.0,
           "type": "MultiSelect",
-          "mandatory": false,
-          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"bc3f5591-fa4c-5507-95a3-e04376779b6f\";\n    const ANSWER_DRIVER_UUID = \"4e1a180a-2632-5421-aa4d-6117745500a5\";\n    const ANSWER_SECOND_DRIVER_UUID = \"d55593a5-75a0-55d2-b6f5-f089cd12f040\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnyAnswerConceptName(ANSWER_DRIVER_UUID, ANSWER_SECOND_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n"
+          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"bc3f5591-fa4c-5507-95a3-e04376779b6f\";\n    const ANSWER_DRIVER_UUID = \"4e1a180a-2632-5421-aa4d-6117745500a5\";\n    const ANSWER_SECOND_DRIVER_UUID = \"d55593a5-75a0-55d2-b6f5-f089cd12f040\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnyAnswerConceptName(ANSWER_DRIVER_UUID, ANSWER_SECOND_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n",
+          "mandatory": false
         }
       ],
       "rule": "",
-      "declarativeRule": null,
       "timed": false,
       "display": "Mammography"
     },
@@ -237,37 +409,65 @@
               {
                 "name": "BI-RADS 0",
                 "uuid": "cfa69cbe-f637-5fa2-a7ff-85e4dfd24a33",
-                "order": 0.0
+                "dataType": "NA",
+                "answers": [],
+                "order": 0.0,
+                "active": true,
+                "media": []
               },
               {
                 "name": "BI-RADS 1",
                 "uuid": "289d36cf-9410-589d-a23f-95f71fef83fa",
-                "order": 1.0
-              },
-              {
-                "name": "BI-RADS 2",
-                "uuid": "d4b83642-6aca-5dea-8cbc-18148616c2c2",
-                "order": 2.0
-              },
-              {
-                "name": "BI-RADS 3",
-                "uuid": "4694a137-c6fe-55be-bb33-f922cb63bb4e",
-                "order": 3.0
-              },
-              {
-                "name": "BI-RADS 4",
-                "uuid": "2b2df4e0-f85c-55f7-9c94-c9e10b011864",
-                "order": 4.0
-              },
-              {
-                "name": "BI-RADS 5",
-                "uuid": "c863d956-aa61-5877-ac7c-99657b3dbf62",
-                "order": 5.0
+                "dataType": "NA",
+                "answers": [],
+                "order": 1.0,
+                "active": true,
+                "media": []
               },
               {
                 "name": "BI-RADS 6",
                 "uuid": "7e073e9b-c591-5dd7-ae14-d87b396eda21",
-                "order": 6.0
+                "dataType": "NA",
+                "answers": [],
+                "order": 6.0,
+                "active": true,
+                "media": []
+              },
+              {
+                "name": "BI-RADS 2",
+                "uuid": "d4b83642-6aca-5dea-8cbc-18148616c2c2",
+                "dataType": "NA",
+                "answers": [],
+                "order": 2.0,
+                "active": true,
+                "media": []
+              },
+              {
+                "name": "BI-RADS 4",
+                "uuid": "2b2df4e0-f85c-55f7-9c94-c9e10b011864",
+                "dataType": "NA",
+                "answers": [],
+                "order": 4.0,
+                "active": true,
+                "media": []
+              },
+              {
+                "name": "BI-RADS 3",
+                "uuid": "4694a137-c6fe-55be-bb33-f922cb63bb4e",
+                "dataType": "NA",
+                "answers": [],
+                "order": 3.0,
+                "active": true,
+                "media": []
+              },
+              {
+                "name": "BI-RADS 5",
+                "uuid": "c863d956-aa61-5877-ac7c-99657b3dbf62",
+                "dataType": "NA",
+                "answers": [],
+                "order": 5.0,
+                "active": true,
+                "media": []
               }
             ],
             "active": true,
@@ -275,8 +475,8 @@
           },
           "displayOrder": 1.0,
           "type": "SingleSelect",
-          "mandatory": true,
-          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"bc3f5591-fa4c-5507-95a3-e04376779b6f\";\n    const ANSWER_DRIVER_UUID = \"565a619a-a0e1-5f20-86c5-c0b1d90394f6\";\n    const ANSWER_SECOND_DRIVER_UUID = \"d55593a5-75a0-55d2-b6f5-f089cd12f040\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnyAnswerConceptName(ANSWER_DRIVER_UUID, ANSWER_SECOND_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n"
+          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"bc3f5591-fa4c-5507-95a3-e04376779b6f\";\n    const ANSWER_DRIVER_UUID = \"565a619a-a0e1-5f20-86c5-c0b1d90394f6\";\n    const ANSWER_SECOND_DRIVER_UUID = \"d55593a5-75a0-55d2-b6f5-f089cd12f040\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnyAnswerConceptName(ANSWER_DRIVER_UUID, ANSWER_SECOND_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n",
+          "mandatory": true
         },
         {
           "name": "Left breast · ultrasound images",
@@ -297,8 +497,8 @@
           },
           "displayOrder": 2.0,
           "type": "MultiSelect",
-          "mandatory": false,
-          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"bc3f5591-fa4c-5507-95a3-e04376779b6f\";\n    const ANSWER_DRIVER_UUID = \"565a619a-a0e1-5f20-86c5-c0b1d90394f6\";\n    const ANSWER_SECOND_DRIVER_UUID = \"d55593a5-75a0-55d2-b6f5-f089cd12f040\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnyAnswerConceptName(ANSWER_DRIVER_UUID, ANSWER_SECOND_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n"
+          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"bc3f5591-fa4c-5507-95a3-e04376779b6f\";\n    const ANSWER_DRIVER_UUID = \"565a619a-a0e1-5f20-86c5-c0b1d90394f6\";\n    const ANSWER_SECOND_DRIVER_UUID = \"d55593a5-75a0-55d2-b6f5-f089cd12f040\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnyAnswerConceptName(ANSWER_DRIVER_UUID, ANSWER_SECOND_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n",
+          "mandatory": false
         },
         {
           "name": "Right breast · ultrasound images",
@@ -319,8 +519,8 @@
           },
           "displayOrder": 3.0,
           "type": "MultiSelect",
-          "mandatory": false,
-          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"bc3f5591-fa4c-5507-95a3-e04376779b6f\";\n    const ANSWER_DRIVER_UUID = \"565a619a-a0e1-5f20-86c5-c0b1d90394f6\";\n    const ANSWER_SECOND_DRIVER_UUID = \"d55593a5-75a0-55d2-b6f5-f089cd12f040\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnyAnswerConceptName(ANSWER_DRIVER_UUID, ANSWER_SECOND_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n"
+          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"bc3f5591-fa4c-5507-95a3-e04376779b6f\";\n    const ANSWER_DRIVER_UUID = \"565a619a-a0e1-5f20-86c5-c0b1d90394f6\";\n    const ANSWER_SECOND_DRIVER_UUID = \"d55593a5-75a0-55d2-b6f5-f089cd12f040\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnyAnswerConceptName(ANSWER_DRIVER_UUID, ANSWER_SECOND_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n",
+          "mandatory": false
         },
         {
           "name": "Ultrasound report",
@@ -341,12 +541,11 @@
           },
           "displayOrder": 4.0,
           "type": "MultiSelect",
-          "mandatory": false,
-          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"bc3f5591-fa4c-5507-95a3-e04376779b6f\";\n    const ANSWER_DRIVER_UUID = \"565a619a-a0e1-5f20-86c5-c0b1d90394f6\";\n    const ANSWER_SECOND_DRIVER_UUID = \"d55593a5-75a0-55d2-b6f5-f089cd12f040\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnyAnswerConceptName(ANSWER_DRIVER_UUID, ANSWER_SECOND_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n"
+          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"bc3f5591-fa4c-5507-95a3-e04376779b6f\";\n    const ANSWER_DRIVER_UUID = \"565a619a-a0e1-5f20-86c5-c0b1d90394f6\";\n    const ANSWER_SECOND_DRIVER_UUID = \"d55593a5-75a0-55d2-b6f5-f089cd12f040\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnyAnswerConceptName(ANSWER_DRIVER_UUID, ANSWER_SECOND_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n",
+          "mandatory": false
         }
       ],
       "rule": "",
-      "declarativeRule": null,
       "timed": false,
       "display": "Ultrasound"
     },
@@ -365,24 +564,40 @@
             "dataType": "Coded",
             "answers": [
               {
-                "name": "Not advised",
-                "uuid": "2321998c-4715-5f2c-bfa5-c35f0ef77615",
-                "order": 0.0
-              },
-              {
                 "name": "Advised – not yet done",
                 "uuid": "dc28fdb9-1551-594d-8aa6-6db6725c5178",
-                "order": 1.0
-              },
-              {
-                "name": "Done – result awaited",
-                "uuid": "c2a89997-4a9f-539e-8d14-6ab335883a90",
-                "order": 2.0
+                "dataType": "NA",
+                "answers": [],
+                "order": 1.0,
+                "active": true,
+                "media": []
               },
               {
                 "name": "Result available",
                 "uuid": "c757af06-f180-5d7e-85c7-cd904bd25705",
-                "order": 3.0
+                "dataType": "NA",
+                "answers": [],
+                "order": 3.0,
+                "active": true,
+                "media": []
+              },
+              {
+                "name": "Done – result awaited",
+                "uuid": "c2a89997-4a9f-539e-8d14-6ab335883a90",
+                "dataType": "NA",
+                "answers": [],
+                "order": 2.0,
+                "active": true,
+                "media": []
+              },
+              {
+                "name": "Not advised",
+                "uuid": "2321998c-4715-5f2c-bfa5-c35f0ef77615",
+                "dataType": "NA",
+                "answers": [],
+                "order": 0.0,
+                "active": true,
+                "media": []
               }
             ],
             "active": true,
@@ -390,8 +605,8 @@
           },
           "displayOrder": 1.0,
           "type": "SingleSelect",
-          "mandatory": true,
-          "rule": ""
+          "rule": "",
+          "mandatory": true
         },
         {
           "name": "Biopsy result",
@@ -403,29 +618,49 @@
             "dataType": "Coded",
             "answers": [
               {
-                "name": "4A · low suspicion",
-                "uuid": "5ac13a43-4f67-5b75-998a-b9213cc498bb",
-                "order": 0.0
-              },
-              {
                 "name": "4B · moderate suspicion",
                 "uuid": "b742547b-e795-5531-ac18-f5571a00943f",
-                "order": 1.0
+                "dataType": "NA",
+                "answers": [],
+                "order": 1.0,
+                "active": true,
+                "media": []
+              },
+              {
+                "name": "4A · low suspicion",
+                "uuid": "5ac13a43-4f67-5b75-998a-b9213cc498bb",
+                "dataType": "NA",
+                "answers": [],
+                "order": 0.0,
+                "active": true,
+                "media": []
               },
               {
                 "name": "4C · high suspicion",
                 "uuid": "125d8d97-bbcf-5a5e-acb5-37aa9c39f4e8",
-                "order": 2.0
+                "dataType": "NA",
+                "answers": [],
+                "order": 2.0,
+                "active": true,
+                "media": []
               },
               {
                 "name": "Benign",
                 "uuid": "16c77b3c-905b-4419-9c26-e7a7a3845ee8",
-                "order": 3.0
+                "dataType": "NA",
+                "answers": [],
+                "order": 3.0,
+                "active": true,
+                "media": []
               },
               {
                 "name": "Malignant",
                 "uuid": "01f74ad2-a1dd-55e2-9df0-7a5419116da0",
-                "order": 4.0
+                "dataType": "NA",
+                "answers": [],
+                "order": 4.0,
+                "active": true,
+                "media": []
               }
             ],
             "active": true,
@@ -433,8 +668,8 @@
           },
           "displayOrder": 2.0,
           "type": "SingleSelect",
-          "mandatory": true,
-          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"92b2ef35-9b2d-5c7f-a679-30b92b886f7e\";\n    const ANSWER_DRIVER_UUID = \"c757af06-f180-5d7e-85c7-cd904bd25705\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnswerConceptName(ANSWER_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n"
+          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"92b2ef35-9b2d-5c7f-a679-30b92b886f7e\";\n    const ANSWER_DRIVER_UUID = \"c757af06-f180-5d7e-85c7-cd904bd25705\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnswerConceptName(ANSWER_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n",
+          "mandatory": true
         },
         {
           "name": "Biopsy report",
@@ -455,12 +690,11 @@
           },
           "displayOrder": 3.0,
           "type": "MultiSelect",
-          "mandatory": false,
-          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"92b2ef35-9b2d-5c7f-a679-30b92b886f7e\";\n    const ANSWER_DRIVER_UUID = \"c757af06-f180-5d7e-85c7-cd904bd25705\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnswerConceptName(ANSWER_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n"
+          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_DRIVER_UUID = \"92b2ef35-9b2d-5c7f-a679-30b92b886f7e\";\n    const ANSWER_DRIVER_UUID = \"c757af06-f180-5d7e-85c7-cd904bd25705\";\n\n    const condition11 = new imports.rulesConfig.RuleCondition({encounter, formElement}).when.valueInEncounter(CONCEPT_DRIVER_UUID).containsAnswerConceptName(ANSWER_DRIVER_UUID).matches();\n\n    visibility = condition11;\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n",
+          "mandatory": false
         }
       ],
       "rule": "",
-      "declarativeRule": null,
       "timed": false,
       "display": "Biopsy"
     },
@@ -488,8 +722,8 @@
           },
           "displayOrder": 1.0,
           "type": "MultiSelect",
-          "mandatory": false,
-          "rule": ""
+          "rule": "",
+          "mandatory": false
         },
         {
           "name": "Ground truth outcome",
@@ -501,14 +735,22 @@
             "dataType": "Coded",
             "answers": [
               {
-                "name": "High",
-                "uuid": "eab57f45-75b2-55ce-922a-296fea5f3a30",
-                "order": 0.0
-              },
-              {
                 "name": "Low",
                 "uuid": "73c82e8f-2e61-5867-a859-4ddd2f17b1df",
-                "order": 1.0
+                "dataType": "NA",
+                "answers": [],
+                "order": 1.0,
+                "active": true,
+                "media": []
+              },
+              {
+                "name": "High",
+                "uuid": "eab57f45-75b2-55ce-922a-296fea5f3a30",
+                "dataType": "NA",
+                "answers": [],
+                "order": 0.0,
+                "active": true,
+                "media": []
               }
             ],
             "active": true,
@@ -522,8 +764,8 @@
           },
           "displayOrder": 2.0,
           "type": "SingleSelect",
-          "mandatory": false,
-          "rule": ""
+          "rule": "",
+          "mandatory": false
         },
         {
           "name": "Imaging form status",
@@ -537,12 +779,20 @@
               {
                 "name": "Draft",
                 "uuid": "56aaded8-0219-542a-8eef-8d3a0e90835c",
-                "order": 0.0
+                "dataType": "NA",
+                "answers": [],
+                "order": 0.0,
+                "active": true,
+                "media": []
               },
               {
                 "name": "Submitted",
                 "uuid": "250d16b6-fb4f-5e77-a1c4-e9a4e20f2064",
-                "order": 1.0
+                "dataType": "NA",
+                "answers": [],
+                "order": 1.0,
+                "active": true,
+                "media": []
               }
             ],
             "active": true,
@@ -556,25 +806,27 @@
           },
           "displayOrder": 3.0,
           "type": "SingleSelect",
-          "mandatory": false,
-          "rule": ""
+          "rule": "",
+          "mandatory": false
         }
       ],
       "rule": "",
-      "declarativeRule": null,
       "timed": false,
       "display": "Other documents"
-    }
-  ],
-  "decisionConcepts": [
-    {
-      "name": "Encounter ID",
-      "uuid": "503a1c90-a8e0-5914-b4ca-66da90b0a9d2",
-      "dataType": "Text"
     }
   ],
   "decisionRule": "\"use strict\";\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const decisions = params.decisions;\n    const enrolmentDecisions = [];\n    const encounterDecisions = [];\n    const registrationDecisions = [];\n\n    const CONCEPT_ENCOUNTER_ID_UUID = \"503a1c90-a8e0-5914-b4ca-66da90b0a9d2\";\n    const CONCEPT_PATIENT_ID_UUID = \"de560361-145a-51fa-b0bb-944686b8087e\";\n\n    let encounterId = encounter.getObservationReadableValue(CONCEPT_ENCOUNTER_ID_UUID);\n    if (!encounterId) {\n        const patientId = encounter.individual.getObservationReadableValue(CONCEPT_PATIENT_ID_UUID);\n        if (patientId) {\n            const encounters = encounter.individual.getEncounters() || [];\n            const previousEncounters = encounters.filter(enc => enc.encounterType.name == \"Breast Imaging and Reports\" && enc.uuid != encounter.uuid && enc.encounterDateTime != null);\n            let sequence = previousEncounters.length;\n            previousEncounters.forEach(enc => {\n                const previousId = enc.getObservationReadableValue(CONCEPT_ENCOUNTER_ID_UUID);\n                if (previousId) {\n                    const match = previousId.match(/(\\d+)\\s*$/);\n                    if (match && parseInt(match[1], 10) > sequence) {\n                        sequence = parseInt(match[1], 10);\n                    }\n                }\n            });\n            encounterId = patientId + \"BIR\" + String(sequence + 1).padStart(3, \"0\");\n        }\n    }\n\n    if (encounterId) {\n        encounterDecisions.push({name: \"Encounter ID\", value: encounterId});\n    }\n\n    decisions.enrolmentDecisions.push(...enrolmentDecisions);\n    decisions.encounterDecisions.push(...encounterDecisions);\n    decisions.registrationDecisions.push(...registrationDecisions);\n    return decisions;\n};\n",
   "visitScheduleRule": "",
   "validationRule": "",
-  "checklistsRule": ""
+  "checklistsRule": "",
+  "decisionConcepts": [
+    {
+      "name": "Encounter ID",
+      "uuid": "503a1c90-a8e0-5914-b4ca-66da90b0a9d2",
+      "dataType": "Text",
+      "answers": [],
+      "active": true,
+      "media": []
+    }
+  ]
 }

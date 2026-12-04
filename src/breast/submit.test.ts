@@ -304,7 +304,7 @@ describe("the imaging form", () => {
     const names = allElements(imagingForm).map((e) => e.concept.name);
     expect(names).not.toContain("PS Ground truth outcome");
     expect(names).not.toContain("PS Imaging form status");
-    expect(names).toHaveLength(14);
+    expect(names).toHaveLength(17);
   });
 
   it("saves results, files by side, the ground truth and its number", () => {
@@ -313,17 +313,17 @@ describe("the imaging form", () => {
       ...coded("PS Mammogram BI-RADS", "BI-RADS 4"),
       ...coded("PS Breast density", "B · scattered fibroglandular"),
       ...coded("PS Biopsy status", "Done – result awaited"),
-      [el("PS Left breast mammogram DICOM").concept.uuid]: [file],
+      [el("PS Left CC mammogram DICOM").concept.uuid]: [file],
     });
     expect(obs).toMatchObject({
       "PS Imaging performed": "Mammogram",
       "PS Mammogram BI-RADS": "BI-RADS 4",
-      "PS Left breast mammogram DICOM": [file],
+      "PS Left CC mammogram DICOM": [file],
       "PS Ground truth outcome": "High",
       "PS Imaging form status": "Submitted",
       "Encounter ID": "P4001BIR001",
     });
-    expect(obs).not.toHaveProperty("PS Right breast mammogram DICOM");
+    expect(obs).not.toHaveProperty("PS Right CC mammogram DICOM");
   });
 
   it("records a low ground truth, and none before imaging is said", () => {
@@ -334,7 +334,7 @@ describe("the imaging form", () => {
   it("removes a file answer when its last file was removed from a saved form", () => {
     const savedVisit = enc({ ID: "img", "Encounter type": "Breast Imaging and Reports", "Encounter date time": "2026-11-22T00:00:00.000Z", observations: {} });
     const obs = imaging({ ...coded("PS Imaging performed", "Mammogram") }, { existing: savedVisit });
-    expect(obs["PS Left breast mammogram DICOM"]).toBeNull();
+    expect(obs["PS Left CC mammogram DICOM"]).toBeNull();
     expect(obs["PS Imaging form status"]).toBe("Submitted");
   });
 });

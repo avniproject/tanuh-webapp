@@ -17,7 +17,8 @@ const question = (name: string, keyValues: ElementDef["keyValues"] = []): Elemen
 
 describe("uploadKindOf", () => {
   it("reads the kind off the Imaging & reports question names", () => {
-    expect(uploadKindOf(question("PS Left breast mammogram DICOM"))).toBe("dicom");
+    expect(uploadKindOf(question("PS Left CC mammogram DICOM"))).toBe("dicom");
+    expect(uploadKindOf(question("PS Other mammogram views DICOM"))).toBe("dicom");
     expect(uploadKindOf(question("PS Right breast ultrasound images"))).toBe("scan");
     expect(uploadKindOf(question("PS Mammogram report"))).toBe("document");
     expect(uploadKindOf(question("PS Ultrasound report"))).toBe("document");
