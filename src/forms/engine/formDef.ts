@@ -101,6 +101,15 @@ function validFormat(json: unknown): ElementDef["validFormat"] {
   return { regex, message: text((json as Json).descriptionKey) ?? "This answer is not in the expected form." };
 }
 
+/** Whether a number lies outside the question's limits (Avni's absolute low and high). A blank breaks nothing. */
+export function breaksRange(e: ElementDef, value: unknown): boolean {
+  if (e.concept.dataType !== "Numeric" || value === undefined || value === null || value === "") return false;
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n)) return false;
+  const { lowAbsolute, highAbsolute } = e.concept;
+  return (lowAbsolute !== null && n < lowAbsolute) || (highAbsolute !== null && n > highAbsolute);
+}
+
 /** Whether a typed answer breaks the question's pattern. A blank answer breaks nothing. */
 export function breaksFormat(e: ElementDef, value: unknown): boolean {
   if (!e.validFormat || value === undefined || value === null || value === "") return false;

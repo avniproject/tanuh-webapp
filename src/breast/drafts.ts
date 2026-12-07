@@ -18,6 +18,23 @@ export interface DraftScope {
 export interface Draft {
   answers: Answers;
   savedAt: string;
+  /**
+   * When the form was last saved to Avni as this copy was begun (its "Last modified at"), or null for
+   * a form never saved. Undefined in copies kept before this was recorded.
+   */
+  basedOn?: string | null;
+}
+
+/**
+ * The browser copy to show in place of the saved form, or null. A copy of a form never saved is
+ * always shown. A copy of a saved form is shown only when nobody has saved the form since the copy
+ * was begun: it holds this browser's latest changes and nothing newer exists. No clock is compared,
+ * so a computer with the wrong time cannot put an old copy over a colleague's save.
+ */
+export function restorableDraft(kept: Draft | null, savedLastModified: string | null | undefined): Draft | null {
+  if (!kept) return null;
+  if (!savedLastModified) return kept;
+  return kept.basedOn === savedLastModified ? kept : null;
 }
 
 const scopePrefix = (scope: DraftScope): string => `${PREFIX}${scope.orgId ?? "org"}|${scope.userUuid}|`;
@@ -39,6 +56,7 @@ export function saveDraft(
   screeningUuid: string,
   form: ClinicianFormKey,
   answers: Answers,
+  basedOn: string | null = null,
 ): boolean {
   const k = key(scope, screeningUuid, form);
   try {
@@ -46,7 +64,7 @@ export function saveDraft(
       storage.removeItem(k);
       return false;
     }
-    const draft: Draft = { answers, savedAt: new Date().toISOString() };
+    const draft: Draft = { answers, savedAt: new Date().toISOString(), basedOn };
     storage.setItem(k, JSON.stringify(draft));
     return true;
   } catch {

@@ -18,7 +18,7 @@ import {
 } from "@/breast/breastConcepts";
 import { formVisitFor, placeName, riskClassOf, savedStatus, type FormStatus } from "@/breast/breastList";
 import { caseProgress, groundTruth, imagingRecorded, pendingItems, type ProgressState } from "@/breast/imaging";
-import { deleteDraft, loadDraft, saveDraft, type DraftScope } from "@/breast/drafts";
+import { deleteDraft, loadDraft, restorableDraft, saveDraft, type DraftScope } from "@/breast/drafts";
 import { prefillPlaces } from "@/breast/places";
 import { SelfExamVideo } from "@/breast/SelfExamVideo";
 import { submitClinicianForm } from "@/breast/submit";
@@ -107,14 +107,18 @@ export function BreastWomanPage() {
   const [step, setStep] = useState<Step>("responses");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNoticeState] = useState<{ text: string; tone: "success" | "warning" } | null>(null);
+  const setNotice = (text: string | null, tone: "success" | "warning" = "success") => setNoticeState(text ? { text, tone } : null);
   const [draftSaved, setDraftSaved] = useState<Record<string, string>>({});
   const [reload, setReload] = useState(0);
   // Files still uploading on the open form: until they are in, the step, the page and the case stay put.
   const [uploading, setUploading] = useState(0);
   useEffect(() => {
     if (!uploading) return;
-    const hold = (e: BeforeUnloadEvent) => e.preventDefault();
+    const hold = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = ""; // Chrome before 119 asks only when this is set
+    };
     window.addEventListener("beforeunload", hold);
     return () => window.removeEventListener("beforeunload", hold);
   }, [uploading]);
@@ -137,9 +141,11 @@ export function BreastWomanPage() {
 
   // Every change is kept at once: a write this small is instant, and a delayed one was lost when
   // the clinician left the page or changed step within the delay.
+  // Each copy records the saved version it was begun from, so it is brought back only while nobody
+  // has saved the form since (drafts.ts, restorableDraft).
   const keepDraft = useCallback(
-    (formKey: ClinicianFormKey, answers: Answers) => {
-      const kept = saveDraft(window.localStorage, scope, screeningUuid, formKey, answers);
+    (formKey: ClinicianFormKey, answers: Answers, basedOn: string | null) => {
+      const kept = saveDraft(window.localStorage, scope, screeningUuid, formKey, answers, basedOn);
       setDraftSaved((d) => (!!d[formKey] === kept ? d : { ...d, [formKey]: kept ? new Date().toISOString() : "" }));
     },
     [scope, screeningUuid],
@@ -150,7 +156,7 @@ export function BreastWomanPage() {
       <Box sx={crText}>
         <Crumbs caseId="" />
         <Card sx={{ p: 4 }}>
-          <Alert severity="error">This woman's record could not be opened: {loadError}</Alert>
+          <Alert severity="error">This case could not be opened: {loadError}</Alert>
           <Box sx={{ mt: 2 }}>
             <PillButton onClick={() => setReload((n) => n + 1)}>Try again</PillButton>
           </Box>
@@ -185,9 +191,10 @@ export function BreastWomanPage() {
   const stepLine = (formKey: ClinicianFormKey): string => {
     const s = statusOf(formKey);
     const by = savedBy(woman.submitted[formKey]);
-    if (s === "submitted") return by ? `Submitted by ${by}` : "Submitted";
-    if (s === "draft") return woman.submitted[formKey] ? `Draft${by ? ` · ${by}` : ""}` : "Draft · not yet saved";
-    return formKey === "clinician" && !imagingIn ? "Available after imaging results" : "Not started";
+    // "Last change by": the person who last saved the form, who need not be the one who submitted it.
+    if (s === "submitted") return by ? `Submitted · last change by ${by}` : "Submitted";
+    if (s === "draft") return woman.submitted[formKey] ? `Draft${by ? ` · last change by ${by}` : ""}` : "Draft · not yet saved";
+    return formKey === "clinician" && !imagingIn ? "Can be submitted after imaging results" : "Not started";
   };
   const progress = caseProgress(
     { assessment: statusOf("assessment"), imaging: statusOf("imaging"), clinician: statusOf("clinician") },
@@ -280,7 +287,8 @@ export function BreastWomanPage() {
       if (result.stale) reloadCase();
       return;
     }
-    setNotice(result.warning ?? `${CLINICIAN_FORMS[formKey].title} ${mode === "draft" ? "saved as a draft" : "saved"}.`);
+    if (result.warning) setNotice(result.warning, "warning");
+    else setNotice(`${CLINICIAN_FORMS[formKey].title} ${mode === "draft" ? "saved as a draft" : "saved"}.`);
     // What is on screen is now older than Avni. Drop it and load afresh, so the form redraws from
     // the saved visit and a second save cannot be built from, or sent to, what was there before.
     reloadCase();
@@ -293,7 +301,8 @@ export function BreastWomanPage() {
 
   const formStep = (formKey: ClinicianFormKey) => {
     const submitted = woman.submitted[formKey];
-    const kept = submitted ? null : loadDraft(window.localStorage, scope, screeningUuid, formKey);
+    const savedVersion = submitted?.audit?.["Last modified at"] ?? null;
+    const kept = restorableDraft(loadDraft(window.localStorage, scope, screeningUuid, formKey), savedVersion);
     const referredTo = placeName(woman.screening.observations?.[BREAST_OBS.facility]);
     const visit = (drafts.current[formKey] ??= {
       uuid: submitted?.ID ?? woman.booked[formKey]?.ID ?? `new-${formKey}`,
@@ -323,11 +332,13 @@ export function BreastWomanPage() {
         submitLabel={status === "submitted" ? "Update" : CLINICIAN_FORMS[formKey].submit}
         savedNote={
           submitted
-            ? `${status === "submitted" ? "Submitted" : "Draft"}${by ? ` · last change by ${by}` : ""}`
+            ? `${status === "submitted" ? "Submitted" : "Draft"}${by ? ` · last change by ${by}` : ""}${
+                kept ? ` · unsaved changes from ${format(new Date(kept.savedAt), "d MMM yyyy, HH:mm")} restored` : ""
+              }`
             : saved
               ? "Not yet saved · kept in this browser"
               : kept
-                ? `Not yet saved · kept in this browser since ${format(new Date(kept.savedAt), "d MMM, HH:mm")}`
+                ? `Not yet saved · kept in this browser · last change ${format(new Date(kept.savedAt), "d MMM yyyy, HH:mm")}`
                 : null
         }
         // A submitted form is updated, never turned back into a draft, so it offers no draft button.
@@ -355,7 +366,7 @@ export function BreastWomanPage() {
                   {outcome ?? "Not yet calculated"}
                 </Pill>
                 <Typography sx={{ fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>
-                  From Imaging &amp; reports: High when any BI-RADS is 3, 4 or 5, or breast density is C or D. Low otherwise. Not
+                  From Imaging &amp; reports: High when any BI-RADS is 3, 4 or 5, or breast density is C or D. Low otherwise, including when imaging was not performed. Not
                   editable.
                 </Typography>
               </Stack>
@@ -365,7 +376,7 @@ export function BreastWomanPage() {
         readOnly={false}
         submitting={submitting}
         error={error}
-        onChange={(answers) => keepDraft(formKey, answers)}
+        onChange={(answers) => keepDraft(formKey, answers, savedVersion)}
         onUploadingChange={setUploading}
         onSubmit={(view) => void submit(formKey, view, "submit")}
       />
@@ -416,8 +427,8 @@ export function BreastWomanPage() {
       </Card>
 
       {notice && (
-        <Alert severity="success" sx={{ mb: 2 }}>
-          {notice}
+        <Alert severity={notice.tone} sx={{ mb: 2 }}>
+          {notice.text}
         </Alert>
       )}
 

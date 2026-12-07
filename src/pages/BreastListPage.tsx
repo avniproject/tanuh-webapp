@@ -263,7 +263,9 @@ export function BreastListPage() {
             {data.length === 0
               ? "No woman has been referred to a hospital in your area yet."
               : inView.length === 0 && tab === "completed"
-                ? "No case has been marked complete yet."
+                ? hospital
+                  ? "No case at this hospital has been marked complete yet."
+                  : "No case has been marked complete yet."
                 : "No case matches this filter."}
           </Typography>
         )}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clearDrafts, deleteDraft, draftMarks, loadDraft, saveDraft, type DraftScope } from "./drafts";
+import { clearDrafts, deleteDraft, draftMarks, loadDraft, restorableDraft, saveDraft, type DraftScope } from "./drafts";
 
 function memoryStorage(): Storage {
   const map = new Map<string, string>();
@@ -74,5 +74,29 @@ describe("drafts", () => {
     saveDraft(s, me, "scr-1", "assessment", { c1: "a1" });
     s.setItem(s.key(0)!, "{not json");
     expect(loadDraft(s, me, "scr-1", "assessment")).toBeNull();
+  });
+});
+
+describe("a browser copy of a saved form", () => {
+  const me: DraftScope = { orgId: 1071, userUuid: "u-1" };
+  const store = () => {
+    const m = new Map<string, string>();
+    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k), key: () => null, length: 0, clear: () => m.clear() } as unknown as Storage;
+  };
+
+  it("remembers which saved version it was based on", () => {
+    const s = store();
+    saveDraft(s, me, "scr-1", "imaging", { c1: "a1" }, "2026-12-07T10:00:00.000Z");
+    expect(loadDraft(s, me, "scr-1", "imaging")?.basedOn).toBe("2026-12-07T10:00:00.000Z");
+  });
+
+  it("is restored when nobody has saved the form since it was begun, and not otherwise", () => {
+    const kept = { answers: { c1: "a1" }, savedAt: "2026-12-07T10:05:00.000Z", basedOn: "2026-12-07T10:00:00.000Z" };
+    expect(restorableDraft(kept, "2026-12-07T10:00:00.000Z")).toBe(kept);
+    expect(restorableDraft(kept, "2026-12-07T10:06:00.000Z")).toBeNull(); // a colleague saved after
+    expect(restorableDraft({ ...kept, basedOn: undefined }, "2026-12-07T10:00:00.000Z")).toBeNull(); // kept before this rule
+    const fresh = { ...kept, basedOn: null }; // begun on a form never saved
+    expect(restorableDraft(fresh, undefined)).toBe(fresh);
+    expect(restorableDraft(null, undefined)).toBeNull();
   });
 });

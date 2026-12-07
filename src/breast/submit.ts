@@ -135,18 +135,20 @@ export function buildSubmission(input: SubmitInput): Submission {
 
 function failure(err: unknown): string {
   const e = err as { isAxiosError?: boolean; response?: { status?: number; data?: unknown }; message?: string };
-  if (e?.isAxiosError && !e.response) return "No connection. Your answers are kept; try again.";
+  if (e?.isAxiosError && !e.response) return "No connection: the form was not saved. Your changes are kept in this browser; try again.";
   if (e?.response?.status === 401) {
     // The header's Sign out clears every draft; a reload goes to the sign-in form and keeps them.
-    return "Your session has ended. Reload this page to sign in again; your answers are kept in this browser. Do not use Sign out, it clears them.";
+    return "Your session has ended and the form was not saved. Reload this page and sign in again: your changes are kept in this browser and come back, unless someone else saves this form first. Do not use Sign out, which deletes them.";
   }
-  if (e?.response?.status === 403) return "Your account is not allowed to save this form. Your answers are kept.";
+  if (e?.response?.status === 403) {
+    return "Your account is not allowed to save this form. Your changes are kept on this page; ask your programme coordinator to check your access.";
+  }
   const data = e?.response?.data;
   const detail =
     typeof data === "string"
       ? data
       : ((data as { message?: string } | undefined)?.message ?? (data as { errorMessage?: string } | undefined)?.errorMessage);
-  return `The form was not saved${detail ? `: ${detail}` : e?.message ? `: ${e.message}` : ""}. Your answers are kept; try again.`;
+  return `The form was not saved${detail ? `: ${detail}` : e?.message ? `: ${e.message}` : ""}. Your changes are kept on this page; try again.`;
 }
 
 export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps): Promise<SubmitResult> {
@@ -159,7 +161,7 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
         ok: false,
         stale: true,
         message:
-          "This form has been saved for her since you opened this page, in another tab or by a colleague. Nothing was saved. Your answers are kept in this browser; the page now shows what is saved.",
+          "This form was saved by someone else, or in another tab, after you opened this page. Your answers were not saved and are no longer shown. The page now shows the saved form; enter your changes again.",
       };
     }
     // An update would overwrite what a colleague saved to the same form after this page was opened.
@@ -200,7 +202,7 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
     const why = err instanceof Error ? err.message : String(err);
     return {
       ok: true,
-      warning: `Saved. The Clinician Assessment visit could not be booked (${why}); it can still be filled here.`,
+      warning: `Saved. The clinician assessment visit could not be scheduled (${why}); it can still be filled in here.`,
     };
   }
   return { ok: true, warning: null };

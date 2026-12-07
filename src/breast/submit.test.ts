@@ -162,7 +162,7 @@ describe("submitClinicianForm", () => {
     expect(result).toEqual({
       ok: false,
       stale: true,
-      message: "This form has been saved for her since you opened this page, in another tab or by a colleague. Nothing was saved. Your answers are kept in this browser; the page now shows what is saved.",
+      message: "This form was saved by someone else, or in another tab, after you opened this page. Your answers were not saved and are no longer shown. The page now shows the saved form; enter your changes again.",
     });
     expect(d.create).not.toHaveBeenCalled();
     expect(d.onSaved).not.toHaveBeenCalled();
@@ -178,7 +178,7 @@ describe("submitClinicianForm", () => {
   it("keeps the draft and says why when the save fails, so the clinician can try again", async () => {
     const d = deps({ create: vi.fn().mockRejectedValue(Object.assign(new Error("Network Error"), { isAxiosError: true })) });
     const result = await submitClinicianForm(input(), d);
-    expect(result).toEqual({ ok: false, message: "No connection. Your answers are kept; try again." });
+    expect(result).toEqual({ ok: false, message: "No connection: the form was not saved. Your changes are kept in this browser; try again." });
     expect(d.onSaved).not.toHaveBeenCalled();
   });
 
@@ -187,7 +187,7 @@ describe("submitClinicianForm", () => {
     const result = await submitClinicianForm(input(), deps({ create: vi.fn().mockRejectedValue(error) }));
     expect(result).toEqual({
       ok: false,
-      message: "Your session has ended. Reload this page to sign in again; your answers are kept in this browser. Do not use Sign out, it clears them.",
+      message: "Your session has ended and the form was not saved. Reload this page and sign in again: your changes are kept in this browser and come back, unless someone else saves this form first. Do not use Sign out, which deletes them.",
     });
   });
 
@@ -210,7 +210,7 @@ describe("submitClinicianForm", () => {
     const result = await submitClinicianForm(input({ formKey: "assessment" }), d);
     expect(result).toEqual({
       ok: true,
-      warning: "Saved. The Clinician Assessment visit could not be booked (outside catchment); it can still be filled here.",
+      warning: "Saved. The clinician assessment visit could not be scheduled (outside catchment); it can still be filled in here.",
     });
     expect(d.onSaved).toHaveBeenCalled();
   });

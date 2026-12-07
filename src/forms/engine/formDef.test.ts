@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allElements, breaksFormat, parseForm } from "./formDef";
+import { allElements, breaksFormat, breaksRange, parseForm } from "./formDef";
 
 const question = (name: string, extra: Record<string, unknown> = {}, conceptKeyValues: unknown[] = []) => ({
   uuid: `e-${name}`,
@@ -57,5 +57,24 @@ describe("valid format", () => {
   it("does not enforce a pattern the browser cannot read", () => {
     const [bad] = allElements(parseForm(form([question("Bad", { validFormat: { regex: "(" } })])));
     expect(bad.validFormat).toBeNull();
+  });
+});
+
+describe("range", () => {
+  const numeric = (name: string, low: number | null, high: number | null) => {
+    const q = question(name);
+    return { ...q, concept: { ...q.concept, dataType: "Numeric", lowAbsolute: low, highAbsolute: high } };
+  };
+  const [weight] = allElements(parseForm(form([numeric("Weight", 10, 250)])));
+  const [onlyLow] = allElements(parseForm(form([numeric("Age", 18, null)])));
+
+  it("refuses a number outside the question's limits, and never minds a blank", () => {
+    expect(breaksRange(weight, 62.5)).toBe(false);
+    expect(breaksRange(weight, 9)).toBe(true);
+    expect(breaksRange(weight, 251)).toBe(true);
+    expect(breaksRange(weight, undefined)).toBe(false);
+    expect(breaksRange(weight, "")).toBe(false);
+    expect(breaksRange(onlyLow, 17)).toBe(true);
+    expect(breaksRange(onlyLow, 99)).toBe(false);
   });
 });

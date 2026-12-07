@@ -2,7 +2,7 @@ import { Alert, Box, Button, ButtonBase, Stack, Typography } from "@mui/material
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { AnswerValue, Answers, FieldValue, Row } from "@/forms/engine/answers";
 import type { ElementDef, FormDef, PageDef } from "@/forms/engine/formDef";
-import { allElements, breaksFormat, childrenOf, isQuestionGroup, keyValue } from "@/forms/engine/formDef";
+import { allElements, breaksFormat, breaksRange, childrenOf, isQuestionGroup, keyValue } from "@/forms/engine/formDef";
 import { evaluate, formProgress, missingMandatory, sectionProgress, type FormView } from "@/forms/engine/formState";
 import { isVisible, statusKey, type Subject, type VisitDraft } from "@/forms/engine/ruleRunner";
 import { uploadsEnabled } from "@/api/mediaUpload";
@@ -172,7 +172,10 @@ export function AvniForm({
 
   // Typed answers that break their question's pattern, such as two decimals where one is allowed.
   const misformed = allElements(form).filter(
-    (e) => !e.parentUuid && isVisible(view.statuses, e) && breaksFormat(e, view.answers[e.concept.uuid]),
+    (e) =>
+      !e.parentUuid &&
+      isVisible(view.statuses, e) &&
+      (breaksFormat(e, view.answers[e.concept.uuid]) || breaksRange(e, view.answers[e.concept.uuid])),
   );
   const submit = () => {
     if (submitBlocked || uploading) return;
@@ -410,8 +413,9 @@ export function AvniForm({
         )}
         {attempted && misformed.length > 0 && (
           <Alert severity="error" sx={{ mb: 1.25 }}>
-            {misformed.length === 1 ? "One answer is" : `${misformed.length} answers are`} not in the expected form. They
-            are marked in the form.
+            {misformed.length === 1
+              ? "One answer is not in the expected format or range; it is marked in the form."
+              : `${misformed.length} answers are not in the expected format or range; they are marked in the form.`}
           </Alert>
         )}
         {attempted && missing.length > 0 && (
