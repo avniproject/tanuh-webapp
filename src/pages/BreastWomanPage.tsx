@@ -13,6 +13,7 @@ import {
   CASE_OBS,
   CLINICIAN_FORMS,
   FORM_STATUS_OBS,
+  SCREENING_VIEW_SKIP,
   SELF_EXAM_VIDEO_QUESTION,
   type ClinicianFormKey,
 } from "@/breast/breastConcepts";
@@ -34,7 +35,6 @@ import { CR, crText, type Tone } from "@/theme/tokens";
 
 type Step = "responses" | ClinicianFormKey;
 
-const MODEL_ANSWERS = new Set<string>([BREAST_OBS.riskClass]);
 /** Where the screening answers come from, and that the clinician only reads them. */
 const SCREENING_SOURCE = "Read only · from the TANUH SAMVIT app";
 
@@ -540,7 +540,7 @@ export function BreastWomanPage() {
             <Pill tone="idle">{SCREENING_SOURCE}</Pill>
           </Stack>
           <Stack spacing={2.5}>
-            <FormAnswers form={woman.forms.screening} answers={visitAnswers(woman.screening, registry).answers} skip={MODEL_ANSWERS} />
+            <FormAnswers form={woman.forms.screening} answers={visitAnswers(woman.screening, registry).answers} skip={SCREENING_VIEW_SKIP} />
             <ModelPanel woman={woman} />
           </Stack>
           <Stack direction="row" justifyContent="flex-end" sx={{ mt: 3 }}>

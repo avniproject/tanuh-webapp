@@ -89,9 +89,15 @@ describe("missingMandatory", () => {
   it("is empty once every visible mandatory question is answered", () => {
     const classification = byConcept("PS Clinician risk classification", clinician);
     const notes = byConcept("PS Clinician case notes", clinician);
+    // The live form (round uat70) added a mandatory Final diagnosis on its Diagnosis page.
+    const diagnosis = byConcept("PS Final diagnosis", clinician);
     const view = evaluate(
       clinician,
-      { [classification.concept.uuid]: classification.concept.answers[0].uuid, [notes.concept.uuid]: "Seen." },
+      {
+        [classification.concept.uuid]: classification.concept.answers[0].uuid,
+        [notes.concept.uuid]: "Seen.",
+        [diagnosis.concept.uuid]: diagnosis.concept.answers[0].uuid,
+      },
       woman(),
       { ...draft, encounterType: "Breast Clinician Assessment" },
     );

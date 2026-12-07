@@ -56,6 +56,19 @@ export const BREAST_OBS = {
   encounterId: "Encounter ID",
 } as const;
 
+/**
+ * Screening answers the read-only Screening responses step leaves out: the risk class, which the
+ * Risk and referral panel shows, and three texts the questionnaire writes for the patient on the
+ * phone (a result line addressed to her, advice, and an instruction to tap a QR image), which are not
+ * true on a clinician's screen.
+ */
+export const SCREENING_VIEW_SKIP: ReadonlySet<string> = new Set([
+  BREAST_OBS.riskClass,
+  "PS Breast risk result summary",
+  "PS Breast screening advice",
+  "PS Self-breast examination video QR",
+]);
+
 /** PE-317: the Additional assessment question that offers the self-examination video. */
 export const SELF_EXAM_VIDEO_QUESTION = "PS Wants self-examination video";
 
