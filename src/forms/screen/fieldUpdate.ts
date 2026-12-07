@@ -1,4 +1,4 @@
-import type { FieldValue } from "@/forms/engine/answers";
+import type { Answers, FieldValue, Row } from "@/forms/engine/answers";
 
 // PE-317: a file question's answer is changed by uploads that finish in their own time, after the
 // screen that started them has moved on. Each change is therefore worked out from the answer as it
@@ -38,4 +38,13 @@ export function uploadingNote(count: number): string | null {
   return count === 1
     ? "1 file is still uploading. Save, or leave this step, once it has finished; otherwise it is not kept."
     : `${count} files are still uploading. Save, or leave this step, once they have finished; otherwise they are not kept.`;
+}
+
+/**
+ * A change to one cell of a question-group row, applied to the answers as they stand then: two files
+ * finishing together in rows of one group are both kept, as at the top of the form.
+ */
+export function withRowChange(answers: Answers, groupUuid: string, index: number, conceptUuid: string, change: FieldUpdate): Answers {
+  const rows = (answers[groupUuid] as Row[] | undefined) ?? [];
+  return { ...answers, [groupUuid]: rows.map((row, i) => (i === index ? { ...row, [conceptUuid]: applyUpdate(row[conceptUuid], change) } : row)) };
 }

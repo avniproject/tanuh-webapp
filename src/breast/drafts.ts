@@ -25,6 +25,18 @@ export interface Draft {
   basedOn?: string | null;
 }
 
+const blankAnswer = (v: unknown): boolean => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
+
+/** Whether two sets of answers say the same thing: key order, and empty against missing, do not count. */
+export function sameAnswers(a: Answers, b: Answers): boolean {
+  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const x = blankAnswer(a[key]) ? null : a[key];
+    const y = blankAnswer(b[key]) ? null : b[key];
+    if (JSON.stringify(x) !== JSON.stringify(y)) return false;
+  }
+  return true;
+}
+
 /**
  * The browser copy to show in place of the saved form, or null. A copy of a form never saved is
  * always shown. A copy of a saved form is shown only when nobody has saved the form since the copy

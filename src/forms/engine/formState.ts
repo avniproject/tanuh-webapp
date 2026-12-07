@@ -3,7 +3,7 @@
 import type { AnswerValue, Answers, FieldValue, Row } from "./answers";
 import { isBlank } from "./answers";
 import type { ElementDef, FormDef, PageDef } from "./formDef";
-import { allElements, childrenOf, isQuestionGroup, isReadOnly } from "./formDef";
+import { allElements, breaksFormat, breaksRange, childrenOf, isQuestionGroup, isReadOnly } from "./formDef";
 import { isVisible, runFormRules, statusKey, type Statuses, type Subject, type VisitDraft } from "./ruleRunner";
 
 export interface FormView {
@@ -76,6 +76,25 @@ export function missingMandatory(form: FormDef, statuses: Statuses, answers: Ans
     if (e.mandatory && isBlank(answers[e.concept.uuid] as AnswerValue | undefined)) missing.push({ element: e });
   }
   return missing;
+}
+
+/** Typed answers that break their question's pattern or range: at the top of the form and in each group row. */
+export function misformedAnswers(form: FormDef, statuses: Statuses, answers: Answers): Missing[] {
+  const wrong = (e: ElementDef, value: unknown) => breaksFormat(e, value) || breaksRange(e, value);
+  const out: Missing[] = [];
+  for (const e of allElements(form)) {
+    if (e.parentUuid || !isVisible(statuses, e)) continue;
+    if (isQuestionGroup(e)) {
+      rowsOf(answers, e).forEach((row, i) => {
+        for (const child of childrenOf(form, e)) {
+          if (isVisible(statuses, child, i) && wrong(child, row[child.concept.uuid])) out.push({ element: child, row: i });
+        }
+      });
+      continue;
+    }
+    if (wrong(e, answers[e.concept.uuid])) out.push({ element: e });
+  }
+  return out;
 }
 
 export interface SectionProgress {

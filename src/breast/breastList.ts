@@ -1,3 +1,4 @@
+import type { CatchmentLocationNode } from "@/api/impl";
 import type { EncounterApiResponse } from "@/api/types";
 import {
   BREAST_OBS,
@@ -28,6 +29,8 @@ export interface BreastCase {
   risk: typeof HIGH_RISK | typeof LOW_RISK | null;
   /** The hospital she was referred to: the picked one, else the name typed in. */
   hospital: string | null;
+  /** The place picked for the referral, as Avni returns it: {type: name}, the place first, then each parent. Null for a typed name or none. */
+  facilityPath: Record<string, string> | null;
   reason: ReferralReason;
   assessment: FormStatus;
   clinician: FormStatus;
@@ -170,6 +173,7 @@ export function buildBreastCases(
         age: typeof age === "number" ? age : null,
         risk: riskClassOf(obs),
         hospital: placeName(obs[BREAST_OBS.facility]) ?? text(obs[BREAST_OBS.otherFacility]),
+        facilityPath: placePath(obs[BREAST_OBS.facility]),
         reason: reasonOf(obs),
         assessment,
         clinician,
@@ -184,13 +188,43 @@ export function buildBreastCases(
     });
 }
 
-/**
- * The cases a user may see: those referred to a hospital in her own area. A woman referred to a
- * hospital typed in by hand, or to none, belongs to no one's area and is listed for no one here.
- */
-export function inFacilities(cases: BreastCase[], facilities: ReadonlySet<string>): BreastCase[] {
-  return cases.filter((c) => !!c.hospital && facilities.has(c.hospital));
+/** A picked place as {type: name}, or null for anything else (a typed name, nothing). */
+function placePath(value: unknown): Record<string, string> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const entries = Object.entries(value as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string" && e[1].trim() !== "");
+  return entries.length ? Object.fromEntries(entries) : null;
 }
+
+/**
+ * The cases a user may see: those referred to a hospital in her own area. The referral matches a
+ * place of her area by its kind and name, and by every parent both name (its district, its state),
+ * so two hospitals of one name in different districts are told apart. A woman referred to a hospital
+ * typed in by hand, or to none, belongs to no one's area and is listed for no one here.
+ */
+export function inFacilities(cases: BreastCase[], nodes: readonly CatchmentLocationNode[]): BreastCase[] {
+  const byUuid = new Map(nodes.map((n) => [n.uuid, n]));
+  const pathOf = (node: CatchmentLocationNode): Map<string, string> => {
+    const path = new Map<string, string>();
+    for (let x: CatchmentLocationNode | undefined = node, depth = 0; x && depth < 50; depth++) {
+      path.set(x.type, x.name);
+      x = x.parentUuid ? byUuid.get(x.parentUuid) : undefined;
+    }
+    return path;
+  };
+  const places = nodes.map((n) => ({ node: n, path: pathOf(n) }));
+  return cases.filter((c) => {
+    const levels = Object.entries(c.facilityPath ?? {});
+    if (!levels.length) return false;
+    const [type, name] = levels[0];
+    return places.some(
+      ({ node, path }) => node.type === type && node.name === name && levels.every(([t, n]) => !path.has(t) || path.get(t) === n),
+    );
+  });
+}
+
+/** A hospital filter remembered from before, kept only while that hospital is still in the list. */
+export const keptHospital = (saved: string | null, hospitals: readonly string[]): string | null =>
+  saved && hospitals.includes(saved) ? saved : null;
 
 export const inTab = (cases: BreastCase[], tab: CaseTab): BreastCase[] =>
   cases.filter((c) => (tab === "completed") === c.completed);

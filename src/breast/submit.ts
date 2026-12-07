@@ -16,7 +16,7 @@ import type { FormView } from "@/forms/engine/formState";
 import { isVisible, statusKey } from "@/forms/engine/ruleRunner";
 import { BREAST_VISITS, FORM_DRAFT, FORM_STATUS_OBS, FORM_SUBMITTED, type ClinicianFormKey } from "./breastConcepts";
 import { savedStatus } from "./breastList";
-import { IMAGING_OBS, groundTruth } from "./imaging";
+import { GROUND_TRUTH_INPUTS, IMAGING_OBS, groundTruth } from "./imaging";
 
 export interface SubmitInput {
   formKey: ClinicianFormKey;
@@ -98,8 +98,11 @@ export function buildSubmission(input: SubmitInput): Submission {
   if (encounterId) observations[ENCOUNTER_ID_CONCEPT.name] = encounterId;
   // What the app itself records on the form. These are hidden questions, so nothing above sent or cleared them.
   observations[FORM_STATUS_OBS[input.formKey]] = input.mode === "submit" || wasSubmitted(input) ? FORM_SUBMITTED : FORM_DRAFT;
-  if (input.formKey === "imaging") {
-    // The ground truth is worked out from the imaging answers on every save, so it never lags them.
+  // The ground truth is worked out from the imaging answers on every save, so it never lags them,
+  // unless one of them is a saved answer the app could not read: that answer is not sent, so the
+  // outcome cannot be worked out here, and the saved one is left as Avni has it.
+  const unreadInput = allElements(form).some((e) => !e.parentUuid && GROUND_TRUTH_INPUTS.includes(e.concept.name) && untouchable(e));
+  if (input.formKey === "imaging" && !unreadInput) {
     const outcome = groundTruth(observations);
     if (outcome) observations[IMAGING_OBS.groundTruth] = outcome;
     else if (existing) observations[IMAGING_OBS.groundTruth] = null;

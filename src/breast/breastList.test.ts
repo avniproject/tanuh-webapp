@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EncounterApiResponse } from "@/api/types";
-import { buildBreastCases, filterCases, inFacilities, inTab, openCount, tileCount } from "./breastList";
+import type { CatchmentLocationNode } from "@/api/impl";
+import { buildBreastCases, filterCases, inFacilities, inTab, keptHospital, openCount, tileCount } from "./breastList";
 
 let n = 0;
 const visit = (
@@ -56,6 +57,7 @@ describe("buildBreastCases", () => {
         age: 43,
         risk: "LOW RISK",
         hospital: null,
+        facilityPath: null,
         reason: "FLW decision",
         assessment: "not_started",
         clinician: "not_started",
@@ -244,11 +246,37 @@ describe("tabs, tiles, search and the facility limit", () => {
     none,
     [visit("Breast Imaging and Reports", "w2", 1, mammogram)],
   );
-  const mine = inFacilities(cases, new Set(["JSS Hospital"]));
+  const node = (uuid: string, name: string, type: string, parentUuid: string | null): CatchmentLocationNode => ({ uuid, name, type, parentUuid });
+  const area = [
+    node("s", "Karnataka", "State", null),
+    node("d", "Mysuru", "District", "s"),
+    node("m", "JSS Hospital", "Mammography Centre", "d"),
+  ];
+  const mine = inFacilities(cases, area);
 
   it("shows a user only the women referred to a hospital in her area", () => {
     expect(mine.map((c) => c.subjectUuid).sort()).toEqual(["w1", "w2"]);
-    expect(inFacilities(cases, new Set())).toEqual([]);
+    expect(inFacilities(cases, [])).toEqual([]);
+  });
+
+  it("tells two hospitals of the same name apart by the district they are in", () => {
+    const referredTo = (district: string, subject: string) =>
+      screening(subject, 1, referred({ "PS Breast referral facility": { "Mammography Centre": "District Hospital", District: district, State: "Karnataka" } }));
+    const both = build([referredTo("Mysuru", "mysuru"), referredTo("Mandya", "mandya")]);
+    const mysuru = [...area, node("dh", "District Hospital", "Mammography Centre", "d")];
+    expect(inFacilities(both, mysuru).map((c) => c.subjectUuid)).toEqual(["mysuru"]);
+  });
+
+  it("matches the place by its kind, and never a hospital typed in by name", () => {
+    // A district called KMCH is not the KMCH mammography centre; a typed "City Clinic" is no place at all.
+    const lookalikes = [...area, node("k", "KMCH", "District", "s"), node("c", "City Clinic", "Mammography Centre", "d")];
+    expect(inFacilities(cases, lookalikes).map((c) => c.subjectUuid).sort()).toEqual(["w1", "w2"]);
+  });
+
+  it("drops a remembered hospital that is no longer in the list", () => {
+    expect(keptHospital("JSS Hospital", ["JSS Hospital", "KMCH"])).toBe("JSS Hospital");
+    expect(keptHospital("Closed Hospital", ["JSS Hospital"])).toBeNull();
+    expect(keptHospital(null, [])).toBeNull();
   });
 
   it("splits open from completed, and counts open cases for the module's badge", () => {

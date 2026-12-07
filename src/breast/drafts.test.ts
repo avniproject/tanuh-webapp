@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clearDrafts, deleteDraft, draftMarks, loadDraft, restorableDraft, saveDraft, type DraftScope } from "./drafts";
+import { clearDrafts, deleteDraft, draftMarks, loadDraft, restorableDraft, sameAnswers, saveDraft, type DraftScope } from "./drafts";
 
 function memoryStorage(): Storage {
   const map = new Map<string, string>();
@@ -104,5 +104,18 @@ describe("a browser copy of a saved form", () => {
     // Begun on a saved form that was then voided: nothing it was based on exists any more.
     const kept = { answers: { a: "x" }, savedAt: "2026-12-07T10:05:00.000Z", basedOn: "2026-12-07T10:00:00.000Z" };
     expect(restorableDraft(kept, undefined)).toBeNull();
+  });
+});
+
+describe("sameAnswers", () => {
+  it("is true when only the order, or empty against missing, differs", () => {
+    expect(sameAnswers({ a: "x", b: ["1", "2"] }, { b: ["1", "2"], a: "x" })).toBe(true);
+    expect(sameAnswers({ a: "x", c: undefined, e: "", f: [] }, { a: "x" })).toBe(true);
+  });
+
+  it("is false when any answer differs", () => {
+    expect(sameAnswers({ a: "x" }, { a: "y" })).toBe(false);
+    expect(sameAnswers({ a: "x", b: "1" }, { a: "x" })).toBe(false);
+    expect(sameAnswers({ b: ["1", "2"] }, { b: ["2", "1"] })).toBe(false);
   });
 });

@@ -369,6 +369,17 @@ describe("the imaging form", () => {
     expect(obs).not.toHaveProperty("PS Right CC mammogram DICOM");
   });
 
+  it("leaves the saved ground truth alone when an answer it is worked out from could not be read", () => {
+    const savedVisit = enc({ ID: "img", "Encounter type": "Breast Imaging and Reports", "Encounter date time": "2026-11-22T00:00:00.000Z", observations: {} });
+    const answers = { ...coded("PS Imaging performed", "Mammogram"), ...coded("PS Mammogram BI-RADS", "BI-RADS 4"), ...coded("PS Breast density", "B · scattered fibroglandular") };
+    const birads = el("PS Mammogram BI-RADS").concept.uuid;
+    // BI-RADS was saved with an answer the app does not know, and was not changed here.
+    const loaded = { answers, unmapped: new Set([birads]) };
+    expect(imaging(answers, { existing: savedVisit, loaded, mode: "draft" })).not.toHaveProperty("PS Ground truth outcome");
+    // With every answer read, it is worked out as before.
+    expect(imaging(answers, { existing: savedVisit })["PS Ground truth outcome"]).toBe("High");
+  });
+
   it("records a low ground truth, and none before imaging is said", () => {
     expect(imaging({ ...coded("PS Imaging performed", "Not performed") })["PS Ground truth outcome"]).toBe("Low");
     expect(imaging({ ...coded("PS Biopsy status", "Not advised") }, { mode: "draft" })).not.toHaveProperty("PS Ground truth outcome");

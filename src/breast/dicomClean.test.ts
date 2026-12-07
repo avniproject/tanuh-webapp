@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createHmac } from "node:crypto";
-import { DicomRefused, cleanDicom, describeRemoved, secretUids, uidsToReplace } from "./dicomClean";
+import { DicomRefused, cleanDicom, describeRemoved, sameLengthUid, secretUids, uidsToReplace } from "./dicomClean";
 
 // A small DICOM file built by hand: the 128-byte lead-in, "DICM", the preface, then the header
 // fields and a picture. `explicit` picks which of the two header formats the fields are written in.
@@ -360,12 +360,30 @@ describe("cleanDicom", () => {
       const replaced = one.get(study)!;
       expect(replaced).toHaveLength(study.length);
       expect(replaced).toMatch(/^2\.25\.[1-9][0-9]*$/);
-      // The digits are the keyed hash's, read as one number.
-      const digits = BigInt(`0x${createHmac("sha256", "one").update(study).digest("hex")}`).toString().padStart(78, "0");
-      expect(replaced.slice(6)).toBe(digits.slice(1, study.length - 5));
+      // The first part is the keyed hash's first 128 bits, sized to the original's length.
+      const half = BigInt(`0x${createHmac("sha256", "one").update(study).digest("hex").slice(0, 32)}`);
+      const digits = study.length - 5;
+      const low = 10n ** BigInt(digits - 1);
+      expect(replaced.slice(5)).toBe(String(low + (half % (10n ** BigInt(digits) - low))));
       // The clean uses the replacements it is given.
       const cleaned = cleanDicom(file, { replaceUid: (uid) => one.get(uid)! }).bytes;
       expect(uids(cleaned)).toContain(replaced);
+    });
+
+    it("makes every replacement a valid 2.25 UID of the original's length, from 7 to 64 characters", async () => {
+      // Under 2.25 the first part is one 128-bit number (PS3.5 B.2); parts after it are ordinary numbers.
+      const MAX_128 = (1n << 128n) - 1n;
+      const originals = Array.from({ length: 58 }, (_, i) => `1.2.${"3".repeat(i + 3)}`);
+      const keyed = await secretUids(originals, "k");
+      for (const original of originals) {
+        for (const replaced of [keyed.get(original)!, sameLengthUid(original)]) {
+          expect(replaced, original).toHaveLength(original.length);
+          expect(replaced, original).toMatch(/^2\.25\.[1-9][0-9]*(\.(0|[1-9][0-9]*))*$/);
+          const [first, ...rest] = replaced.slice(5).split(".");
+          expect(BigInt(first) <= MAX_128, `${original.length}: first part above 2^128`).toBe(true);
+          for (const part of rest) expect(part.length, `${original.length}: a part of ${part.length} digits`).toBeLessThanOrEqual(39);
+        }
+      }
     });
 
     it("makes a long UID's replacement a valid one: number parts of at most 39 digits, none starting with 0", async () => {

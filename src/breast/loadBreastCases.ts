@@ -27,5 +27,5 @@ export async function loadBreastCases(scope: DraftScope): Promise<BreastCase[]> 
   );
   // PE-317: a user sees the women referred to the hospitals in her own area, and no others. If her
   // area cannot be read the load fails, so that nothing outside it is shown by mistake.
-  return inFacilities(cases, new Set(catchment.nodes.map((n) => n.name)));
+  return inFacilities(cases, catchment.nodes);
 }

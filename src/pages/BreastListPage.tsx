@@ -31,7 +31,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/auth/authContext";
 import { breastSubjectPath } from "@/auth/programmes";
-import { TILES, filterCases, inTab, tileCount, type BreastCase, type CaseTab, type CaseTile } from "@/breast/breastList";
+import { TILES, filterCases, inTab, tileCount, type BreastCase, type CaseTab, type CaseTile, keptHospital } from "@/breast/breastList";
 import { loadBreastCases } from "@/breast/loadBreastCases";
 import { ClinicianStatusPill, FormStatusPill, ImagingStatusPill, RiskPill } from "@/breast/ui";
 import { useAsync } from "@/hooks/useAsync";
@@ -108,6 +108,13 @@ export function BreastListPage() {
     () => [...new Set((data ?? []).map((c) => c.hospital).filter((h): h is string => !!h))].sort(),
     [data],
   );
+  // A hospital remembered from before that is no longer listed would empty every tile, with no
+  // dropdown to clear it when one hospital is left: it is dropped once the list is in.
+  useEffect(() => {
+    // "" is no hospital chosen.
+    const still = keptHospital(hospital || null, hospitals) ?? "";
+    if (data && still !== hospital) setHospital(still);
+  }, [data, hospital, hospitals]);
   // Tiles count the tab's cases at the chosen hospital, whatever tile is on.
   const inView = useMemo(
     () => inTab(data ?? [], tab).filter((c) => !hospital || c.hospital === hospital),

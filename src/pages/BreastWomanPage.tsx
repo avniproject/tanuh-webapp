@@ -20,7 +20,7 @@ import {
 } from "@/breast/breastConcepts";
 import { formVisitFor, placeName, riskClassOf, savedStatus, type FormStatus } from "@/breast/breastList";
 import { caseProgress, groundTruth, imagingRecorded, pendingItems, type ProgressState } from "@/breast/imaging";
-import { deleteDraft, loadDraft, restorableDraft, saveDraft, type DraftScope } from "@/breast/drafts";
+import { deleteDraft, loadDraft, restorableDraft, sameAnswers, saveDraft, type DraftScope } from "@/breast/drafts";
 import { prefillPlaces } from "@/breast/places";
 import { SelfExamVideo } from "@/breast/SelfExamVideo";
 import { completeFailure, submitClinicianForm } from "@/breast/submit";
@@ -144,8 +144,15 @@ export function BreastWomanPage() {
   // the clinician left the page or changed step within the delay.
   // Each copy records the saved version it was begun from, so it is brought back only while nobody
   // has saved the form since (drafts.ts, restorableDraft).
+  // A change undone by hand leaves the form as saved: then there is no copy to keep, so nothing holds
+  // Mark case complete and no "restored" note follows.
   const keepDraft = useCallback(
-    (formKey: ClinicianFormKey, answers: Answers, basedOn: string | null) => {
+    (formKey: ClinicianFormKey, answers: Answers, basedOn: string | null, saved: Answers | null) => {
+      if (saved && sameAnswers(answers, saved)) {
+        deleteDraft(window.localStorage, scope, screeningUuid, formKey);
+        setDraftSaved((d) => (d[formKey] ? { ...d, [formKey]: "" } : d));
+        return;
+      }
       const kept = saveDraft(window.localStorage, scope, screeningUuid, formKey, answers, basedOn);
       setDraftSaved((d) => (!!d[formKey] === kept ? d : { ...d, [formKey]: kept ? new Date().toISOString() : "" }));
     },
@@ -318,6 +325,8 @@ export function BreastWomanPage() {
   const formStep = (formKey: ClinicianFormKey) => {
     const submitted = woman.submitted[formKey];
     const savedVersion = submitted?.audit?.["Last modified at"] ?? null;
+    // The saved form's answers, so a change undone by hand leaves no copy behind (keepDraft).
+    const savedAnswers = submitted ? visitAnswers(submitted, registry).answers : null;
     const kept = restorableDraft(loadDraft(window.localStorage, scope, screeningUuid, formKey), savedVersion);
     const referredTo = placeName(woman.screening.observations?.[BREAST_OBS.facility]);
     const visit = (drafts.current[formKey] ??= {
@@ -397,7 +406,7 @@ export function BreastWomanPage() {
         readOnly={false}
         submitting={submitting}
         error={error}
-        onChange={(answers) => keepDraft(formKey, answers, savedVersion)}
+        onChange={(answers) => keepDraft(formKey, answers, savedVersion, savedAnswers)}
         onUploadingChange={setUploading}
         onSubmit={(view) => void submit(formKey, view, "submit")}
       />

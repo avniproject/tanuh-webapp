@@ -105,19 +105,35 @@ function digitsFrom(seed: string, count: number): string {
   return out.slice(0, count);
 }
 
+const MAX_128 = (1n << 128n) - 1n;
+const pow10 = (n: number): bigint => 10n ** BigInt(n);
+
+/** A number of exactly `digits` digits and no leading zero, no larger than `max`, from `x`. */
+function numberOfDigits(x: bigint, digits: number, max: bigint): string {
+  const low = digits === 1 ? 0n : pow10(digits - 1);
+  const high = pow10(digits) - 1n < max ? pow10(digits) - 1n : max;
+  return String(low + (x % (high - low + 1n)));
+}
+
 /**
- * A UID of the given length under the root 2.25 (a UID made from a number, needing no registered root),
- * from digits. A number part longer than 39 digits is split with dots, so each part stays a plain
- * number with no leading zero.
+ * A UID of the given length under the root 2.25 (PS3.5 B.2), from 128-bit numbers. Its first part is
+ * one 128-bit number, so at most 39 digits and no more than 2^128 - 1; any length left over becomes
+ * further parts of at most 39 digits. No part starts with 0, and none is left a single character short.
  */
-function uidFromDigits(digits: string, length: number): string {
-  const chars = digits.slice(0, length - 5).split("");
-  chars[0] = String((Number(chars[0]) % 9) + 1);
-  for (let i = 39; i < chars.length - 1; i += 40) {
-    chars[i] = ".";
-    if (chars[i + 1] === "0") chars[i + 1] = "1";
+function uidFromNumbers(numbers: readonly bigint[], length: number): string {
+  const next = (i: number): bigint => numbers[i % numbers.length] ^ BigInt(i);
+  let left = length - 5;
+  // A part takes at most 39 digits, and never leaves one character over: "." alone is no part.
+  const take = (n: number): number => (n - Math.min(39, n) === 1 ? Math.min(39, n) - 1 : Math.min(39, n));
+  const firstDigits = take(left);
+  let uid = `2.25.${numberOfDigits(next(0), firstDigits, MAX_128)}`;
+  left -= firstDigits;
+  for (let i = 1; left > 0; i++) {
+    const digits = take(left - 1);
+    uid += `.${numberOfDigits(next(i), digits, pow10(digits) - 1n)}`;
+    left -= digits + 1;
   }
-  return `2.25.${chars.join("")}`;
+  return uid;
 }
 
 /**
@@ -126,7 +142,9 @@ function uidFromDigits(digits: string, length: number): string {
  * "2.25." and a digit is kept.
  */
 export function sameLengthUid(uid: string): string {
-  return uid.length < 7 ? uid : uidFromDigits(digitsFrom(uid, uid.length - 5), uid.length);
+  if (uid.length < 7) return uid;
+  const digits = digitsFrom(uid, 80);
+  return uidFromNumbers([BigInt(digits.slice(0, 40)) & MAX_128, BigInt(digits.slice(40)) & MAX_128], uid.length);
 }
 
 /**
@@ -146,8 +164,8 @@ export async function secretUids(uids: readonly string[], secret: string): Promi
     }
     const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(uid)));
     const hex = [...mac].map((b) => b.toString(16).padStart(2, "0")).join("");
-    // 256 bits give 78 digits; a UID is at most 64 characters, so 59 are ever needed.
-    out.set(uid, uidFromDigits(BigInt(`0x${hex}`).toString().padStart(78, "0"), uid.length));
+    // The MAC's two 128-bit halves: the first part, and the parts after it (a UID is at most 64 characters).
+    out.set(uid, uidFromNumbers([BigInt(`0x${hex.slice(0, 32)}`), BigInt(`0x${hex.slice(32)}`)], uid.length));
   }
   return out;
 }

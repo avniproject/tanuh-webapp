@@ -2,12 +2,12 @@ import { Alert, Box, Button, ButtonBase, Stack, Typography } from "@mui/material
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { AnswerValue, Answers, FieldValue, Row } from "@/forms/engine/answers";
 import type { ElementDef, FormDef, PageDef } from "@/forms/engine/formDef";
-import { allElements, breaksFormat, breaksRange, childrenOf, isQuestionGroup, keyValue } from "@/forms/engine/formDef";
-import { evaluate, formProgress, missingMandatory, sectionProgress, type FormView } from "@/forms/engine/formState";
+import { childrenOf, isQuestionGroup, keyValue } from "@/forms/engine/formDef";
+import { evaluate, formProgress, misformedAnswers, missingMandatory, sectionProgress, type FormView } from "@/forms/engine/formState";
 import { isVisible, statusKey, type Subject, type VisitDraft } from "@/forms/engine/ruleRunner";
 import { uploadsEnabled } from "@/api/mediaUpload";
 import { CR } from "@/theme/tokens";
-import { applyUpdate, uploadingNote, type FieldChange, type FieldUpdate } from "./fieldUpdate";
+import { applyUpdate, uploadingNote, withRowChange, type FieldChange, type FieldUpdate } from "./fieldUpdate";
 import { Field, type PlaceOption } from "./fields";
 
 interface Props {
@@ -153,11 +153,10 @@ export function AvniForm({
     }));
   };
   const rowsOf = (group: ElementDef): Row[] => (view.answers[group.concept.uuid] as Row[] | undefined) ?? [];
-  const setRow = (group: ElementDef, index: number, conceptUuid: string, value: FieldUpdate) =>
-    set(
-      group.concept.uuid,
-      rowsOf(group).map((row, i) => (i === index ? { ...row, [conceptUuid]: applyUpdate(row[conceptUuid], value) } : row)),
-    );
+  const setRow = (group: ElementDef, index: number, conceptUuid: string, value: FieldUpdate) => {
+    touched.current = true;
+    setAnswers((a) => withRowChange(a, group.concept.uuid, index, conceptUuid, value));
+  };
 
   // PE-317: a file is on the form only once its upload has finished. Until then nothing may save the
   // form or take it off the screen, or the file is left in storage with nothing pointing to it.
@@ -170,18 +169,13 @@ export function AvniForm({
   useEffect(() => () => onUploadingRef.current?.(0), []);
   const stillUploading = uploadingNote(uploading);
 
-  // Typed answers that break their question's pattern, such as two decimals where one is allowed.
-  const misformed = allElements(form).filter(
-    (e) =>
-      !e.parentUuid &&
-      isVisible(view.statuses, e) &&
-      (breaksFormat(e, view.answers[e.concept.uuid]) || breaksRange(e, view.answers[e.concept.uuid])),
-  );
+  // Typed answers that break their question's pattern or range, in question-group rows too.
+  const misformed = misformedAnswers(form, view.statuses, view.answers);
   const submit = () => {
     if (submitBlocked || uploading) return;
     setAttempted(true);
     if (misformed.length) {
-      const first = form.pages.find((p) => p.elements.some((e) => e.uuid === misformed[0].uuid));
+      const first = form.pages.find((p) => p.elements.some((e) => e.uuid === misformed[0].element.uuid));
       if (first) document.getElementById(sectionId(first))?.scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }

@@ -4,7 +4,7 @@ import screeningJson from "./__fixtures__/breast-cancer-screening-questionnaire.
 import clinicianJson from "./__fixtures__/breast-clinician-assessment-form.json";
 import { buildObservations, type Answers } from "./answers";
 import { allElements, parseForm, type ElementDef } from "./formDef";
-import { evaluate, missingMandatory, sectionProgress } from "./formState";
+import { evaluate, misformedAnswers, missingMandatory, sectionProgress } from "./formState";
 import { isVisible, type Subject, type VisitDraft } from "./ruleRunner";
 
 const risk = parseForm(riskJson);
@@ -117,6 +117,22 @@ describe("missingMandatory", () => {
       .filter((m) => m.element.uuid === relationship.uuid)
       .map((m) => m.row);
     expect(rows).toEqual([0]);
+  });
+});
+
+describe("misformedAnswers", () => {
+  it("finds a number out of range in a question-group row, as well as at the top", () => {
+    const strict = structuredClone(screening);
+    const history = byConcept("PS Family cancer history", strict);
+    const relatives = byConcept("PS Relatives with cancer", strict);
+    const relationship = byConcept("PS Relative relationship", strict);
+    const ageAt = allElements(strict).find((e) => e.name.startsWith("How old was this relative"))!;
+    ageAt.concept.lowAbsolute = 0;
+    ageAt.concept.highAbsolute = 120;
+    const row = (age: number) => ({ [relationship.concept.uuid]: relationship.concept.answers[0].uuid, [ageAt.concept.uuid]: age });
+    const answers: Answers = { [history.concept.uuid]: answer(history, "Yes"), [relatives.concept.uuid]: [row(45), row(450)] };
+    const view = evaluate(strict, answers, { ...woman(), earlier: [] }, { ...draft, encounterType: "Breast Cancer Screening" });
+    expect(misformedAnswers(strict, view.statuses, view.answers).map((m) => [m.element.uuid, m.row])).toEqual([[ageAt.uuid, 1]]);
   });
 });
 

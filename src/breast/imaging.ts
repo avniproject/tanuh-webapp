@@ -84,6 +84,14 @@ const biradsNumber = (value: string | null): number | null => {
  * otherwise; null until the results of every test performed are recorded. The rule is the wireframe's and awaits PinkShield's
  * confirmation (PE-317, open decisions), so it lives in this one function.
  */
+/** The answers the ground truth is worked out from. */
+export const GROUND_TRUTH_INPUTS: readonly string[] = [
+  IMAGING_OBS.performed,
+  IMAGING_OBS.mammogramBirads,
+  IMAGING_OBS.ultrasoundBirads,
+  IMAGING_OBS.density,
+];
+
 export function groundTruth(obs: Observations): GroundTruth | null {
   // Not until every test that was performed has its results: a half-filled draft has no outcome yet.
   if (!imagingRecorded(obs)) return null;
