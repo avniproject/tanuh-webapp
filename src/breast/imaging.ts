@@ -100,7 +100,10 @@ const stepState = (status: StepStatus): ProgressState =>
  * The case progress panel: one item per thing the case needs, in the order it is done. Imaging
  * breaks into one item per test performed, and a biopsy appears only once one was advised.
  */
-export function caseProgress(steps: { assessment: StepStatus; clinician: StepStatus }, imaging: Observations): ProgressItem[] {
+export function caseProgress(
+  steps: { assessment: StepStatus; imaging: StepStatus; clinician: StepStatus },
+  imaging: Observations,
+): ProgressItem[] {
   const items: ProgressItem[] = [{ label: "Additional assessment", state: stepState(steps.assessment) }];
   const performed = answer(imaging, IMAGING_OBS.performed);
   if (!performed) {
@@ -115,6 +118,8 @@ export function caseProgress(steps: { assessment: StepStatus; clinician: StepSta
       items.push({ label: "Ultrasound results", state: ultrasoundRecorded(imaging) ? "done" : "pending" });
     }
   }
+  // Results saved in a draft are in, but the form is not finished: the case cannot be completed on it.
+  if (performed && steps.imaging === "draft") items.push({ label: "Imaging & reports", state: "draft" });
   const biopsy = answer(imaging, IMAGING_OBS.biopsyStatus);
   if (biopsy && biopsy !== BIOPSY_STATUS.notAdvised) {
     const waiting = biopsyPending(imaging);

@@ -198,6 +198,10 @@ describe("imaging, drafts kept in Avni, and completion", () => {
     expect(one(mammogram, {}).nextPending).toBeNull();
   });
 
+  it("is not ready to mark complete while Imaging & reports is a draft", () => {
+    expect(one({ ...mammogram, "PS Imaging form status": "Draft" }, {}).nextPending).toEqual({ label: "Imaging & reports", state: "draft" });
+  });
+
   it("is completed only once the case is marked complete", () => {
     expect(one(mammogram, {}).completed).toBe(false);
     expect(one(mammogram, { "PS Case status": "Completed" }).completed).toBe(true);

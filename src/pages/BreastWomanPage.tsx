@@ -91,7 +91,9 @@ export function BreastWomanPage() {
   const { screeningUuid = "" } = useParams();
   const navigate = useNavigate();
   // Always to the list, which keeps its own tab, tile and search: the browser's history may hold this same case.
-  const goBack = () => navigate(BREAST_HOME);
+  const goBack = () => {
+    if (!uploading) navigate(BREAST_HOME);
+  };
   const { state } = useAuth();
   const user = state.status === "ready" ? state.user : null;
   const scope: DraftScope = useMemo(
@@ -106,6 +108,14 @@ export function BreastWomanPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [draftSaved, setDraftSaved] = useState<Record<string, string>>({});
   const [reload, setReload] = useState(0);
+  // Files still uploading on the open form: until they are in, the step, the page and the case stay put.
+  const [uploading, setUploading] = useState(0);
+  useEffect(() => {
+    if (!uploading) return;
+    const hold = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", hold);
+    return () => window.removeEventListener("beforeunload", hold);
+  }, [uploading]);
 
   useEffect(() => {
     let cancelled = false;
@@ -177,7 +187,10 @@ export function BreastWomanPage() {
     if (s === "draft") return woman.submitted[formKey] ? `Draft${by ? ` · ${by}` : ""}` : "Draft · not yet saved";
     return formKey === "clinician" && !imagingIn ? "Available after imaging results" : "Not started";
   };
-  const progress = caseProgress({ assessment: statusOf("assessment"), clinician: statusOf("clinician") }, imagingObs);
+  const progress = caseProgress(
+    { assessment: statusOf("assessment"), imaging: statusOf("imaging"), clinician: statusOf("clinician") },
+    imagingObs,
+  );
   const stillPending = pendingItems(progress);
   const clinicianObs = woman.submitted.clinician?.observations ?? {};
   const completed = clinicianObs[CASE_OBS.status] === CASE_COMPLETED;
@@ -351,12 +364,14 @@ export function BreastWomanPage() {
         submitting={submitting}
         error={error}
         onChange={(answers) => keepDraft(formKey, answers)}
+        onUploadingChange={setUploading}
         onSubmit={(view) => void submit(formKey, view, "submit")}
       />
     );
   };
 
   const goTo = (next: Step) => {
+    if (uploading && next !== step) return;
     setStep(next);
     setError(null);
     window.scrollTo({ top: 0 });
@@ -427,7 +442,7 @@ export function BreastWomanPage() {
           {!completed && (
             <PillButton
               variant={stillPending ? "outlined" : "filled"}
-              disabled={stillPending > 0 || submitting || !woman.submitted.clinician}
+              disabled={stillPending > 0 || submitting || uploading > 0 || !woman.submitted.clinician}
               onClick={() => void markComplete()}
             >
               Mark case complete
@@ -460,6 +475,7 @@ export function BreastWomanPage() {
               key={s.key}
               role="tab"
               aria-selected={on}
+              disabled={!on && uploading > 0}
               onClick={() => goTo(s.key)}
               sx={{
                 flex: 1,

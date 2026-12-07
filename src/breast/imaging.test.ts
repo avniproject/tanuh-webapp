@@ -7,7 +7,7 @@ const mammogram = (extra: Record<string, unknown> = {}) => ({
   "PS Breast density": "B · scattered fibroglandular",
   ...extra,
 });
-const submitted = { assessment: "submitted", clinician: "submitted" } as const;
+const submitted = { assessment: "submitted", imaging: "submitted", clinician: "submitted" } as const;
 
 describe("imagingRecorded", () => {
   it("is false until someone says what imaging was done", () => {
@@ -104,7 +104,7 @@ describe("groundTruth", () => {
 
 describe("caseProgress", () => {
   it("waits for imaging results when nothing is recorded", () => {
-    const items = caseProgress({ assessment: "submitted", clinician: "not_started" }, {});
+    const items = caseProgress({ assessment: "submitted", imaging: "not_started", clinician: "not_started" }, {});
     expect(items.map((i) => [i.label, i.state])).toEqual([
       ["Additional assessment", "done"],
       ["Imaging results", "pending"],
@@ -143,9 +143,15 @@ describe("caseProgress", () => {
   });
 
   it("counts a draft as still pending", () => {
-    const items = caseProgress({ assessment: "draft", clinician: "not_started" }, mammogram());
+    const items = caseProgress({ assessment: "draft", imaging: "submitted", clinician: "not_started" }, mammogram());
     expect(pendingItems(items)).toBe(2);
     expect(nextPending(items)).toEqual({ label: "Additional assessment", state: "draft" });
+  });
+
+  it("keeps the case open while Imaging & reports is a draft, even with its results in", () => {
+    const items = caseProgress({ assessment: "submitted", imaging: "draft", clinician: "submitted" }, mammogram());
+    expect(pendingItems(items)).toBe(1);
+    expect(nextPending(items)).toEqual({ label: "Imaging & reports", state: "draft" });
   });
 
   it("has nothing pending when every item is done", () => {

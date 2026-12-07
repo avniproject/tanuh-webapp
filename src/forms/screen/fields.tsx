@@ -7,6 +7,7 @@ import { breaksFormat, isReadOnly } from "@/forms/engine/formDef";
 import type { ElementStatus } from "@/forms/engine/ruleRunner";
 import { uploadsEnabled } from "@/api/mediaUpload";
 import { FileField } from "@/forms/screen/FileField";
+import type { FieldUpdate } from "@/forms/screen/fieldUpdate";
 import { CR } from "@/theme/tokens";
 
 export interface PlaceOption {
@@ -19,7 +20,8 @@ export interface FieldProps {
   element: ElementDef;
   value: FieldValue | undefined;
   status: ElementStatus | undefined;
-  onChange: (value: FieldValue | undefined) => void;
+  /** A new answer, or (from a file question) a change to the answer as it stands when applied. */
+  onChange: (value: FieldUpdate) => void;
   disabled: boolean;
   /** Places a Location question offers. */
   places: PlaceOption[];
@@ -28,6 +30,8 @@ export interface FieldProps {
   /** Shown under the control: the question was left unanswered at a submit attempt. */
   required: boolean;
   id: string;
+  /** A file question reports each upload starting (+1) and ending (-1). */
+  onUploading?: (delta: 1 | -1) => void;
 }
 
 const inputSx = {

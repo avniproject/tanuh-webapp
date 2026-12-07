@@ -163,7 +163,9 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
       };
     }
     // An update would overwrite what a colleague saved to the same form after this page was opened.
-    if (submission.kind === "patch" && input.existing?.["Encounter date time"]) {
+    // That includes a booked visit, which is how the Clinician Assessment starts: once a colleague has
+    // saved it, it is the saved visit and its last change is newer than the booked one this page holds.
+    if (submission.kind === "patch" && input.existing) {
       const current = await deps.findSubmitted();
       const then = input.existing.audit?.["Last modified at"];
       const now = current?.audit?.["Last modified at"];

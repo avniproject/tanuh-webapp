@@ -152,7 +152,10 @@ export function buildBreastCases(
       const imagingVisit = formVisitFor(s, imagingVisits);
       const imagingObs = imagingVisit?.observations ?? {};
       const imagingDraft = !!imagingVisit && savedStatus(imagingVisit, FORM_STATUS_OBS.imaging) === "draft";
-      const progress = caseProgress({ assessment, clinician }, imagingObs);
+      const progress = caseProgress(
+        { assessment, imaging: imagingDraft ? "draft" : imagingVisit ? "submitted" : "not_started", clinician },
+        imagingObs,
+      );
       const caseStatus = formVisitFor(s, clinicianAssessments)?.observations?.[CASE_OBS.status];
       return {
         screeningUuid: s.ID,

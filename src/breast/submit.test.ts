@@ -276,6 +276,41 @@ describe("drafts kept in Avni", () => {
     expect(patch).not.toHaveBeenCalled();
   });
 
+  it("refuses to save over a booked visit that a colleague saved after the page was opened", async () => {
+    const booked = { ...enc({ ID: "booked", "Earliest scheduled date": "2026-11-21T00:00:00.000Z" }), audit: { "Last modified at": "2026-11-21T00:00:00.000Z" } };
+    const since = {
+      ...booked,
+      "Encounter date time": "2026-11-23T07:00:00.000Z",
+      observations: { "PS Clinician form status": "Submitted" },
+      audit: { "Last modified at": "2026-11-23T07:00:00.000Z", "Last modified by": "radiology.desk" },
+    };
+    const patch = vi.fn();
+    const result = await submitClinicianForm(input({ mode: "draft", existing: booked }), {
+      create: vi.fn(),
+      patch,
+      findSubmitted: vi.fn().mockResolvedValue(since),
+      schedule: vi.fn(),
+      onSaved: vi.fn(),
+    });
+    expect(result).toMatchObject({ ok: false, stale: true });
+    expect((result as { message: string }).message).toContain("radiology.desk");
+    expect(patch).not.toHaveBeenCalled();
+  });
+
+  it("completes a booked visit nobody has saved yet", async () => {
+    const booked = { ...enc({ ID: "booked", "Earliest scheduled date": "2026-11-21T00:00:00.000Z" }), audit: { "Last modified at": "2026-11-21T00:00:00.000Z" } };
+    const patch = vi.fn().mockResolvedValue(enc({}));
+    const result = await submitClinicianForm(input({ existing: booked }), {
+      create: vi.fn(),
+      patch,
+      findSubmitted: vi.fn().mockResolvedValue(null),
+      schedule: vi.fn(),
+      onSaved: vi.fn(),
+    });
+    expect(result.ok).toBe(true);
+    expect(patch).toHaveBeenCalledTimes(1);
+  });
+
   it("updates when nobody else has changed the form", async () => {
     const opened = { ...saved({}), audit: { "Last modified at": "2026-11-22T00:00:00.000Z" } };
     const patch = vi.fn().mockResolvedValue(enc({}));

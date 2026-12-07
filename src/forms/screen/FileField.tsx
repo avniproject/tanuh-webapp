@@ -7,6 +7,7 @@ import type { FieldValue } from "@/forms/engine/answers";
 import type { ElementDef } from "@/forms/engine/formDef";
 import { uploadKindOf } from "@/forms/screen/uploadKind";
 import { DicomRefused } from "@/breast/dicomClean";
+import { withFile, withoutFile, type FieldUpdate } from "@/forms/screen/fieldUpdate";
 import { CR } from "@/theme/tokens";
 
 // PE-317: a file question. Files go to storage as soon as they are chosen and the answer is the
@@ -33,19 +34,19 @@ const sizeText = (bytes: number): string =>
 export interface FileFieldProps {
   element: ElementDef;
   value: FieldValue | undefined;
-  onChange: (value: FieldValue | undefined) => void;
+  /** Takes a change worked out from the answer as it stands, since an upload finishes in its own time. */
+  onChange: (value: FieldUpdate) => void;
   disabled: boolean;
   id: string;
+  /** Told when an upload starts (+1) and ends (-1), so the form can hold saves until it is in. */
+  onUploading?: (delta: 1 | -1) => void;
 }
 
-export function FileField({ element, value, onChange, disabled, id }: FileFieldProps) {
+export function FileField({ element, value, onChange, disabled, id, onUploading }: FileFieldProps) {
   const kind = uploadKindOf(element);
   const links = Array.isArray(value) ? value : [];
   const input = useRef<HTMLInputElement>(null);
   const nextKey = useRef(0);
-  // The newest list, for uploads that finish after another file was added or removed.
-  const latest = useRef(links);
-  latest.current = links;
   const [sending, setSending] = useState<Sending[]>([]);
   const [problems, setProblems] = useState<string[]>([]);
   // Sizes are known only for files added in this sitting; storage is not asked for the others.
@@ -66,11 +67,12 @@ export function FileField({ element, value, onChange, disabled, id }: FileFieldP
       }
       const key = ++nextKey.current;
       setSending((s) => [...s, { key, fraction: 0 }]);
+      onUploading?.(1);
       uploadFile(file, (fraction) => setSending((s) => s.map((x) => (x.key === key ? { ...x, fraction } : x))))
         .then(({ link, removed }) => {
           setSizes((s) => ({ ...s, [link]: file.size }));
           if (removed.length) setCleaned((c) => [...new Set([...c, ...removed])]);
-          onChange([...latest.current, link]);
+          onChange(withFile(link));
         })
         .catch((err: unknown) =>
           setProblems((p) => [
@@ -82,15 +84,15 @@ export function FileField({ element, value, onChange, disabled, id }: FileFieldP
             ]),
           ]),
         )
-        .finally(() => setSending((s) => s.filter((x) => x.key !== key)));
+        .finally(() => {
+          setSending((s) => s.filter((x) => x.key !== key));
+          onUploading?.(-1);
+        });
     }
     setProblems([...new Set(refused)]);
   };
 
-  const remove = (link: string) => {
-    const next = links.filter((l) => l !== link);
-    onChange(next.length ? next : undefined);
-  };
+  const remove = (link: string) => onChange(withoutFile(link));
 
   // The stored link cannot be opened by itself: Avni signs it for two minutes at a time, so it is
   // signed at the click. The tab is opened first, in the click, or the browser blocks it.
