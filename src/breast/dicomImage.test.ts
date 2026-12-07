@@ -27,8 +27,10 @@ function file(
   pixelLength?: number,
   /** One list of values per frame; more than one writes the Number of Frames field. */
   frames: number[][] = [VALUES],
-  /** The Number of Frames the header claims, where it should differ from the frames given. */
+  /** The Number of Frames the header claims, where it should differ from the frames given; 0 or 1 writes none. */
   claimed = frames.length,
+  /** More fields, written before the picture. */
+  extra: Uint8Array[] = [],
 ): Uint8Array {
   const f: Record<string, Uint8Array | string> = {
     samples: u16(1),
@@ -57,6 +59,7 @@ function file(
     el(0x0028, 0x0103, f.signed),
     el(0x0028, 0x1050, f.center),
     el(0x0028, 0x1051, f.width),
+    ...extra,
     pixelLength === 0xffffffff
       ? // A compressed picture: an empty offset table, one piece, and the end marker.
         join(u16(0x7fe0), u16(0x0010), u32(0xffffffff), u16(0xfffe), u16(0xe000), u32(0), u16(0xfffe), u16(0xe000), u32(picture.length), picture, u16(0xfffe), u16(0xe0dd), u32(0))
@@ -96,6 +99,57 @@ describe("readDicomImage", () => {
     expect(() => readDicomImage(file({ photometric: "RGB", samples: u16(3) }))).toThrow(/colour/);
     expect(() => readDicomImage(file({ rows: u16(200) }))).toThrow(DicomRefused);
     expect(() => readDicomImage(ascii("not a dicom file at all"))).toThrow(/not a DICOM/);
+  });
+});
+
+/** A sub-record of undefined length, its items holding the fields given. */
+const sq = (group: number, element: number, items: Uint8Array[][]) =>
+  join(
+    u16(group),
+    u16(element),
+    u32(0xffffffff),
+    ...items.map((item) => join(u16(0xfffe), u16(0xe000), u32(0xffffffff), ...item, u16(0xfffe), u16(0xe00d), u32(0))),
+    u16(0xfffe),
+    u16(0xe0dd),
+    u32(0),
+  );
+
+describe("what the file says about showing it", () => {
+  it("makes the window from the image when the centre is empty but a width is given", () => {
+    expect(readDicomImage(file({ center: "", width: "200" })).window).toEqual({ center: 500, width: 1000 });
+  });
+
+  it("reads only the stored bits, so a stray high bit does not flatten the image", () => {
+    const values = [0, 100, 200, 300, 400, 500, 600, 1000 | 0x8000];
+    const bytes = file({}, undefined, undefined, [values], 1, [el(0x0028, 0x0101, u16(12))]);
+    expect(readDicomImage(bytes).range.max).toBe(1000);
+    expect(draw(bytes)).toEqual(draw(file()));
+  });
+
+  it("applies the sigmoid display setting the machine asks for", () => {
+    const bytes = file({}, undefined, undefined, [VALUES], 1, [el(0x0028, 0x1056, "SIGMOID")]);
+    const greys = draw(bytes);
+    expect(greys[1]).toBe(43); // 255 / (1 + e^1.6); the straight line gives 26
+    expect(greys[5]).toBe(128); // the centre is mid-grey either way
+  });
+
+  it("says so when the file carries its own display table, which is not applied", () => {
+    const table = sq(0x0028, 0x3010, [[el(0x0028, 0x3003, "MAMMO DISPLAY")]]);
+    const image = readDicomImage(file({ center: "", width: "" }, undefined, undefined, [VALUES], 1, [table]));
+    expect(image.notes.join(" ")).toMatch(/own display table, which is not applied here/);
+  });
+
+  it("reads the window from an enhanced file's shared frame settings", () => {
+    const shared = sq(0x5200, 0x9229, [[sq(0x0028, 0x9132, [[el(0x0028, 0x1050, "300"), el(0x0028, 0x1051, "200")]])]]);
+    const image = readDicomImage(file({ center: "", width: "" }, undefined, undefined, [VALUES], 1, [shared]));
+    expect(image.window).toEqual({ center: 300, width: 200 });
+  });
+
+  it("reads the frame count from the image size when the file does not state it, and says so", () => {
+    const image = readDicomImage(file({}, undefined, undefined, [VALUES, VALUES, VALUES], 0));
+    expect(image.frames).toBe(3);
+    expect(image.notes.join(" ")).toMatch(/does not say how many frames.*3 were read/);
+    expect(readDicomImage(file()).notes).toEqual([]);
   });
 });
 

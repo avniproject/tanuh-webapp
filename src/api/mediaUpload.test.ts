@@ -7,6 +7,7 @@ import {
   UploadStalled,
   WrongZone,
   extensionOf,
+  openErrorMessage,
   storedFileName,
   storedUrl,
   uploadErrorMessage,
@@ -203,5 +204,18 @@ describe("uploadErrorMessage", () => {
     expect(uploadErrorMessage(new UploadRefused("storage", 403))).toMatch(/Storage did not accept the file \(error 403\)/);
     expect(uploadErrorMessage(new UploadRefused("link", 500))).toMatch(/server did not accept the upload \(error 500\)/);
     expect(uploadErrorMessage(axiosError())).toMatch(/no connection/i);
+  });
+});
+
+describe("openErrorMessage", () => {
+  const axiosError = (status?: number) =>
+    Object.assign(new axios.AxiosError("x"), status ? { response: { status, data: "", headers: {}, statusText: "", config: {} } } : {});
+
+  it("says why an image could not be opened in the viewer, and what to do instead", async () => {
+    const { DicomRefused } = await import("@/breast/dicomClean");
+    expect(openErrorMessage(new DicomRefused("This image is stored compressed."))).toBe("This image is stored compressed.");
+    expect(openErrorMessage(axiosError(403))).toMatch(/Storage did not return the file \(error 403\)\. Download/);
+    expect(openErrorMessage(axiosError())).toMatch(/could not be fetched.*download the file/i);
+    expect(openErrorMessage(new Error("?"))).toMatch(/could not be opened here/);
   });
 });

@@ -2,21 +2,21 @@ import { Alert, Box, Button, CircularProgress, Dialog, IconButton, Slider, Stack
 import CloseIcon from "@mui/icons-material/Close";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fitViewport, readDicomImage, renderDicom, type DicomImage, type Viewport, type Window } from "./dicomImage";
-import { DicomRefused } from "./dicomParse";
+import { openErrorMessage } from "@/api/mediaUpload";
 
-// PE-317: a mammogram opened in the app. One picture at a time, with zoom, pan, brightness and
-// contrast. Nothing is drawn on the picture and nothing is saved: it is for looking. The file's
+// PE-317: a mammogram opened in the app. One image at a time, with zoom, pan, brightness and
+// contrast. Nothing is drawn on the image and nothing is saved: it is for looking. The file's
 // header is never shown, so no name appears here even from a file uploaded before the clean-up.
 
 interface Props {
-  /** What the picture is, in words: "Left breast · file 1". */
+  /** What the image is, in words: "Left breast · file 1". */
   title: string;
   /** Fetches the file. Called once when the viewer opens. */
   load: () => Promise<ArrayBuffer>;
   onClose: () => void;
 }
 
-const MAX_SCALE = 8; // eight screen pixels to one picture pixel: past this there is nothing more to see
+const MAX_SCALE = 8; // eight screen pixels to one image pixel: past this there is nothing more to see
 
 export function DicomViewer({ title, load, onClose }: Props) {
   const [image, setImage] = useState<DicomImage | null>(null);
@@ -24,7 +24,7 @@ export function DicomViewer({ title, load, onClose }: Props) {
   const [viewport, setViewport] = useState<Viewport | null>(null);
   const [level, setLevel] = useState<Window | null>(null);
   const [invert, setInvert] = useState(false);
-  /** The frame shown, for a file holding several (a stack); 0 for an ordinary picture. */
+  /** The frame shown, for a file holding several (a stack); 0 for an ordinary image. */
   const [shown, setShown] = useState(0);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const frame = useRef<HTMLDivElement>(null);
@@ -44,11 +44,7 @@ export function DicomViewer({ title, load, onClose }: Props) {
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        setProblem(
-          err instanceof DicomRefused
-            ? err.message
-            : "The picture could not be opened here. Check the connection, or download the file to open it in a DICOM viewer.",
-        );
+        setProblem(openErrorMessage(err));
       });
     return () => {
       cancelled = true;
@@ -69,7 +65,7 @@ export function DicomViewer({ title, load, onClose }: Props) {
   const fit = useCallback(() => {
     if (image && size.width && size.height) setViewport(fitViewport(image, size.width, size.height));
   }, [image, size.width, size.height]);
-  // The first size seen fits the whole picture; a later resize keeps what the user was looking at.
+  // The first size seen fits the whole image; a later resize keeps what the user was looking at.
   useEffect(() => {
     if (image && !viewport && size.width && size.height) fit();
   }, [image, viewport, size.width, size.height, fit]);
@@ -91,6 +87,8 @@ export function DicomViewer({ title, load, onClose }: Props) {
   useEffect(() => {
     if (frames < 2) return;
     const onKey = (e: KeyboardEvent) => {
+      // A focused slider has already used the key (brightness, contrast, or the frame slider itself).
+      if (e.defaultPrevented) return;
       if (e.key === "ArrowLeft") setShown((f) => Math.max(0, f - 1));
       if (e.key === "ArrowRight") setShown((f) => Math.min(frames - 1, f + 1));
     };
@@ -99,7 +97,7 @@ export function DicomViewer({ title, load, onClose }: Props) {
   }, [frames]);
 
   const minScale = image && size.width ? fitViewport(image, size.width, size.height).scale / 2 : 0.01;
-  /** Zooms by a factor, keeping the picture point under (x, y) of the canvas where it is. */
+  /** Zooms by a factor, keeping the image point under (x, y) of the canvas where it is. */
   const zoom = (factor: number, x = size.width / 2, y = size.height / 2) =>
     setViewport((v) => {
       if (!v) return v;
@@ -109,7 +107,7 @@ export function DicomViewer({ title, load, onClose }: Props) {
       return { scale, centerX: px - (x - size.width / 2) / scale, centerY: py - (y - size.height / 2) / scale };
     });
 
-  // React's own wheel listener cannot stop the page scrolling behind the picture, so this one is added by hand.
+  // React's own wheel listener cannot stop the page scrolling behind the image, so this one is added by hand.
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
   useEffect(() => {
@@ -178,9 +176,12 @@ export function DicomViewer({ title, load, onClose }: Props) {
                 aria-label="Brightness"
                 min={image.range.min}
                 max={image.range.max}
-                // Sliding right brightens: the window's centre moves down the scale of values.
-                value={image.range.min + image.range.max - level.center}
-                onChange={(_, v) => setLevel({ ...level, center: image.range.min + image.range.max - (v as number) })}
+                // Sliding right brightens. With high values drawn white, that moves the window's centre down
+                // the scale of values; with them drawn black (MONOCHROME1, or Invert), up.
+                value={image.inverted !== invert ? level.center : image.range.min + image.range.max - level.center}
+                onChange={(_, v) =>
+                  setLevel({ ...level, center: image.inverted !== invert ? (v as number) : image.range.min + image.range.max - (v as number) })
+                }
                 sx={{ color: "#fff" }}
               />
             </Stack>
@@ -222,7 +223,7 @@ export function DicomViewer({ title, load, onClose }: Props) {
         {!image && !problem && (
           <Stack alignItems="center" justifyContent="center" spacing={1.5} sx={{ position: "absolute", inset: 0 }}>
             <CircularProgress sx={{ color: "#fff" }} />
-            <Typography sx={{ fontSize: 14, color: "rgba(255,255,255,0.8)" }}>Opening the picture. A mammogram is a large file.</Typography>
+            <Typography sx={{ fontSize: 14, color: "rgba(255,255,255,0.8)" }}>Opening the image. DICOM files can be large.</Typography>
           </Stack>
         )}
         {problem && (
@@ -231,6 +232,11 @@ export function DicomViewer({ title, load, onClose }: Props) {
               {problem}
             </Alert>
           </Stack>
+        )}
+        {image && image.notes.length > 0 && (
+          <Alert severity="info" sx={{ position: "absolute", top: 12, left: 12, right: 12, zIndex: 1, py: 0 }} data-testid="dicom-viewer-notes">
+            {image.notes.join(" ")}
+          </Alert>
         )}
         {image && (
           <canvas

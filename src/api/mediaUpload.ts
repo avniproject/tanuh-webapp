@@ -219,3 +219,13 @@ export function uploadErrorMessage(err: unknown): string | null {
   if (axios.isAxiosError(err) && !err.response) return "The file could not be sent: there is no connection. Check the connection and add the file again.";
   return "The file could not be uploaded. Add it again; if it fails again, report it.";
 }
+
+/** What the viewer says when an image cannot be opened: why, and that the file can still be downloaded. */
+export function openErrorMessage(err: unknown): string {
+  if (err instanceof DicomRefused) return err.message;
+  if (axios.isAxiosError(err) && err.response) {
+    return `Storage did not return the file (error ${err.response.status}). Download the file instead; if that fails too, report it.`;
+  }
+  if (axios.isAxiosError(err)) return "The image could not be fetched. Check the connection, or download the file instead.";
+  return "The image could not be opened here. Download the file to open it in a DICOM viewer.";
+}
