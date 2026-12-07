@@ -113,11 +113,13 @@ describe("buildBreastCases", () => {
     expect([c.assessment, c.clinician]).toEqual(["submitted", "draft"]);
   });
 
-  it("counts an imaging form kept only in this browser under Drafts in progress", () => {
+  it("counts an imaging form kept only in this browser under Drafts in progress, and shows it as a draft", () => {
     const s = screening("w1", 10);
     const cases = build([s], [], [], new Set([`${s.ID}|imaging`]));
     expect(cases[0].imagingDraft).toBe(true);
+    expect(cases[0].imaging).toBe("draft");
     expect(tileCount(cases, "drafts")).toBe(1);
+    expect(tileCount(cases, "imaging")).toBe(1); // still pending
   });
 
   it("names the reason: a symptom first, then the model, else the field worker's decision", () => {
@@ -183,6 +185,11 @@ describe("imaging, drafts kept in Avni, and completion", () => {
     expect(one({ ...mammogram, "PS Imaging form status": "Draft" }).imaging).toBe("draft");
     expect(one({ ...mammogram, "PS Imaging form status": "Submitted" }).imaging).toBe("submitted");
     expect(one(mammogram).imaging).toBe("submitted");
+  });
+
+  it("counts a saved imaging draft under Imaging pending, as the case page does", () => {
+    expect(tileCount([one({ ...mammogram, "PS Imaging form status": "Draft" })], "imaging")).toBe(1);
+    expect(tileCount([one(mammogram)], "imaging")).toBe(0);
   });
 
   it("holds the clinician assessment until imaging results are in or imaging was not performed", () => {

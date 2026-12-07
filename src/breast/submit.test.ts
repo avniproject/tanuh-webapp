@@ -5,7 +5,7 @@ import clinicianJson from "@/forms/engine/__fixtures__/breast-clinician-assessme
 import imagingJson from "@/forms/engine/__fixtures__/breast-imaging-and-reports-form.json";
 import { allElements, parseForm } from "@/forms/engine/formDef";
 import type { FormView } from "@/forms/engine/formState";
-import { buildSubmission, submitClinicianForm, type SubmitDeps, type SubmitInput } from "./submit";
+import { buildSubmission, completeFailure, submitClinicianForm, type SubmitDeps, type SubmitInput } from "./submit";
 
 const form = parseForm(clinicianJson);
 const [classification, notes] = allElements(form);
@@ -191,6 +191,13 @@ describe("submitClinicianForm", () => {
     });
   });
 
+  it("says the same when the sign-in ended before the save was sent", async () => {
+    const { SignInEnded } = await import("@/auth/signInEnded");
+    const result = await submitClinicianForm(input(), deps({ create: vi.fn().mockRejectedValue(new SignInEnded("NO_ID_TOKEN")) }));
+    expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/^Your session has ended and the form was not saved\. Reload this page/) });
+    expect(completeFailure(new SignInEnded("NO_ID_TOKEN")).text).toMatch(/^Your session has ended and the case was not marked complete/);
+  });
+
   it("books the Clinician Assessment after a new additional assessment, due today and overdue after seven days, in local time", async () => {
     const d = deps();
     await submitClinicianForm(input({ formKey: "assessment" }), d);
@@ -371,5 +378,28 @@ describe("the imaging form", () => {
     const obs = imaging({ ...coded("PS Imaging performed", "Mammogram") }, { existing: savedVisit });
     expect(obs["PS Left CC mammogram DICOM"]).toBeNull();
     expect(obs["PS Imaging form status"]).toBe("Submitted");
+  });
+});
+
+describe("completeFailure", () => {
+  const refused = (status: number) => ({ isAxiosError: true, response: { status, data: "" } });
+
+  it("says nothing was changed only when Avni answered with a refusal", () => {
+    expect(completeFailure(refused(409))).toEqual({
+      text: "The case could not be marked complete (error 409). Nothing was changed. Try again; if it fails again, report it.",
+      reload: false,
+    });
+  });
+
+  it("reloads when no answer came, since the change may have been saved", () => {
+    const noAnswer = completeFailure({ isAxiosError: true });
+    expect(noAnswer.reload).toBe(true);
+    expect(noAnswer.text).not.toMatch(/Nothing was changed/);
+    expect(noAnswer.text).toMatch(/may have been marked complete/);
+    expect(completeFailure(refused(502)).reload).toBe(true);
+  });
+
+  it("asks for a new sign-in without Sign out when the session has ended", () => {
+    expect(completeFailure(refused(401)).text).toMatch(/Reload this page and sign in again.*Do not use Sign out/);
   });
 });

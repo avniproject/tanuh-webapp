@@ -1,4 +1,5 @@
 import axios from "axios";
+import { SignInEnded } from "@/auth/signInEnded";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   FetchFailed,
@@ -152,6 +153,20 @@ describe("uploadFile", () => {
     expect(png.link).toMatch(/\.png$/);
   });
 
+  it("takes a PDF only when it starts as one", async () => {
+    const note = new File(["Notes for the clinic. See %PDF-1.4 for the format."], "notes.pdf");
+    await expect(uploadFile(note, { kind: "document" })).rejects.toBeInstanceOf(WrongType);
+    const { link } = await uploadFile(new File(["\n %PDF-1.7 report"], "report.pdf"), { kind: "document" });
+    expect(link).toMatch(/\.pdf$/);
+  });
+
+  it("says to sign in again when the sign-in ended before the upload link was asked for", async () => {
+    const { http } = await import("@/auth/httpClient");
+    vi.mocked(http.get).mockRejectedValueOnce(new SignInEnded("NO_ID_TOKEN"));
+    const err = await uploadFile(new File(["%PDF-1.4 report"], "report.pdf"), { kind: "document" }).catch((e: unknown) => e);
+    expect(uploadErrorMessage(err)).toMatch(/^Your sign-in has ended\. Reload this page/);
+  });
+
   it("refuses a file that is not what its zone takes, whatever it is called, and sends nothing", async () => {
     const zip = Uint8Array.of(0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4);
     await expect(uploadFile(new File([zip], "report.pdf"), { kind: "document" })).rejects.toBeInstanceOf(WrongType);
@@ -257,12 +272,17 @@ describe("uploadErrorMessage", () => {
   it("says what happened and what to do, by cause", async () => {
     expect(uploadErrorMessage(new UploadStalled())).toMatch(/stopped making progress/);
     expect(uploadErrorMessage(new UploadCancelled())).toBeNull();
-    expect(uploadErrorMessage(new WrongZone())).toMatch(/mammogram or ultrasound question/);
-    expect(uploadErrorMessage(new WrongType("dicom"))).toBe("This is not a DICOM file; only DICOM files can be added here.");
+    expect(uploadErrorMessage(new WrongZone())).toBe(
+      "This is a DICOM file. DICOM images go under a mammogram or ultrasound question; add a report as a PDF, JPG or PNG.",
+    );
+    expect(uploadErrorMessage(new WrongType("dicom"))).toBe("This file was not recognised as a DICOM file. Only DICOM files can be added here.");
     expect(uploadErrorMessage(new WrongType("scan"))).toBe("Only DICOM, JPG or PNG files can be added here.");
     expect(uploadErrorMessage(new UploadRefused("storage", 403))).toMatch(/Storage did not accept the file \(error 403\)/);
     expect(uploadErrorMessage(new UploadRefused("link", 500))).toMatch(/server did not accept the upload \(error 500\)/);
-    expect(uploadErrorMessage(new UploadRefused("link", 401))).toMatch(/sign-in has ended.*Sign in again/);
+    // The header's Sign out deletes forms not yet saved; a reload keeps them.
+    expect(uploadErrorMessage(new UploadRefused("link", 401))).toBe(
+      "Your sign-in has ended. Reload this page and sign in again, then add the file again. Do not use Sign out: it deletes forms not yet saved.",
+    );
   });
 
   it("does not call a refusal with no answer a lost connection: storage can refuse that way too", () => {
@@ -302,8 +322,16 @@ describe("fetchStoredFile and openErrorMessage", () => {
     expect(openErrorMessage(byStorage)).toMatch(/Storage did not return the file \(error 403\)\. Download/);
   });
 
+  it("asks for a new sign-in when the sign-in ended before the link was asked for", async () => {
+    sent.sign = () => Promise.reject(new SignInEnded("NO_ID_TOKEN"));
+    const err = await fetchStoredFile("https://bucket.example/org/d.dcm").catch((e: unknown) => e);
+    expect(openErrorMessage(err)).toMatch(/^Your sign-in has ended\. Reload this page/);
+  });
+
   it("asks for a new sign-in when the server says the session has ended", () => {
-    expect(openErrorMessage(new FetchFailed("link", 401))).toMatch(/Sign in again/);
+    expect(openErrorMessage(new FetchFailed("link", 401))).toBe(
+      "Your sign-in has ended. Reload this page and sign in again to open the image. Do not use Sign out: it deletes forms not yet saved.",
+    );
   });
 
   it("says why an image could not be opened in the viewer, and what to do instead", async () => {

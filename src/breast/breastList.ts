@@ -115,8 +115,9 @@ export function savedStatus(visit: EncounterApiResponse, statusName: string): Fo
   return (Array.isArray(raw) ? raw[0] : raw) === FORM_DRAFT ? "draft" : "submitted";
 }
 
-function imagingStatus(visit: EncounterApiResponse | null): ImagingStatus {
-  if (!visit) return "not_started";
+/** `keptHere`: an imaging form begun in this browser and not yet saved to Avni. */
+function imagingStatus(visit: EncounterApiResponse | null, keptHere = false): ImagingStatus {
+  if (!visit) return keptHere ? "draft" : "not_started";
   const obs = visit.observations ?? {};
   if (!imagingRecorded(obs)) return "results_pending";
   if (biopsyPending(obs)) return "biopsy_pending";
@@ -172,7 +173,7 @@ export function buildBreastCases(
         reason: reasonOf(obs),
         assessment,
         clinician,
-        imaging: imagingStatus(imagingVisit),
+        imaging: imagingStatus(imagingVisit, drafts.has(draftMark(s.ID, "imaging"))),
         imagingDraft,
         clinicianWaitsForImaging: clinician === "not_started" && !imagingRecorded(imagingObs),
         biopsyPending: biopsyPending(imagingObs),
@@ -209,7 +210,7 @@ export const TILES: Record<CaseTab, Array<{ key: CaseTile; label: string }>> = {
 
 const MATCHES: Record<CaseTile, (c: BreastCase) => boolean> = {
   assessment: (c) => c.assessment !== "submitted",
-  imaging: (c) => c.imaging === "not_started" || c.imaging === "results_pending",
+  imaging: (c) => c.imaging === "not_started" || c.imaging === "results_pending" || c.imaging === "draft",
   biopsy: (c) => c.biopsyPending,
   clinician: (c) => c.clinician !== "submitted",
   drafts: (c) => c.assessment === "draft" || c.clinician === "draft" || c.imagingDraft,

@@ -22,7 +22,7 @@ import { caseProgress, groundTruth, imagingRecorded, pendingItems, type Progress
 import { deleteDraft, loadDraft, restorableDraft, saveDraft, type DraftScope } from "@/breast/drafts";
 import { prefillPlaces } from "@/breast/places";
 import { SelfExamVideo } from "@/breast/SelfExamVideo";
-import { submitClinicianForm } from "@/breast/submit";
+import { completeFailure, submitClinicianForm } from "@/breast/submit";
 import { Card, FormStatusPill, Pill, PillButton, RiskPill } from "@/breast/ui";
 import { loadWomanCase, registryOf, ruleSubject, visitAnswers, type WomanCase } from "@/breast/womanCase";
 import type { Answers } from "@/forms/engine/answers";
@@ -213,6 +213,8 @@ export function BreastWomanPage() {
 
   const reloadCase = () => {
     drafts.current = {};
+    // Copies are read afresh from storage; the next edit marks its form again, and redraws the page.
+    setDraftSaved({});
     setWoman(null);
     setReload((n) => n + 1);
   };
@@ -237,8 +239,10 @@ export function BreastWomanPage() {
       invalidateEncounterSweeps();
       setNotice(caseId ? `Case ${caseId} marked complete.` : "Case marked complete.");
       reloadCase();
-    } catch {
-      setError("The case could not be marked complete. Nothing was changed. Try again; if it fails again, report it.");
+    } catch (err) {
+      const { text, reload: again } = completeFailure(err);
+      setError(text);
+      if (again) reloadCase();
     } finally {
       setSubmitting(false);
     }
@@ -342,7 +346,7 @@ export function BreastWomanPage() {
                 // "restored" only for a copy found on opening; one written as she types is kept, not restored.
                 kept
                   ? saved
-                    ? " · unsaved changes kept in this browser"
+                    ? " · unsaved changes kept in this browser until you sign out"
                     : ` · unsaved changes from ${format(new Date(kept.savedAt), "d MMM yyyy, HH:mm")} restored`
                   : ""
               }`

@@ -1,7 +1,8 @@
 import axios from "axios";
 import { http } from "@/auth/httpClient";
 import { getSignedMediaUrl, evictSignedMediaUrl } from "@/api/media";
-import { DicomRefused, cleanDicom } from "@/breast/dicomClean";
+import { SignInEnded } from "@/auth/signInEnded";
+import { DicomRefused, cleanDicom, secretUids, uidsToReplace } from "@/breast/dicomClean";
 
 // PE-317: files a clinician attaches (mammogram DICOM, reports) go straight to the storage bucket,
 // the way the mobile app sends photos (avni-client MediaQueueService): ask Avni for a one-time
@@ -23,7 +24,7 @@ const TAKES: Record<UploadKind, readonly Content[]> = {
   document: ["pdf", "jpg", "png"],
 };
 const REFUSAL: Record<UploadKind, string> = {
-  dicom: "This is not a DICOM file; only DICOM files can be added here.",
+  dicom: "This file was not recognised as a DICOM file. Only DICOM files can be added here.",
   scan: "Only DICOM, JPG or PNG files can be added here.",
   document: "Only PDF, JPG or PNG files can be added here.",
 };
@@ -127,7 +128,7 @@ const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 /**
  * What a file is, from its first bytes, whatever it is called: DICOM ("DICM" after the 128-byte
- * lead-in), JPG, PNG or PDF ("%PDF-" within the first kilobyte, as readers allow). Null for anything else,
+ * lead-in), JPG, PNG or PDF ("%PDF-" at the start, after any spaces). Null for anything else,
  * DICOM written without its lead-in included: it cannot be recognised, so it cannot be cleaned.
  */
 async function contentOf(file: Blob): Promise<Content | null> {
@@ -135,11 +136,11 @@ async function contentOf(file: Blob): Promise<Content | null> {
   if (head.length >= 132 && String.fromCharCode(...head.subarray(128, 132)) === "DICM") return "dcm";
   if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return "jpg";
   if (PNG_SIGNATURE.every((b, i) => head[i] === b)) return "png";
-  if (String.fromCharCode(...head).includes("%PDF-")) return "pdf";
+  if (/^(?:\xef\xbb\xbf)?\s*%PDF-/.test(String.fromCharCode(...head))) return "pdf";
   return null;
 }
 
-/** This browser's secret for replacement UIDs (dicomClean.ts sameLengthUid): made once, kept in local storage. */
+/** This browser's secret for replacement UIDs (dicomClean.ts secretUids): made once, kept in local storage. */
 const UID_SECRET_KEY = "tanuh.dicomUidSecret";
 let sessionSecret: string | null = null;
 export function uidSecret(
@@ -180,7 +181,16 @@ export async function uploadFile(file: File, options: UploadOptions): Promise<Up
   let body: Blob = file;
   let removed: string[] = [];
   if (content === "dcm") {
-    const cleaned = cleanDicom(await file.arrayBuffer(), { uidSecret: uidSecret() });
+    const original = new Uint8Array(await file.arrayBuffer());
+    const replacements = await secretUids(uidsToReplace(original), uidSecret());
+    const cleaned = cleanDicom(original, {
+      replaceUid: (uid) => {
+        const replacement = replacements.get(uid);
+        // Every UID the clean meets was listed beforehand; one that was not is never sent unkeyed.
+        if (!replacement) throw new DicomRefused("This DICOM file has a layout that cannot be read.");
+        return replacement;
+      },
+    });
     body = new Blob([cleaned.bytes as Uint8Array<ArrayBuffer>]);
     removed = cleaned.removed;
   }
@@ -244,6 +254,8 @@ export async function uploadFile(file: File, options: UploadOptions): Promise<Up
 
 /** A refusal with a status becomes UploadRefused; anything else (no answer, cancelled) is passed on. */
 function refusedOr(err: unknown, step: "link" | "storage"): unknown {
+  // Ended before anything was sent: told as the server's 401 would be.
+  if (err instanceof SignInEnded) return new UploadRefused(step, 401);
   const status = axios.isAxiosError(err) ? err.response?.status : undefined;
   return status ? new UploadRefused(step, status) : err;
 }
@@ -254,7 +266,9 @@ function refusedOr(err: unknown, step: "link" | "storage"): unknown {
  */
 export function uploadErrorMessage(err: unknown): string | null {
   if (err instanceof UploadCancelled) return null;
-  if (err instanceof WrongZone) return "This is a DICOM image. Add it under a mammogram or ultrasound question.";
+  if (err instanceof WrongZone) {
+    return "This is a DICOM file. DICOM images go under a mammogram or ultrasound question; add a report as a PDF, JPG or PNG.";
+  }
   if (err instanceof WrongType) return err.message;
   if (err instanceof DicomRefused) {
     return err.headerRead
@@ -263,7 +277,8 @@ export function uploadErrorMessage(err: unknown): string | null {
   }
   if (err instanceof UploadStalled) return "The upload stopped making progress and was cancelled. Add the file again.";
   if (err instanceof UploadRefused && err.step === "link" && err.status === 401) {
-    return "Your sign-in has ended. Sign in again, then add the file again.";
+    // The header's Sign out deletes forms not yet saved; a reload goes to the sign-in form and keeps them.
+    return "Your sign-in has ended. Reload this page and sign in again, then add the file again. Do not use Sign out: it deletes forms not yet saved.";
   }
   if (err instanceof UploadRefused) {
     return err.step === "link"
@@ -288,7 +303,7 @@ export class FetchFailed extends Error {
 }
 
 const fetchFailed = (err: unknown, step: "link" | "storage"): FetchFailed =>
-  new FetchFailed(step, axios.isAxiosError(err) ? (err.response?.status ?? null) : null);
+  err instanceof SignInEnded ? new FetchFailed(step, 401) : new FetchFailed(step, axios.isAxiosError(err) ? (err.response?.status ?? null) : null);
 
 /**
  * A stored file's bytes, through a link signed afresh, fetched without the Avni sign-in header, which
@@ -313,7 +328,9 @@ export async function fetchStoredFile(link: string): Promise<ArrayBuffer> {
 export function openErrorMessage(err: unknown): string {
   if (err instanceof DicomRefused) return err.message;
   if (err instanceof FetchFailed && err.step === "link") {
-    if (err.status === 401) return "Your sign-in has ended. Sign in again to open the image.";
+    if (err.status === 401) {
+      return "Your sign-in has ended. Reload this page and sign in again to open the image. Do not use Sign out: it deletes forms not yet saved.";
+    }
     return err.status
       ? `The server would not give access to the file (error ${err.status}). Try again; if it fails again, report it.`
       : "The server could not be reached. Check the connection and try again.";

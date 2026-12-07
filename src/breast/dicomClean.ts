@@ -21,7 +21,7 @@
 // still asks the person uploading to check.
 
 import { REPLACE_UID_TAGS, deidentifyField, standardVr, type DeidentifyCategory } from "./deidentifyTags";
-import { DicomRefused, walkDicom, type DicomElement } from "./dicomParse";
+import { DicomRefused, dicomText, walkDicom, type DicomElement } from "./dicomParse";
 
 export { DicomRefused } from "./dicomParse";
 
@@ -84,9 +84,6 @@ function reason(el: DicomElement): { why: RemovedCategory; fill: number } | null
 
 /** UIDs of the standard itself (SOP classes, transfer syntaxes): they name a kind of thing, not an instance. */
 const STANDARD_UID = /^1\.2\.840\.10008\./;
-/** UIDs under 2.25 are made from a number rather than from a maker's root, a serial or a date; this cleaner writes them too. */
-const NUMBER_UID = /^2\.25\./;
-
 /** A UID to replace: one the profile names (action U), or one in a maker's private field. */
 const replacesUid = (tag: number) => REPLACE_UID_TAGS.has(tag) || isPrivate(tag);
 
@@ -109,15 +106,12 @@ function digitsFrom(seed: string, count: number): string {
 }
 
 /**
- * A new UID of the same length under the root 2.25 (a UID made from a number, needing no registered
- * root), derived from the original and a secret kept in this browser: the same UID gives the same
- * replacement here, so files of one study still belong together, and nobody without the secret can
- * rebuild the original by guessing it. A number part longer than 39 digits is split with dots, so each
- * part stays a plain number with no leading zero. A UID too short to hold "2.25." and a digit is kept.
+ * A UID of the given length under the root 2.25 (a UID made from a number, needing no registered root),
+ * from digits. A number part longer than 39 digits is split with dots, so each part stays a plain
+ * number with no leading zero.
  */
-export function sameLengthUid(uid: string, secret = ""): string {
-  if (uid.length < 7) return uid;
-  const chars = digitsFrom(`${secret}\u0000${uid}`, uid.length - 5).split("");
+function uidFromDigits(digits: string, length: number): string {
+  const chars = digits.slice(0, length - 5).split("");
   chars[0] = String((Number(chars[0]) % 9) + 1);
   for (let i = 39; i < chars.length - 1; i += 40) {
     chars[i] = ".";
@@ -126,16 +120,59 @@ export function sameLengthUid(uid: string, secret = ""): string {
   return `2.25.${chars.join("")}`;
 }
 
-/** Replaces each UID in a value (several are separated by "\\") with its same-length replacement. */
-function replaceUids(bytes: Uint8Array, start: number, length: number, secret: string): void {
+/**
+ * A same-length replacement derived from the UID alone, with no secret: what the clean uses when its
+ * caller gives none (tests, the development viewer). Uploads use secretUids. A UID too short to hold
+ * "2.25." and a digit is kept.
+ */
+export function sameLengthUid(uid: string): string {
+  return uid.length < 7 ? uid : uidFromDigits(digitsFrom(uid, uid.length - 5), uid.length);
+}
+
+/**
+ * Each UID's replacement, keyed by this browser's secret: the digits of HMAC-SHA-256(secret, UID). The
+ * same UID gives the same replacement here, so files of one study still belong together. Without the
+ * secret a replacement cannot be rebuilt by guessing the original, and an original with its
+ * replacement does not give the secret away. Worked out before the clean, which cannot wait.
+ */
+export async function secretUids(uids: readonly string[], secret: string): Promise<Map<string, string>> {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const out = new Map<string, string>();
+  for (const uid of new Set(uids)) {
+    if (uid.length < 7) {
+      out.set(uid, uid);
+      continue;
+    }
+    const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(uid)));
+    const hex = [...mac].map((b) => b.toString(16).padStart(2, "0")).join("");
+    // 256 bits give 78 digits; a UID is at most 64 characters, so 59 are ever needed.
+    out.set(uid, uidFromDigits(BigInt(`0x${hex}`).toString().padStart(78, "0"), uid.length));
+  }
+  return out;
+}
+
+/** The UIDs in a value (several are separated by "\\"), without padding; the standard's own are left out. */
+function uidsIn(text: string): string[] {
+  return text
+    .split("\\")
+    .map((part) => part.replace(/[\0 ]+$/, ""))
+    .filter((uid) => uid && !STANDARD_UID.test(uid));
+}
+
+/** Replaces each UID in a value with its same-length replacement. */
+function replaceUids(bytes: Uint8Array, start: number, length: number, replaceUid: (uid: string) => string): void {
   let text = "";
   for (let i = start; i < start + length; i++) text += String.fromCharCode(bytes[i]);
   const replaced = text
     .split("\\")
     .map((part) => {
       const uid = part.replace(/[\0 ]+$/, "");
-      if (!uid || STANDARD_UID.test(uid) || NUMBER_UID.test(uid)) return part;
-      return sameLengthUid(uid, secret) + part.slice(uid.length);
+      // One under 2.25 is replaced too: a hospital system may have made it, and it can lead back there.
+      if (!uid || STANDARD_UID.test(uid)) return part;
+      const replacement = replaceUid(uid);
+      if (replacement.length !== uid.length) throw new DicomRefused("This DICOM file has a layout that cannot be read.");
+      return replacement + part.slice(uid.length);
     })
     .join("\\");
   for (let i = 0; i < length; i++) bytes[start + i] = replaced.charCodeAt(i);
@@ -153,8 +190,23 @@ function blank(bytes: Uint8Array, start: number, end: number, fill: number): boo
  * in are not changed. Throws DicomRefused for anything that is not a DICOM file this can read from
  * start to picture.
  */
-export function cleanDicom(input: ArrayBuffer | Uint8Array, options: { uidSecret?: string } = {}): CleanedDicom {
-  const secret = options.uidSecret ?? "";
+/** The UIDs a clean replaces, each once, for secretUids to work out beforehand. */
+export function uidsToReplace(input: Uint8Array): string[] {
+  const found = new Set<string>();
+  walkDicom(input, (el) => {
+    if (el.length > 0 && valueType(el) === "UI" && replacesUid(el.tag)) {
+      for (const uid of uidsIn(dicomText(input, el.start, el.length))) found.add(uid);
+    }
+  });
+  return [...found];
+}
+
+export function cleanDicom(
+  input: ArrayBuffer | Uint8Array,
+  /** Each UID's replacement, from secretUids; without one, replacements carry no secret. */
+  options: { replaceUid?: (uid: string) => string } = {},
+): CleanedDicom {
+  const replaceUid = options.replaceUid ?? sameLengthUid;
   const bytes = input instanceof Uint8Array ? input.slice() : new Uint8Array(input.slice(0));
   // Every change is gathered first and applied only once the whole file has been read, so a change
   // that would touch the image refuses the file instead of damaging it.
@@ -167,7 +219,7 @@ export function cleanDicom(input: ArrayBuffer | Uint8Array, options: { uidSecret
     // UIDs: replaced, not blanked, and only those that name one study, series, image or device. The
     // rest (the SOP class, the transfer syntax, a coding scheme) name a kind of thing and are kept.
     if (valueType(el) === "UI") {
-      if (replacesUid(el.tag)) changes.push({ start, end, apply: () => replaceUids(bytes, start, el.length, secret) });
+      if (replacesUid(el.tag)) changes.push({ start, end, apply: () => replaceUids(bytes, start, el.length, replaceUid) });
       return;
     }
     const r = reason(el);

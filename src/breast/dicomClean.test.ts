@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DicomRefused, cleanDicom, describeRemoved } from "./dicomClean";
+import { createHmac } from "node:crypto";
+import { DicomRefused, cleanDicom, describeRemoved, secretUids, uidsToReplace } from "./dicomClean";
 
 // A small DICOM file built by hand: the 128-byte lead-in, "DICM", the preface, then the header
 // fields and a picture. `explicit` picks which of the two header formats the fields are written in.
@@ -10,6 +11,8 @@ type Field = {
   items?: Field[][];
   /** A sub-record whose length, and each item's, is written out rather than closed by end markers. */
   defined?: boolean;
+  /** Bytes written as they are, header included, for layouts the builder does not make. */
+  raw?: Uint8Array;
 };
 const ascii = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
 const u16 = (n: number) => Uint8Array.of(n & 255, n >> 8);
@@ -26,6 +29,7 @@ const join = (...parts: Uint8Array[]) => {
 const even = (b: Uint8Array) => (b.length % 2 ? join(b, ascii(" ")) : b);
 const LONG = new Set(["OB", "OD", "OF", "OL", "OV", "OW", "SQ", "SV", "UC", "UN", "UR", "UT", "UV"]);
 function field(f: Field, explicit: boolean): Uint8Array {
+  if (f.raw) return f.raw;
   const tag = join(u16(f.tag[0]), u16(f.tag[1]));
   if (f.vr === "UN" && f.items) {
     // A sub-record a system did not recognise: written as UN of undefined length, its items in the implicit format.
@@ -333,17 +337,45 @@ describe("cleanDicom", () => {
       expect(uids(cleanDicom(file).bytes).join(" ")).not.toContain("20231115");
     });
 
-    it("leaves a file it already cleaned as it is", () => {
-      const file = dicom([fields()[0], { tag: [0x0020, 0x000d], vr: "UI", value: "1.2.392.200036.9125.2.20231115" }], true);
-      const once = cleanDicom(file, { uidSecret: "s" }).bytes;
-      expect([...cleanDicom(once, { uidSecret: "s" }).bytes]).toEqual([...once]);
+    it("replaces a UID already under 2.25 too: a hospital system may have written it, and it can lead back there", () => {
+      const original = "2.25.329800735698586629295641978511506172918";
+      const file = dicom([fields()[0], { tag: [0x0020, 0x000d], vr: "UI", value: original }], true);
+      const after = uids(cleanDicom(file).bytes);
+      expect(after).not.toContain(original);
+      expect(after.some((u) => u.startsWith("2.25.") && u.length === original.length)).toBe(true);
     });
 
-    it("mixes in the browser's secret, so a replacement cannot be rebuilt by guessing the original", () => {
-      const file = dicom([fields()[0], { tag: [0x0020, 0x000d], vr: "UI", value: "1.2.392.200036.9125.2.20231115" }], true);
-      const study = (secret: string) => uids(cleanDicom(file, { uidSecret: secret }).bytes).find((u) => u.startsWith("2.25."));
-      expect(study("one")).toBe(study("one"));
-      expect(study("one")).not.toBe(study("two"));
+    it("lists the UIDs it will replace, and works out each replacement with HMAC-SHA-256 under the browser's secret", async () => {
+      // A keyed hash: without the secret, a replacement cannot be rebuilt by guessing the original,
+      // and the secret cannot be worked back out of an original and its replacement.
+      const study = "1.2.392.200036.9125.2.20231115";
+      const file = dicom(
+        [fields()[0], { tag: [0x0008, 0x0016], vr: "UI", value: "1.2.840.10008.5.1.4.1.1.1.2" }, { tag: [0x0020, 0x000d], vr: "UI", value: study }],
+        true,
+      );
+      expect(uidsToReplace(file)).toEqual([study]);
+      const one = await secretUids([study], "one");
+      expect((await secretUids([study], "one")).get(study)).toBe(one.get(study));
+      expect((await secretUids([study], "two")).get(study)).not.toBe(one.get(study));
+      const replaced = one.get(study)!;
+      expect(replaced).toHaveLength(study.length);
+      expect(replaced).toMatch(/^2\.25\.[1-9][0-9]*$/);
+      // The digits are the keyed hash's, read as one number.
+      const digits = BigInt(`0x${createHmac("sha256", "one").update(study).digest("hex")}`).toString().padStart(78, "0");
+      expect(replaced.slice(6)).toBe(digits.slice(1, study.length - 5));
+      // The clean uses the replacements it is given.
+      const cleaned = cleanDicom(file, { replaceUid: (uid) => one.get(uid)! }).bytes;
+      expect(uids(cleaned)).toContain(replaced);
+    });
+
+    it("makes a long UID's replacement a valid one: number parts of at most 39 digits, none starting with 0", async () => {
+      const long = `1.2.392.200036.9125.${"7".repeat(44)}`;
+      const replaced = (await secretUids([long], "k")).get(long)!;
+      expect(replaced).toHaveLength(long.length);
+      for (const part of replaced.split(".").slice(2)) {
+        expect(part.length).toBeLessThanOrEqual(39);
+        expect(part).toMatch(/^[1-9]/);
+      }
     });
   });
 
@@ -389,14 +421,51 @@ describe("cleanDicom", () => {
     }
   });
 
-  it("cleans a compressed picture whose pieces run to the end of the file without a closing marker", () => {
-    // Some writers stop after the last piece. The pieces are kept as they were; the fields before them are cleaned.
+  describe("text after an end marker inside a value of stated length", () => {
+    // A marker that closes a sub-record or an item early, with more bytes after it inside the stated
+    // length: those bytes are part of the value, and must not go unread.
+    const marker = (element: number) => join(u16(0xfffe), u16(element), u32(0));
+    const emptyItem = join(u16(0xfffe), u16(0xe000), u32(0));
+    const hiddenId = (explicit: boolean) => field({ tag: [0x0010, 0x0020], vr: "LO", value: "HIDDENID" }, explicit);
+    const afterSequenceEnd = (explicit: boolean) => join(emptyItem, marker(0xe0dd), hiddenId(explicit));
+    const afterItemEnd = (explicit: boolean) => {
+      const inner = join(marker(0xe00d), hiddenId(explicit));
+      return join(u16(0xfffe), u16(0xe000), u32(inner.length), inner);
+    };
+
+    for (const [name, body] of [
+      ["after the sub-record's end", afterSequenceEnd],
+      ["after an item's end", afterItemEnd],
+    ] as const) {
+      it(`blanks it in a private value and in a listed sub-record, implicit: ${name}`, () => {
+        const file = dicom(
+          [
+            { tag: [0x0029, 0x0010], vr: "LO", value: "ACME" },
+            { tag: [0x0029, 0x1010], vr: "LO", value: body(false) },
+            { tag: [0x0010, 0x1002], vr: "LO", value: body(false) },
+          ],
+          false,
+        );
+        const { bytes } = cleanDicom(file);
+        expect(has(bytes, "HIDDENID")).toBe(false);
+        expect(pictureAt(bytes)).toBe(pictureAt(file));
+      });
+
+      it(`refuses a sub-record labelled as one that hides it, explicit: ${name}`, () => {
+        const inner = body(true);
+        const sq = join(u16(0x0010), u16(0x1002), ascii("SQ"), u16(0), u32(inner.length), inner);
+        expect(() => cleanDicom(dicom([fields()[0], { tag: [0x0010, 0x1002], vr: "SQ", value: "", raw: sq }], true))).toThrow(DicomRefused);
+      });
+    }
+  });
+
+  it("refuses a compressed picture whose pieces stop without their closing marker: the file may be cut short", () => {
+    // Cut between two pieces, a file reads like one that simply lacks the marker; it is not uploaded either way.
     const pieces = join(u16(0x7fe0), u16(0x0010), ascii("OB"), u16(0), u32(0xffffffff), u16(0xfffe), u16(0xe000), u32(0), u16(0xfffe), u16(0xe000), u32(PICTURE.length), PICTURE);
     const head = dicom(fields(), true, "1.2.840.10008.1.2.4.90");
     const file = join(head.subarray(0, head.length - (12 + PICTURE.length)), pieces);
-    const { bytes } = cleanDicom(file);
-    expect(has(bytes, "LAKSHMI")).toBe(false);
-    expect([...bytes.subarray(bytes.length - PICTURE.length)]).toEqual([...PICTURE]);
+    expect(() => cleanDicom(file)).toThrow(DicomRefused);
+    expect(() => cleanDicom(join(file, u16(0xfffe), u16(0xe0dd), u32(0)))).not.toThrow();
   });
 
   it("reports nothing removed for a file that was already clean", () => {

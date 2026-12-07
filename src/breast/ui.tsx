@@ -72,7 +72,7 @@ const IMAGING: Record<ImagingStatus, { label: string; tone: "neutral" | "caution
   not_started: { label: "Not started", tone: "neutral", tooltip: "No imaging has been recorded." },
   results_pending: { label: "Results pending", tone: "caution", tooltip: "Imaging results are not all recorded." },
   biopsy_pending: { label: "Biopsy pending", tone: "caution", tooltip: "A biopsy was advised or done and its result is not recorded." },
-  draft: { label: "Draft", tone: "caution", tooltip: "Saved as a draft and not yet submitted." },
+  draft: { label: "Draft", tone: "caution", tooltip: "Started and not yet submitted." },
   submitted: { label: "Submitted", tone: "good", tooltip: "Imaging and reports have been submitted." },
 };
 
