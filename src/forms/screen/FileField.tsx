@@ -6,7 +6,7 @@ import { UPLOAD_HINT, extensionOf, uploadFile, uploadRefusal } from "@/api/media
 import type { FieldValue } from "@/forms/engine/answers";
 import type { ElementDef } from "@/forms/engine/formDef";
 import { uploadKindOf } from "@/forms/screen/uploadKind";
-import { DicomRefused } from "@/breast/dicomClean";
+import { DicomRefused, describeRemoved } from "@/breast/dicomClean";
 import { withFile, withoutFile, type FieldUpdate } from "@/forms/screen/fieldUpdate";
 import { CR } from "@/theme/tokens";
 
@@ -20,7 +20,7 @@ const DicomViewer = lazy(() => import("@/breast/DicomViewer").then((m) => ({ def
 export const ANONYMISE_NOTE = "Upload anonymised files only. Remove the woman's name and hospital ID before uploading.";
 /** Under a zone that takes DICOM: the header is cleaned here, the picture cannot be. */
 export const DICOM_NOTE =
-  "Her name and the hospital's details inside the file are removed before upload. Check that nothing is printed on the picture itself.";
+  "Her name, IDs and dates, and the hospital, staff and machine details inside the file are removed before upload. Check that nothing is printed on the picture itself.";
 
 interface Sending {
   key: number;
@@ -248,7 +248,7 @@ export function FileField({ element, value, onChange, disabled, id, onUploading 
       )}
       {cleaned.length > 0 && (
         <Typography role="status" sx={{ mt: 0.5, fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>
-          Removed from the file before upload: {cleaned.sort().join(", ")}. The picture is unchanged.
+          Removed from the file before upload: {describeRemoved(cleaned)}. The picture is unchanged.
         </Typography>
       )}
       {disabled && links.length === 0 && (

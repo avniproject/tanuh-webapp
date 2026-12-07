@@ -21,7 +21,15 @@ const el = (group: number, element: number, value: Uint8Array | string) => {
   return join(u16(group), u16(element), u32(v.length), v);
 };
 const VALUES = [0, 100, 200, 300, 400, 500, 600, 1000];
-function file(over: Partial<Record<string, Uint8Array | string>> = {}, syntax = "1.2.840.10008.1.2", pixelLength?: number): Uint8Array {
+function file(
+  over: Partial<Record<string, Uint8Array | string>> = {},
+  syntax = "1.2.840.10008.1.2",
+  pixelLength?: number,
+  /** One list of values per frame; more than one writes the Number of Frames field. */
+  frames: number[][] = [VALUES],
+  /** The Number of Frames the header claims, where it should differ from the frames given. */
+  claimed = frames.length,
+): Uint8Array {
   const f: Record<string, Uint8Array | string> = {
     samples: u16(1),
     photometric: "MONOCHROME2",
@@ -34,7 +42,7 @@ function file(over: Partial<Record<string, Uint8Array | string>> = {}, syntax = 
     ...over,
   };
   const preface = join(u16(2), u16(0x10), ascii("UI"), u16(syntax.length + (syntax.length % 2)), ascii(syntax + (syntax.length % 2 ? "\0" : "")));
-  const picture = join(...VALUES.map(u16));
+  const picture = join(...frames.flat().map(u16));
   return join(
     new Uint8Array(128),
     ascii("DICM"),
@@ -42,6 +50,7 @@ function file(over: Partial<Record<string, Uint8Array | string>> = {}, syntax = 
     el(0x0010, 0x0010, "SOMEONE^REAL"), // an odd-length-making field, so the picture starts off an even byte in some builds
     el(0x0028, 0x0002, f.samples),
     el(0x0028, 0x0004, f.photometric),
+    ...(claimed > 1 ? [el(0x0028, 0x0008, String(claimed))] : []),
     el(0x0028, 0x0010, f.rows),
     el(0x0028, 0x0011, f.columns),
     el(0x0028, 0x0100, f.bits),
@@ -84,6 +93,28 @@ describe("readDicomImage", () => {
     expect(() => readDicomImage(file({ photometric: "RGB", samples: u16(3) }))).toThrow(/colour/);
     expect(() => readDicomImage(file({ rows: u16(200) }))).toThrow(DicomRefused);
     expect(() => readDicomImage(ascii("not a dicom file at all"))).toThrow(/not a DICOM/);
+  });
+});
+
+describe("a file of several frames", () => {
+  const plus = (n: number) => VALUES.map((v) => v + n);
+  const red = (out: Uint8ClampedArray) => [...out].filter((_, i) => i % 4 === 0);
+
+  it("opens, says how many frames it holds, and draws the one asked for", () => {
+    const image = readDicomImage(file({}, undefined, undefined, [VALUES, plus(10), plus(20)]));
+    expect(image.frames).toBe(3);
+    expect(image.range).toEqual({ min: 0, max: 1020 });
+    const out = new Uint8ClampedArray(4 * 2 * 4);
+    renderDicom(image, out, 4, 2, fitViewport(image, 4, 2), { center: 500, width: 1000 }, false, 2);
+    expect(red(out)).toEqual(draw(file({}, undefined, undefined, [plus(20)])));
+  });
+
+  it("says one frame for an ordinary picture", () => {
+    expect(readDicomImage(file()).frames).toBe(1);
+  });
+
+  it("refuses a file that claims more frames than it holds", () => {
+    expect(() => readDicomImage(file({}, undefined, undefined, [VALUES], 3))).toThrow(/cut short/);
   });
 });
 

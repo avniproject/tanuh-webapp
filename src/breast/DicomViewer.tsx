@@ -24,6 +24,8 @@ export function DicomViewer({ title, load, onClose }: Props) {
   const [viewport, setViewport] = useState<Viewport | null>(null);
   const [level, setLevel] = useState<Window | null>(null);
   const [invert, setInvert] = useState(false);
+  /** The frame shown, for a file holding several (a stack); 0 for an ordinary picture. */
+  const [shown, setShown] = useState(0);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const frame = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -80,9 +82,21 @@ export function DicomViewer({ title, load, onClose }: Props) {
     const context = el.getContext("2d");
     if (!context) return;
     const pixels = context.createImageData(size.width, size.height);
-    renderDicom(image, pixels.data, size.width, size.height, viewport, level, invert);
+    renderDicom(image, pixels.data, size.width, size.height, viewport, level, invert, shown);
     context.putImageData(pixels, 0, 0);
-  }, [image, viewport, level, invert, size.width, size.height]);
+  }, [image, viewport, level, invert, shown, size.width, size.height]);
+
+  // ← and → step through the frames of a stack.
+  const frames = image?.frames ?? 1;
+  useEffect(() => {
+    if (frames < 2) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "ArrowLeft") setShown((f) => Math.max(0, f - 1));
+      if (e.key === "ArrowRight") setShown((f) => Math.min(frames - 1, f + 1));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [frames]);
 
   const minScale = image && size.width ? fitViewport(image, size.width, size.height).scale / 2 : 0.01;
   /** Zooms by a factor, keeping the picture point under (x, y) of the canvas where it is. */
@@ -140,6 +154,23 @@ export function DicomViewer({ title, load, onClose }: Props) {
                 Actual size
               </Button>
             </Stack>
+            {frames > 1 && (
+              <Stack direction="row" alignItems="center" spacing={1} sx={{ width: 240 }}>
+                <Typography sx={{ fontSize: 13, whiteSpace: "nowrap" }} data-testid="dicom-viewer-frame">
+                  Frame {shown + 1} of {frames}
+                </Typography>
+                <Slider
+                  size="small"
+                  aria-label="Frame"
+                  min={1}
+                  max={frames}
+                  step={1}
+                  value={shown + 1}
+                  onChange={(_, v) => setShown((v as number) - 1)}
+                  sx={{ color: "#fff" }}
+                />
+              </Stack>
+            )}
             <Stack direction="row" alignItems="center" spacing={1} sx={{ width: 200 }}>
               <Typography sx={{ fontSize: 13 }}>Brightness</Typography>
               <Slider
@@ -226,8 +257,8 @@ export function DicomViewer({ title, load, onClose }: Props) {
       </Box>
       {image && (
         <Typography sx={{ px: 2, py: 0.75, fontSize: 12.5, color: "rgba(255,255,255,0.7)", borderTop: "1px solid rgba(255,255,255,0.15)" }}>
-          Scroll to zoom · drag to move · double-click to fit · {image.columns} × {image.rows} pixels. For viewing only: use the
-          hospital's own workstation to report.
+          Scroll to zoom · drag to move · double-click to fit{frames > 1 ? " · ← → to change frame" : ""} · {image.columns} ×{" "}
+          {image.rows} pixels{frames > 1 ? `, ${frames} frames` : ""}. For viewing only: use the hospital's own workstation to report.
         </Typography>
       )}
     </Dialog>

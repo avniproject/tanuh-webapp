@@ -3,6 +3,8 @@
 // It reads the two common layouts, implicit and explicit little-endian, and walks into
 // sub-records. It decodes no picture: a compressed one is found and left to its caller.
 
+import { SEQUENCE_TAGS } from "./deidentifyTags";
+
 export class DicomRefused extends Error {}
 
 export interface DicomElement {
@@ -15,6 +17,8 @@ export interface DicomElement {
   vr: string | null;
   /** 0 for the file's own fields; more for a field inside a sub-record. */
   depth: number;
+  /** The tags of the sub-records it sits inside, outermost first; empty for the file's own fields. */
+  within: readonly number[];
 }
 
 export interface DicomLayout {
@@ -71,16 +75,16 @@ export function walkDicom(bytes: Uint8Array, visit: (element: DicomElement) => v
   };
 
   /** The items of a sub-record, each walked in turn. Returns the position after it. */
-  const items = (pos: number, end: number, explicit: boolean, depth: number): number => {
+  const items = (pos: number, end: number, explicit: boolean, within: readonly number[]): number => {
     while (pos < end && !picture) {
       const tag = tagAt(pos);
       need(pos, 8);
       const length = view.getUint32(pos + 4, true);
       if (tag === SEQUENCE_END) return pos + 8;
       if (tag !== ITEM) refuse("This DICOM file has a layout that cannot be read.");
-      if (length === UNDEFINED) pos = elements(pos + 8, size, explicit, depth);
+      if (length === UNDEFINED) pos = elements(pos + 8, size, explicit, within);
       else {
-        elements(pos + 8, pos + 8 + length, explicit, depth);
+        elements(pos + 8, pos + 8 + length, explicit, within);
         pos = pos + 8 + length;
       }
     }
@@ -88,24 +92,25 @@ export function walkDicom(bytes: Uint8Array, visit: (element: DicomElement) => v
   };
 
   /** Elements from pos to end. Returns the position after the last. */
-  const elements = (pos: number, end: number, explicit: boolean, depth: number): number => {
+  const elements = (pos: number, end: number, explicit: boolean, within: readonly number[]): number => {
     while (pos < end && !picture) {
       if (++steps > 200_000) refuse("This DICOM file is too unusual to read.");
       const tag = tagAt(pos);
       if (tag === ITEM_END || tag === SEQUENCE_END) return pos + 8;
       const { start, length, vr } = header(pos, explicit);
-      if (tag === PIXEL_DATA && depth === 0) {
+      if (tag === PIXEL_DATA && within.length === 0) {
         if (length !== UNDEFINED) need(start, length);
         picture = { start, length: length === UNDEFINED ? null : length };
         return pos;
       }
       if (length === UNDEFINED) {
-        pos = items(start, size, explicit, depth + 1);
+        pos = items(start, size, explicit, [...within, tag]);
         continue;
       }
       need(start, length);
-      if (vr === "SQ") items(start, start + length, explicit, depth + 1);
-      else visit({ tag, start, length, vr, depth });
+      // An implicit file does not say which fields are sub-records; the dictionary does.
+      if (vr === "SQ" || (vr === null && SEQUENCE_TAGS.has(tag))) items(start, start + length, explicit, [...within, tag]);
+      else visit({ tag, start, length, vr, depth: within.length, within });
       pos = start + length;
     }
     return pos;
@@ -123,7 +128,7 @@ export function walkDicom(bytes: Uint8Array, visit: (element: DicomElement) => v
   }
   if (UNREADABLE.has(syntax)) refuse("This DICOM file is stored in a form that cannot be read here.");
   // A file that does not say is in the default format, which is the implicit one.
-  elements(pos, size, syntax !== IMPLICIT_LITTLE_ENDIAN && syntax !== "", 0);
+  elements(pos, size, syntax !== IMPLICIT_LITTLE_ENDIAN && syntax !== "", []);
   const found = picture as { start: number; length: number | null } | null;
   if (!found) return refuse("This DICOM file has no picture in it.");
   return { syntax: syntax || IMPLICIT_LITTLE_ENDIAN, pixelStart: found.start, pixelLength: found.length };

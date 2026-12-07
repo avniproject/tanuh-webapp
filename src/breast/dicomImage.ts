@@ -1,13 +1,16 @@
 // The picture inside a DICOM file, read and drawn in the browser (PE-317). It handles what a
-// mammography unit writes when it does not compress: one greyscale frame, 8 or 16 bits a pixel,
-// little-endian. That is the format of the sample record of 4 Dec 2026. A compressed or colour
-// picture is refused with a plain reason, and the file can still be downloaded.
+// mammography unit writes when it does not compress: greyscale, 8 or 16 bits a pixel, little-endian,
+// one frame or several (a stack, such as a tomosynthesis or an MR series, is drawn one frame at a
+// time). The sample record of 4 Dec 2026 is one such frame. A compressed or colour picture is
+// refused with a plain reason, and the file can still be downloaded.
 import { DicomRefused, EXPLICIT_LITTLE_ENDIAN, IMPLICIT_LITTLE_ENDIAN, dicomText, walkDicom } from "./dicomParse";
 
 export interface DicomImage {
   rows: number;
   columns: number;
-  /** One value per pixel, row by row, as stored. */
+  /** How many frames the file holds; 1 for an ordinary picture. */
+  frames: number;
+  /** One value per pixel, row by row, frame after frame, as stored. */
   pixels: Uint8Array | Uint16Array | Int16Array;
   /** Stored value × slope + intercept is the value the window applies to. */
   slope: number;
@@ -67,11 +70,9 @@ export function readDicomImage(input: ArrayBuffer | Uint8Array): DicomImage {
   if ((numbers.get(TAG.samples) ?? 1) !== 1 || !photometric.startsWith("MONOCHROME")) {
     refuse("This is a colour picture, which cannot be shown here yet. Download it to open it in a DICOM viewer.");
   }
-  if (Number(texts.get(TAG.frames) ?? "1") > 1) {
-    refuse("This file holds several pictures, which cannot be shown here yet. Download it to open it in a DICOM viewer.");
-  }
   if (bits !== 8 && bits !== 16) refuse("This picture's format cannot be shown here yet. Download it to open it in a DICOM viewer.");
-  const count = rows * columns;
+  const frames = Math.max(1, Math.floor(Number(texts.get(TAG.frames) ?? "1")) || 1);
+  const count = rows * columns * frames;
   if ((layout.pixelLength as number) < count * (bits / 8)) refuse("This DICOM file's picture is cut short.");
 
   let pixels: DicomImage["pixels"];
@@ -84,7 +85,7 @@ export function readDicomImage(input: ArrayBuffer | Uint8Array): DicomImage {
     const offset = at % 2 === 0 ? at : 0;
     pixels = numbers.get(TAG.signed) === 1 ? new Int16Array(buffer, offset, count) : new Uint16Array(buffer, offset, count);
   }
-  // A coarse pass is enough for the range: every 7th pixel of a 28-million-pixel picture.
+  // A coarse pass is enough for the range: every 7th pixel of a 28-million-pixel picture, across every frame.
   let min = Infinity;
   let max = -Infinity;
   const stride = Math.max(1, Math.floor(count / 4_000_000));
@@ -104,7 +105,7 @@ export function readDicomImage(input: ArrayBuffer | Uint8Array): DicomImage {
     Number.isFinite(center) && Number.isFinite(width) && width > 0 && texts.has(TAG.windowCenter)
       ? { center, width }
       : { center: (range.min + range.max) / 2, width: Math.max(1, range.max - range.min) };
-  return { rows, columns, pixels, slope, intercept, inverted: photometric === "MONOCHROME1", window, range };
+  return { rows, columns, frames, pixels, slope, intercept, inverted: photometric === "MONOCHROME1", window, range };
 }
 
 /** What part of the picture a canvas shows: the picture pixel at the canvas's centre, and canvas pixels per picture pixel. */
@@ -132,8 +133,11 @@ export function renderDicom(
   viewport: Viewport,
   window: Window,
   invert = false,
+  /** Which frame of a file holding several, counted from 0. */
+  frame = 0,
 ): void {
   const { rows, columns, pixels, slope, intercept } = image;
+  const first = Math.min(Math.max(0, Math.floor(frame)), image.frames - 1) * rows * columns;
   const low = window.center - window.width / 2;
   const gain = 255 / Math.max(window.width, 1e-6);
   const flip = image.inverted !== invert;
@@ -150,7 +154,7 @@ export function renderDicom(
   for (let y = 0; y < height; y++) {
     const r = Math.floor(y0 + (y + 0.5) * step);
     const inside = r >= 0 && r < rows;
-    const base = r * columns;
+    const base = first + r * columns;
     for (let x = 0; x < width; x++) {
       let grey = 0;
       if (inside && sx[x] >= 0) {
