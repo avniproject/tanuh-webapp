@@ -35,6 +35,8 @@ import { CR, crText, type Tone } from "@/theme/tokens";
 type Step = "responses" | ClinicianFormKey;
 
 const MODEL_ANSWERS = new Set<string>([BREAST_OBS.riskClass]);
+/** Where the screening answers come from, and that the clinician only reads them. */
+const SCREENING_SOURCE = "Read only · from the TANUH SAMVIT app";
 
 function Crumbs({ caseId }: { caseId: string }) {
   return (
@@ -378,7 +380,8 @@ export function BreastWomanPage() {
   };
 
   const steps: Array<{ key: Step; title: string; line: string }> = [
-    { key: "responses", title: "Screening responses", line: "TANUH SAMVIT mobile app" },
+    // Filled by the field worker on the phone; nothing here can change it.
+    { key: "responses", title: "Screening responses", line: SCREENING_SOURCE },
     { key: "assessment", title: CLINICIAN_FORMS.assessment.title, line: stepLine("assessment") },
     { key: "imaging", title: CLINICIAN_FORMS.imaging.title, line: stepLine("imaging") },
     { key: "clinician", title: CLINICIAN_FORMS.clinician.title, line: stepLine("clinician") },
@@ -523,7 +526,7 @@ export function BreastWomanPage() {
             <Typography variant="h6" component="h2">
               {woman.forms.screening.name}
             </Typography>
-            <Pill tone="idle">TANUH SAMVIT mobile app</Pill>
+            <Pill tone="idle">{SCREENING_SOURCE}</Pill>
           </Stack>
           <Stack spacing={2.5}>
             <FormAnswers form={woman.forms.screening} answers={visitAnswers(woman.screening, registry).answers} skip={MODEL_ANSWERS} />
