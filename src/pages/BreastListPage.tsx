@@ -261,7 +261,7 @@ export function BreastListPage() {
         {data && rows.length === 0 && (
           <Typography color="text.secondary" sx={{ p: 5, textAlign: "center" }}>
             {data.length === 0
-              ? "No woman has been referred to a hospital in your area yet."
+              ? "No woman has been referred to a hospital in your area yet. Referrals to a hospital typed in by name are not listed here."
               : inView.length === 0 && tab === "completed"
                 ? hospital
                   ? "No case at this hospital has been marked complete yet."
@@ -279,7 +279,7 @@ export function BreastListPage() {
                 sx={{ p: 1.5, cursor: "pointer" }}
               >
                 <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
-                  <Typography sx={{ fontWeight: 700 }}>{c.caseId}</Typography>
+                  <Typography sx={{ fontWeight: 700 }}>{c.caseId ?? "—"}</Typography>
                   <RiskPill risk={c.risk} />
                 </Stack>
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
@@ -323,7 +323,7 @@ export function BreastListPage() {
                 {shown.map((c, i) => (
                   <TableRow key={c.screeningUuid} hover onClick={() => open(c)} sx={{ cursor: "pointer" }}>
                     <TableCell>{page * PAGE_SIZE + i + 1}</TableCell>
-                    <TableCell sx={{ fontWeight: 600 }}>{c.caseId}</TableCell>
+                    <TableCell sx={{ fontWeight: 600 }}>{c.caseId ?? "—"}</TableCell>
                     <TableCell sx={{ whiteSpace: "nowrap" }}>{screened(c)}</TableCell>
                     <TableCell>{c.age ?? "—"}</TableCell>
                     <TableCell>

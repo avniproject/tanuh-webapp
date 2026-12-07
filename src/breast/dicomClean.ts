@@ -20,8 +20,8 @@
 // What this cannot do: see a name printed into the picture itself. The note under every upload zone
 // still asks the person uploading to check.
 
-import { deidentifyField, standardVr, type DeidentifyCategory } from "./deidentifyTags";
-import { walkDicom, type DicomElement } from "./dicomParse";
+import { REPLACE_UID_TAGS, deidentifyField, standardVr, type DeidentifyCategory } from "./deidentifyTags";
+import { DicomRefused, walkDicom, type DicomElement } from "./dicomParse";
 
 export { DicomRefused } from "./dicomParse";
 
@@ -46,11 +46,14 @@ const isPrivateCreator = (tag: number) => isPrivate(tag) && (tag & 0xffff) >= 0x
 /** (gggg,0000): a group's length. Changing it would break the file; it says nothing about anyone. */
 const isGroupLength = (tag: number) => (tag & 0xffff) === 0;
 
-/** The preface fields blanked: Source, Sending and Receiving station titles, and Private Information. */
+/** The preface fields blanked: the Source, Sending and Receiving stations' titles and network addresses, and Private Information. */
 const META: ReadonlyMap<number, RemovedCategory> = new Map<number, RemovedCategory>([
   [0x00020016, "machine"],
   [0x00020017, "machine"],
   [0x00020018, "machine"],
+  [0x00020026, "machine"],
+  [0x00020027, "machine"],
+  [0x00020028, "machine"],
   [0x00020102, "private fields"],
 ]);
 
@@ -81,6 +84,11 @@ function reason(el: DicomElement): { why: RemovedCategory; fill: number } | null
 
 /** UIDs of the standard itself (SOP classes, transfer syntaxes): they name a kind of thing, not an instance. */
 const STANDARD_UID = /^1\.2\.840\.10008\./;
+/** UIDs under 2.25 are made from a number rather than from a maker's root, a serial or a date; this cleaner writes them too. */
+const NUMBER_UID = /^2\.25\./;
+
+/** A UID to replace: one the profile names (action U), or one in a maker's private field. */
+const replacesUid = (tag: number) => REPLACE_UID_TAGS.has(tag) || isPrivate(tag);
 
 /** Digits derived from a text, as many as asked for: the same text always gives the same digits. */
 function digitsFrom(seed: string, count: number): string {
@@ -102,12 +110,14 @@ function digitsFrom(seed: string, count: number): string {
 
 /**
  * A new UID of the same length under the root 2.25 (a UID made from a number, needing no registered
- * root), derived from the original. A number part longer than 39 digits is split with dots, so each
+ * root), derived from the original and a secret kept in this browser: the same UID gives the same
+ * replacement here, so files of one study still belong together, and nobody without the secret can
+ * rebuild the original by guessing it. A number part longer than 39 digits is split with dots, so each
  * part stays a plain number with no leading zero. A UID too short to hold "2.25." and a digit is kept.
  */
-export function sameLengthUid(uid: string): string {
+export function sameLengthUid(uid: string, secret = ""): string {
   if (uid.length < 7) return uid;
-  const chars = digitsFrom(uid, uid.length - 5).split("");
+  const chars = digitsFrom(`${secret}\u0000${uid}`, uid.length - 5).split("");
   chars[0] = String((Number(chars[0]) % 9) + 1);
   for (let i = 39; i < chars.length - 1; i += 40) {
     chars[i] = ".";
@@ -117,15 +127,15 @@ export function sameLengthUid(uid: string): string {
 }
 
 /** Replaces each UID in a value (several are separated by "\\") with its same-length replacement. */
-function replaceUids(bytes: Uint8Array, start: number, length: number): void {
+function replaceUids(bytes: Uint8Array, start: number, length: number, secret: string): void {
   let text = "";
   for (let i = start; i < start + length; i++) text += String.fromCharCode(bytes[i]);
   const replaced = text
     .split("\\")
     .map((part) => {
       const uid = part.replace(/[\0 ]+$/, "");
-      if (!uid || STANDARD_UID.test(uid)) return part;
-      return sameLengthUid(uid) + part.slice(uid.length);
+      if (!uid || STANDARD_UID.test(uid) || NUMBER_UID.test(uid)) return part;
+      return sameLengthUid(uid, secret) + part.slice(uid.length);
     })
     .join("\\");
   for (let i = 0; i < length; i++) bytes[start + i] = replaced.charCodeAt(i);
@@ -143,20 +153,32 @@ function blank(bytes: Uint8Array, start: number, end: number, fill: number): boo
  * in are not changed. Throws DicomRefused for anything that is not a DICOM file this can read from
  * start to picture.
  */
-export function cleanDicom(input: ArrayBuffer | Uint8Array): CleanedDicom {
+export function cleanDicom(input: ArrayBuffer | Uint8Array, options: { uidSecret?: string } = {}): CleanedDicom {
+  const secret = options.uidSecret ?? "";
   const bytes = input instanceof Uint8Array ? input.slice() : new Uint8Array(input.slice(0));
+  // Every change is gathered first and applied only once the whole file has been read, so a change
+  // that would touch the image refuses the file instead of damaging it.
+  const changes: Array<{ start: number; end: number; apply: () => void }> = [];
   const removed = new Set<RemovedCategory>();
   const layout = walkDicom(bytes, (el) => {
     if (el.length === 0) return;
-    // UIDs: replaced, not blanked. In the preface only the stored instance's UID (0002,0003) is
-    // replaced: the others name the SOP class, the transfer syntax and the writing software.
+    const start = el.start;
+    const end = el.start + el.length;
+    // UIDs: replaced, not blanked, and only those that name one study, series, image or device. The
+    // rest (the SOP class, the transfer syntax, a coding scheme) name a kind of thing and are kept.
     if (valueType(el) === "UI") {
-      if (!el.meta || el.tag === 0x00020003) replaceUids(bytes, el.start, el.length);
+      if (replacesUid(el.tag)) changes.push({ start, end, apply: () => replaceUids(bytes, start, el.length, secret) });
       return;
     }
     const r = reason(el);
-    if (r && blank(bytes, el.start, el.start + el.length, r.fill)) removed.add(r.why);
+    if (r) changes.push({ start, end, apply: () => blank(bytes, start, end, r.fill) && removed.add(r.why) });
   });
+  for (const c of changes) {
+    if (c.start < layout.pixelEnd && c.end > layout.pixelStart) {
+      throw new DicomRefused("This DICOM file has a layout that cannot be read.");
+    }
+  }
+  for (const c of changes) c.apply();
   // The 128-byte lead-in is free for any program's use; the standard says to empty it.
   if (blank(bytes, 0, 128, ZERO)) removed.add("private fields");
   if (layout.unreadTail !== null && blank(bytes, layout.unreadTail, bytes.length, ZERO)) removed.add("private fields");

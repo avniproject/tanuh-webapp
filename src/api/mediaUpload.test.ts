@@ -1,15 +1,19 @@
 import axios from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  FetchFailed,
   MAX_UPLOAD_BYTES,
   UploadCancelled,
   UploadRefused,
   UploadStalled,
+  WrongType,
   WrongZone,
   extensionOf,
+  fetchStoredFile,
   openErrorMessage,
   storedFileName,
   storedUrl,
+  uidSecret,
   uploadErrorMessage,
   uploadFile,
   uploadRefusal,
@@ -17,25 +21,11 @@ import {
 } from "./mediaUpload";
 
 describe("uploadRefusal", () => {
-  it("takes only .dcm in a DICOM zone", () => {
-    expect(uploadRefusal({ name: "MG_L_CC.dcm", size: 38_200_000 }, "dicom")).toBeNull();
-    expect(uploadRefusal({ name: "MG_L_CC.DCM", size: 1 }, "dicom")).toBeNull();
-    expect(uploadRefusal({ name: "report.pdf", size: 1 }, "dicom")).toMatch(/DICOM/);
-    expect(uploadRefusal({ name: "no-extension", size: 1 }, "dicom")).toMatch(/DICOM/);
-  });
-
-  it("takes PDF and ordinary images in a document zone", () => {
-    for (const name of ["a.pdf", "a.jpg", "a.jpeg", "a.png"]) {
-      expect(uploadRefusal({ name, size: 1 }, "document")).toBeNull();
-    }
-    expect(uploadRefusal({ name: "a.dcm", size: 1 }, "document")).toMatch(/PDF/);
-    expect(uploadRefusal({ name: "a.docx", size: 1 }, "document")).toMatch(/PDF/);
-  });
-
-  it("refuses a file over 100 MB and an empty one", () => {
-    expect(uploadRefusal({ name: "a.dcm", size: MAX_UPLOAD_BYTES }, "dicom")).toBeNull();
-    expect(uploadRefusal({ name: "a.dcm", size: MAX_UPLOAD_BYTES + 1 }, "dicom")).toMatch(/100 MB/);
-    expect(uploadRefusal({ name: "a.dcm", size: 0 }, "dicom")).toMatch(/empty/);
+  it("refuses a file over 100 MB and an empty one, whatever it is called", () => {
+    expect(uploadRefusal({ name: "a.dcm", size: MAX_UPLOAD_BYTES })).toBeNull();
+    expect(uploadRefusal({ name: "IM000001", size: 38_200_000 })).toBeNull(); // what it is, is read from its content
+    expect(uploadRefusal({ name: "a.dcm", size: MAX_UPLOAD_BYTES + 1 })).toMatch(/100 MB/);
+    expect(uploadRefusal({ name: "a.dcm", size: 0 })).toMatch(/empty/);
   });
 });
 
@@ -61,13 +51,6 @@ describe("storedUrl", () => {
   });
 });
 
-describe("ultrasound zones", () => {
-  it("take DICOM and ordinary images, not PDF", () => {
-    for (const name of ["USG_L.dcm", "usg.jpg", "usg.png"]) expect(uploadRefusal({ name, size: 1 }, "scan")).toBeNull();
-    expect(uploadRefusal({ name: "report.pdf", size: 1 }, "scan")).toMatch(/DICOM/);
-  });
-});
-
 describe("uploadsEnabled", () => {
   it("is on unless the site sets the switch to false", () => {
     expect(uploadsEnabled(undefined)).toBe(true);
@@ -80,9 +63,21 @@ describe("uploadsEnabled", () => {
 
 // ---- Sending a file: what leaves the computer, and how a failure is reported ----
 
-const sent = vi.hoisted(() => ({ body: null as Blob | null, url: "", contentType: "" as string | undefined, put: null as null | ((cfg: { signal?: AbortSignal; onUploadProgress?: (e: { loaded: number; total?: number }) => void }) => Promise<unknown>) }));
+const sent = vi.hoisted(() => ({
+  body: null as Blob | null,
+  url: "",
+  contentType: "" as string | undefined,
+  put: null as null | ((cfg: { signal?: AbortSignal; onUploadProgress?: (e: { loaded: number; total?: number }) => void }) => Promise<unknown>),
+  /** What the server's signing call and storage's GET do, when a test sets them. */
+  sign: null as null | (() => Promise<unknown>),
+  get: null as null | (() => Promise<unknown>),
+}));
 vi.mock("@/auth/httpClient", () => ({
-  http: { get: vi.fn(async (url: string) => ({ data: `https://bucket.example/org/${url.split("/").pop()}?X-Amz-Signature=s` })) },
+  http: {
+    get: vi.fn(async (url: string) =>
+      url === "/media/signedUrl" && sent.sign ? sent.sign() : { data: `https://bucket.example/org/${url.split("/").pop()}?X-Amz-Signature=s` },
+    ),
+  },
 }));
 vi.mock("axios", async (original) => {
   const real = (await original()) as { default: typeof import("axios").default };
@@ -97,6 +92,7 @@ vi.mock("axios", async (original) => {
         sent.contentType = cfg.headers["Content-Type"];
         return sent.put ? sent.put(cfg) : { status: 200 };
       }),
+      get: vi.fn(async () => (sent.get ? sent.get() : { data: new ArrayBuffer(4) })),
     },
   };
 });
@@ -121,6 +117,10 @@ const dicomBytes = (name: string): Uint8Array<ArrayBuffer> => {
   return out;
 };
 const textOf = async (blob: Blob | null) => new TextDecoder("latin1").decode(new Uint8Array(await blob!.arrayBuffer()));
+const JPG = Uint8Array.of(0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46);
+const PNG = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13);
+const axiosError = (status?: number) =>
+  Object.assign(new axios.AxiosError("x"), status ? { response: { status, data: "", headers: {}, statusText: "", config: {} } } : {});
 
 describe("uploadFile", () => {
   beforeEach(() => {
@@ -128,6 +128,57 @@ describe("uploadFile", () => {
     sent.put = null;
   });
   afterEach(() => vi.useRealTimers());
+
+  it("takes a DICOM file in a mammogram zone whatever it is called, by its content", async () => {
+    for (const name of ["IM000001", "1.2.392.200036.9125.4", "MG_L_CC.jpg", "MG_L_CC.DCM"]) {
+      sent.body = null;
+      const { link } = await uploadFile(new File([dicomBytes("SHARMA^LAKSHMI")], name), { kind: "dicom" });
+      expect(await textOf(sent.body)).not.toContain("LAKSHMI");
+      expect(link).toMatch(/\.dcm$/);
+    }
+  });
+
+  it("refuses what is not DICOM in a mammogram zone, and sends nothing", async () => {
+    const file = new File(["%PDF-1.4 not a mammogram"], "MG_L_CC.dcm");
+    await expect(uploadFile(file, { kind: "dicom" })).rejects.toBeInstanceOf(WrongType);
+    expect(sent.body).toBeNull();
+  });
+
+  it("stores a picture by what it is, not by what it is called", async () => {
+    const { link } = await uploadFile(new File([JPG], "scan.png"), { kind: "document" });
+    expect(link).toMatch(/\.jpg$/);
+    expect(sent.contentType).toBe("image/jpeg");
+    const png = await uploadFile(new File([PNG], "usg"), { kind: "scan" });
+    expect(png.link).toMatch(/\.png$/);
+  });
+
+  it("refuses a file that is not what its zone takes, whatever it is called, and sends nothing", async () => {
+    const zip = Uint8Array.of(0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4);
+    await expect(uploadFile(new File([zip], "report.pdf"), { kind: "document" })).rejects.toBeInstanceOf(WrongType);
+    // DICOM written without its 128-byte lead-in cannot be recognised, so it cannot be cleaned: refused.
+    const raw = dicomBytes("SHARMA^LAKSHMI").subarray(132);
+    await expect(uploadFile(new File([raw], "us-export.jpg"), { kind: "scan" })).rejects.toBeInstanceOf(WrongType);
+    await expect(uploadFile(new File(["%PDF-1.4 report"], "report.pdf"), { kind: "scan" })).rejects.toBeInstanceOf(WrongType);
+    expect(sent.body).toBeNull();
+  });
+
+  it("replaces UIDs with this browser's secret mixed in", async () => {
+    const withUid = () => {
+      const bytes = dicomBytes("SHARMA^LAKSHMI");
+      const uid = Uint8Array.from("1.2.392.200036.9125.2.20231115", (c) => c.charCodeAt(0));
+      const field = new Uint8Array([0x20, 0x00, 0x0d, 0x00, uid.length, 0, 0, 0, ...uid]);
+      const at = bytes.length - 12; // before the picture
+      return new File([bytes.subarray(0, at), field, bytes.subarray(at)], "IM1");
+    };
+    const { cleanDicom } = await import("@/breast/dicomClean");
+    await uploadFile(withUid(), { kind: "dicom" });
+    const first = await textOf(sent.body);
+    await uploadFile(withUid(), { kind: "dicom" });
+    expect(await textOf(sent.body)).toBe(first);
+    const unsalted = new TextDecoder("latin1").decode(cleanDicom(new Uint8Array(await withUid().arrayBuffer())).bytes);
+    expect(first).not.toContain("20231115");
+    expect(first).not.toBe(unsalted);
+  });
 
   it("cleans a DICOM file named as a picture, and stores it as DICOM", async () => {
     const file = new File([dicomBytes("SHARMA^LAKSHMI")], "us-export.jpg");
@@ -140,12 +191,6 @@ describe("uploadFile", () => {
   it("refuses a DICOM file in a report zone, whatever it is named, and sends nothing", async () => {
     const file = new File([dicomBytes("SHARMA^LAKSHMI")], "report.pdf");
     await expect(uploadFile(file, { kind: "document" })).rejects.toBeInstanceOf(WrongZone);
-    expect(sent.body).toBeNull();
-  });
-
-  it("refuses a file named .dcm that is not DICOM, and sends nothing", async () => {
-    const file = new File(["%PDF-1.4 not a mammogram"], "MG_L_CC.dcm");
-    await expect(uploadFile(file, { kind: "dicom" })).rejects.toThrow(/not a DICOM/);
     expect(sent.body).toBeNull();
   });
 
@@ -168,7 +213,9 @@ describe("uploadFile", () => {
   it("keeps an upload going while it makes progress", async () => {
     vi.useFakeTimers();
     sent.put = (cfg) =>
-      new Promise((resolve) => {
+      new Promise((resolve, reject) => {
+        // Like a real transfer, it stops when told to: progress must keep the stall watch from doing so.
+        cfg.signal?.addEventListener("abort", () => reject(new axios.CanceledError()));
         let loaded = 0;
         const tick = setInterval(() => {
           loaded += 1;
@@ -184,38 +231,97 @@ describe("uploadFile", () => {
     await expect(done).resolves.toMatchObject({ link: expect.stringMatching(/\.pdf$/) });
   });
 
-  it("stops when the person cancels, and says it was cancelled", async () => {
-    sent.put = (cfg) => new Promise((_, reject) => cfg.signal?.addEventListener("abort", () => reject(new axios.CanceledError())));
+  it("stops when the person cancels during the transfer, and says it was cancelled", async () => {
     const cancel = new AbortController();
+    sent.put = (cfg) =>
+      new Promise((resolve, reject) => {
+        cfg.signal?.addEventListener("abort", () => reject(new axios.CanceledError()));
+        cancel.abort(); // Cancel clicked while the file is on its way
+        setTimeout(() => resolve({ status: 200 }), 10); // a transfer nobody stopped finishes
+      });
     const done = uploadFile(new File(["%PDF-1.4 report"], "report.pdf"), { kind: "document", signal: cancel.signal });
-    cancel.abort();
     await expect(done).rejects.toBeInstanceOf(UploadCancelled);
+  });
+
+  it("stops before sending when the person cancelled first", async () => {
+    const cancel = new AbortController();
+    cancel.abort();
+    await expect(uploadFile(new File(["%PDF-1.4 report"], "report.pdf"), { kind: "document", signal: cancel.signal })).rejects.toBeInstanceOf(
+      UploadCancelled,
+    );
+    expect(sent.body).toBeNull();
   });
 });
 
 describe("uploadErrorMessage", () => {
-  const axiosError = (status?: number) =>
-    Object.assign(new axios.AxiosError("x"), status ? { response: { status, data: "", headers: {}, statusText: "", config: {} } } : {});
-
-  it("says what happened and what to do, by cause", () => {
+  it("says what happened and what to do, by cause", async () => {
     expect(uploadErrorMessage(new UploadStalled())).toMatch(/stopped making progress/);
     expect(uploadErrorMessage(new UploadCancelled())).toBeNull();
     expect(uploadErrorMessage(new WrongZone())).toMatch(/mammogram or ultrasound question/);
+    expect(uploadErrorMessage(new WrongType("dicom"))).toBe("This is not a DICOM file; only DICOM files can be added here.");
+    expect(uploadErrorMessage(new WrongType("scan"))).toBe("Only DICOM, JPG or PNG files can be added here.");
     expect(uploadErrorMessage(new UploadRefused("storage", 403))).toMatch(/Storage did not accept the file \(error 403\)/);
     expect(uploadErrorMessage(new UploadRefused("link", 500))).toMatch(/server did not accept the upload \(error 500\)/);
-    expect(uploadErrorMessage(axiosError())).toMatch(/no connection/i);
+    expect(uploadErrorMessage(new UploadRefused("link", 401))).toMatch(/sign-in has ended.*Sign in again/);
+  });
+
+  it("does not call a refusal with no answer a lost connection: storage can refuse that way too", () => {
+    const message = uploadErrorMessage(axiosError());
+    expect(message).not.toMatch(/no connection/i);
+    expect(message).toMatch(/if it fails again while other pages still load, report it/);
+  });
+
+  it("says a file was not checked only when its header could not be read", async () => {
+    const { DicomRefused } = await import("@/breast/dicomClean");
+    expect(uploadErrorMessage(new DicomRefused("This DICOM file is cut short or damaged."))).toMatch(/could not be checked/);
+    expect(uploadErrorMessage(new DicomRefused("This DICOM file has no image in it.", true))).toBe("This DICOM file has no image in it. It was not uploaded.");
   });
 });
 
-describe("openErrorMessage", () => {
-  const axiosError = (status?: number) =>
-    Object.assign(new axios.AxiosError("x"), status ? { response: { status, data: "", headers: {}, statusText: "", config: {} } } : {});
+describe("fetchStoredFile and openErrorMessage", () => {
+  beforeEach(() => {
+    sent.sign = null;
+    sent.get = null;
+  });
+
+  it("fetches a stored file through a fresh signed link", async () => {
+    expect((await fetchStoredFile("https://bucket.example/org/a.dcm")).byteLength).toBe(4);
+  });
+
+  it("tells a refusal by the server apart from one by storage", async () => {
+    sent.sign = () => Promise.reject(axiosError(403));
+    const byServer = await fetchStoredFile("https://bucket.example/org/b.dcm").catch((e: unknown) => e);
+    expect(byServer).toMatchObject({ step: "link", status: 403 });
+    expect(openErrorMessage(byServer)).toMatch(/server would not give access to the file \(error 403\)/);
+    expect(openErrorMessage(byServer)).not.toMatch(/Storage|Download/);
+
+    sent.sign = null;
+    sent.get = () => Promise.reject(axiosError(403));
+    const byStorage = await fetchStoredFile("https://bucket.example/org/c.dcm").catch((e: unknown) => e);
+    expect(byStorage).toMatchObject({ step: "storage", status: 403 });
+    expect(openErrorMessage(byStorage)).toMatch(/Storage did not return the file \(error 403\)\. Download/);
+  });
+
+  it("asks for a new sign-in when the server says the session has ended", () => {
+    expect(openErrorMessage(new FetchFailed("link", 401))).toMatch(/Sign in again/);
+  });
 
   it("says why an image could not be opened in the viewer, and what to do instead", async () => {
     const { DicomRefused } = await import("@/breast/dicomClean");
     expect(openErrorMessage(new DicomRefused("This image is stored compressed."))).toBe("This image is stored compressed.");
-    expect(openErrorMessage(axiosError(403))).toMatch(/Storage did not return the file \(error 403\)\. Download/);
-    expect(openErrorMessage(axiosError())).toMatch(/could not be fetched.*download the file/i);
+    expect(openErrorMessage(new FetchFailed("storage", null))).toMatch(/could not be fetched.*download the file/i);
+    expect(openErrorMessage(new FetchFailed("link", null))).toMatch(/server could not be reached/);
     expect(openErrorMessage(new Error("?"))).toMatch(/could not be opened here/);
+  });
+});
+
+describe("uidSecret", () => {
+  it("makes one secret per browser and keeps it", () => {
+    const kept = new Map<string, string>();
+    const storage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) };
+    const first = uidSecret(storage);
+    expect(first).toMatch(/^[0-9a-f]{32}$/);
+    expect(uidSecret(storage)).toBe(first);
+    expect(uidSecret({ getItem: () => null, setItem: () => undefined })).not.toBe(first);
   });
 });

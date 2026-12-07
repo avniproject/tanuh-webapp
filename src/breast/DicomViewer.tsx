@@ -149,7 +149,7 @@ export function DicomViewer({ title, load, onClose }: Props) {
                 Fit
               </Button>
               <Button size="small" variant="outlined" sx={tool} onClick={() => setViewport((v) => v && { ...v, scale: 1 })}>
-                Actual size
+                100%
               </Button>
             </Stack>
             {frames > 1 && (

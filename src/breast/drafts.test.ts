@@ -99,4 +99,10 @@ describe("a browser copy of a saved form", () => {
     expect(restorableDraft(fresh, undefined)).toBe(fresh);
     expect(restorableDraft(null, undefined)).toBeNull();
   });
+
+  it("does not show a copy of a saved form once that form is gone", () => {
+    // Begun on a saved form that was then voided: nothing it was based on exists any more.
+    const kept = { answers: { a: "x" }, savedAt: "2026-12-07T10:05:00.000Z", basedOn: "2026-12-07T10:00:00.000Z" };
+    expect(restorableDraft(kept, undefined)).toBeNull();
+  });
 });

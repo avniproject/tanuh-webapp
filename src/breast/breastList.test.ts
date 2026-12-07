@@ -113,6 +113,13 @@ describe("buildBreastCases", () => {
     expect([c.assessment, c.clinician]).toEqual(["submitted", "draft"]);
   });
 
+  it("counts an imaging form kept only in this browser under Drafts in progress", () => {
+    const s = screening("w1", 10);
+    const cases = build([s], [], [], new Set([`${s.ID}|imaging`]));
+    expect(cases[0].imagingDraft).toBe(true);
+    expect(tileCount(cases, "drafts")).toBe(1);
+  });
+
   it("names the reason: a symptom first, then the model, else the field worker's decision", () => {
     const reason = (obs: Record<string, unknown>) => build([screening("w", 1, referred(obs))])[0].reason;
     expect(reason({ "PS Any breast symptoms": "Yes", "PS Risk Class": "HIGH RISK" })).toBe("Red-flag symptom");
@@ -141,10 +148,10 @@ describe("buildBreastCases", () => {
     expect(hospital({})).toBeNull();
   });
 
-  it("falls back to the start of the subject uuid when the screening carries no Encounter ID", () => {
+  it("has no Case ID when the screening carries none, rather than showing part of an internal id", () => {
     const s = screening("0f3c9a1e-aaaa-bbbb-cccc-000000000000", 1, referred({ "Encounter ID": undefined }));
-    expect(build([s])[0].subjectId).toBe("0f3c9a1e");
-    expect(build([s])[0].caseId).toBe("0f3c9a1e");
+    expect(build([s])[0].caseId).toBeNull();
+    expect(filterCases(build([s]), null, "0f3c")).toEqual([]);
   });
 
   it("puts the newest screening first", () => {

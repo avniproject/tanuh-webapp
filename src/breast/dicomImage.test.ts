@@ -126,6 +126,21 @@ describe("what the file says about showing it", () => {
     expect(draw(bytes)).toEqual(draw(file()));
   });
 
+  it("reads the stored bits where High Bit puts them, not always at the bottom", () => {
+    // 12 bits stored in the top of each 16-bit value (High Bit 15): each value is shifted up by 4.
+    const values = VALUES.map((v) => v << 4);
+    const bytes = file({}, undefined, undefined, [values], 1, [el(0x0028, 0x0101, u16(12)), el(0x0028, 0x0102, u16(15))]);
+    expect(readDicomImage(bytes).range.max).toBe(1000);
+    expect(draw(bytes)).toEqual(draw(file()));
+  });
+
+  it("says so when an enhanced file's frame settings carry a display table", () => {
+    const table = sq(0x0028, 0x3010, [[el(0x0028, 0x3003, "MAMMO DISPLAY")]]);
+    const shared = sq(0x5200, 0x9229, [[sq(0x0028, 0x9132, [[table]])]]);
+    const image = readDicomImage(file({ center: "", width: "" }, undefined, undefined, [VALUES], 1, [shared]));
+    expect(image.notes.join(" ")).toMatch(/own display table, which is not applied here/);
+  });
+
   it("applies the sigmoid display setting the machine asks for", () => {
     const bytes = file({}, undefined, undefined, [VALUES], 1, [el(0x0028, 0x1056, "SIGMOID")]);
     const greys = draw(bytes);

@@ -5,7 +5,15 @@
 
 import { SEQUENCE_TAGS } from "./deidentifyTags";
 
-export class DicomRefused extends Error {}
+export class DicomRefused extends Error {
+  constructor(
+    message: string,
+    /** The whole header was read before the file was refused, so nothing in it went unchecked. */
+    readonly headerRead = false,
+  ) {
+    super(message);
+  }
+}
 
 export interface DicomElement {
   /** Group and element as one number: 0x00100010 is the patient's name. */
@@ -29,6 +37,8 @@ export interface DicomLayout {
   /** Where the picture's bytes start, and their length; `null` length for a compressed picture. */
   pixelStart: number;
   pixelLength: number | null;
+  /** Where the picture's bytes end, its compressed pieces included. */
+  pixelEnd: number;
   /** Bytes after the picture that could not be read as fields, if any: from here to the end of the file. */
   unreadTail: number | null;
 }
@@ -67,7 +77,9 @@ export function walkDicom(bytes: Uint8Array, visit: (element: DicomElement) => v
   const startsWithItem = (start: number, length: number) => length >= 8 && tagAt(start) === ITEM;
 
   let steps = 0;
-  let picture: { start: number; length: number | null } | null = null;
+  let picture: { start: number; length: number | null; end: number } | null = null;
+  // Where visits go: to the caller, or held back while a value is tried as a sub-record (maybeItems).
+  let emit = visit;
 
   /** One element's header: where its value starts and how long it is. */
   const header = (pos: number, explicit: boolean): { start: number; length: number; vr: string | null } => {
@@ -81,7 +93,7 @@ export function walkDicom(bytes: Uint8Array, visit: (element: DicomElement) => v
     return { start: pos + 8, length: view.getUint16(pos + 6, true), vr };
   };
 
-  /** The items of a sub-record, each walked in turn. Returns the position after it. */
+  /** The items of a sub-record, each walked in turn and kept inside `end`. Returns the position after it. */
   const items = (pos: number, end: number, explicit: boolean, within: readonly number[]): number => {
     while (pos < end) {
       const tag = tagAt(pos);
@@ -89,8 +101,10 @@ export function walkDicom(bytes: Uint8Array, visit: (element: DicomElement) => v
       const length = view.getUint32(pos + 4, true);
       if (tag === SEQUENCE_END) return pos + 8;
       if (tag !== ITEM) refuse("This DICOM file has a layout that cannot be read.");
-      if (length === UNDEFINED) pos = elements(pos + 8, size, explicit, within);
+      if (length === UNDEFINED) pos = elements(pos + 8, end, explicit, within);
       else {
+        // An item may not claim more than the value it sits in.
+        if (pos + 8 + length > end) refuse("This DICOM file has a layout that cannot be read.");
         elements(pos + 8, pos + 8 + length, explicit, within);
         pos = pos + 8 + length;
       }
@@ -98,9 +112,10 @@ export function walkDicom(bytes: Uint8Array, visit: (element: DicomElement) => v
     return pos;
   };
 
-  /** A compressed picture's pieces, skipped unread. Returns the position after them. */
+  /** A compressed picture's pieces, skipped unread. Returns the position after them; the end of the file ends them too. */
   const fragments = (pos: number): number => {
     for (;;) {
+      if (pos + 8 > size) return size;
       const tag = tagAt(pos);
       need(pos, 8);
       const length = view.getUint32(pos + 4, true);
@@ -118,14 +133,22 @@ export function walkDicom(bytes: Uint8Array, visit: (element: DicomElement) => v
    */
   const maybeItems = (tag: number, start: number, length: number, explicit: boolean, vr: string | null, within: readonly number[]) => {
     if (startsWithItem(start, length)) {
+      // Tried as a sub-record with its visits held back: they reach the caller only if the whole value
+      // reads as one. A malformed value is then a plain value, and nothing outside it is touched.
+      const held: DicomElement[] = [];
+      const caller = emit;
+      emit = (el) => held.push(el);
       try {
         items(start, start + length, explicit, [...within, tag]);
+        emit = caller;
+        held.forEach((el) => emit(el));
         return;
       } catch (err) {
+        emit = caller;
         if (!(err instanceof DicomRefused)) throw err;
       }
     }
-    visit({ tag, start, length, vr, depth: within.length, within });
+    emit({ tag, start, length, vr, depth: within.length, within });
   };
 
   /** Elements from pos to end. Returns the position after the last. */
@@ -137,13 +160,14 @@ export function walkDicom(bytes: Uint8Array, visit: (element: DicomElement) => v
       const { start, length, vr } = header(pos, explicit);
       if (tag === PIXEL_DATA && length === UNDEFINED) {
         // A compressed picture, the file's own or an icon's: its pieces are skipped unread.
-        if (within.length === 0) picture = { start, length: null };
-        pos = fragments(start);
+        const after = fragments(start);
+        if (within.length === 0) picture = { start, length: null, end: after };
+        pos = after;
         continue;
       }
       if (tag === PIXEL_DATA && within.length === 0) {
         need(start, length);
-        picture = { start, length };
+        picture = { start, length, end: start + length };
         pos = start + length;
         continue;
       }
@@ -153,10 +177,12 @@ export function walkDicom(bytes: Uint8Array, visit: (element: DicomElement) => v
         continue;
       }
       need(start, length);
+      // A field may not claim more than the item it sits in.
+      if (start + length > end) refuse("This DICOM file has a layout that cannot be read.");
       if (vr === "SQ") items(start, start + length, explicit, [...within, tag]);
       else if (vr === "UN") maybeItems(tag, start, length, false, vr, within);
       else if (vr === null && (SEQUENCE_TAGS.has(tag) || isPrivate(tag))) maybeItems(tag, start, length, explicit, vr, within);
-      else visit({ tag, start, length, vr, depth: within.length, within });
+      else emit({ tag, start, length, vr, depth: within.length, within });
       pos = start + length;
     }
     return pos;
@@ -171,7 +197,7 @@ export function walkDicom(bytes: Uint8Array, visit: (element: DicomElement) => v
     if (length === UNDEFINED) refuse("This DICOM file has a layout that cannot be read.");
     need(start, length);
     if (tag === 0x00020010) syntax = dicomText(bytes, start, length);
-    visit({ tag, start, length, vr, depth: 0, within: [], meta: true });
+    emit({ tag, start, length, vr, depth: 0, within: [], meta: true });
     pos = start + length;
   }
   if (UNREADABLE.has(syntax)) refuse("This DICOM file is stored in a form that cannot be read here.");
@@ -183,13 +209,13 @@ export function walkDicom(bytes: Uint8Array, visit: (element: DicomElement) => v
   } catch (err) {
     // What follows the picture is not needed to read the file: if it cannot be read as fields, the
     // caller is told where it starts, so it can be blanked whole.
-    const found = picture as { start: number; length: number | null } | null;
+    const found = picture as { start: number; length: number | null; end: number } | null;
     if (!(err instanceof DicomRefused) || !found || found.length === null) throw err;
-    unreadTail = found.start + found.length;
+    unreadTail = found.end;
   }
-  const found = picture as { start: number; length: number | null } | null;
-  if (!found) return refuse("This DICOM file has no picture in it.");
-  return { syntax: syntax || IMPLICIT_LITTLE_ENDIAN, pixelStart: found.start, pixelLength: found.length, unreadTail };
+  const found = picture as { start: number; length: number | null; end: number } | null;
+  if (!found) throw new DicomRefused("This DICOM file has no image in it.", true);
+  return { syntax: syntax || IMPLICIT_LITTLE_ENDIAN, pixelStart: found.start, pixelLength: found.length, pixelEnd: found.end, unreadTail };
 }
 
 /** A text value, without the padding DICOM adds to make its length even. */

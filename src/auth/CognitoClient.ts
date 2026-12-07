@@ -75,7 +75,7 @@ export class CognitoClient implements IdpClient {
       const step = result.nextStep?.signInStep;
       throw new Error(
         step === "CONFIRM_SIGN_IN_WITH_NEW_PASSWORD_REQUIRED"
-          ? "Password reset required. Sign in to the TANUH SAMVIT mobile app first to set a new password."
+          ? "This account needs a new password before first use. Sign in once to the TANUH SAMVIT mobile app to set it, then sign in here with the new password."
           : `Additional sign-in step required: ${step}`,
       );
     }

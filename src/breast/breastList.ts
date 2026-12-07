@@ -21,8 +21,8 @@ export interface BreastCase {
   subjectUuid: string;
   /** Her Patient ID, as the screening's Encounter ID carries it. */
   subjectId: string;
-  /** The screening's own number in full, such as P4001BCS001: what the lists and the case page show and search by. */
-  caseId: string;
+  /** The screening's own number in full, such as P4001BCS001: what the lists and the case page show and search by. Null when the screening carries none. */
+  caseId: string | null;
   screenedOn: string;
   age: number | null;
   risk: typeof HIGH_RISK | typeof LOW_RISK | null;
@@ -151,7 +151,10 @@ export function buildBreastCases(
       const clinician = status(s, clinicianAssessments, "clinician", drafts);
       const imagingVisit = formVisitFor(s, imagingVisits);
       const imagingObs = imagingVisit?.observations ?? {};
-      const imagingDraft = !!imagingVisit && savedStatus(imagingVisit, FORM_STATUS_OBS.imaging) === "draft";
+      // A draft saved to Avni, or one kept only in this browser before anything was saved.
+      const imagingDraft = imagingVisit
+        ? savedStatus(imagingVisit, FORM_STATUS_OBS.imaging) === "draft"
+        : drafts.has(draftMark(s.ID, "imaging"));
       const progress = caseProgress(
         { assessment, imaging: imagingDraft ? "draft" : imagingVisit ? "submitted" : "not_started", clinician },
         imagingObs,
@@ -161,7 +164,7 @@ export function buildBreastCases(
         screeningUuid: s.ID,
         subjectUuid: s["Subject ID"],
         subjectId: subjectId(s),
-        caseId: text(obs[BREAST_OBS.encounterId]) ?? subjectId(s),
+        caseId: text(obs[BREAST_OBS.encounterId]),
         screenedOn: s["Encounter date time"]!,
         age: typeof age === "number" ? age : null,
         risk: riskClassOf(obs),
@@ -195,7 +198,7 @@ export const inTab = (cases: BreastCase[], tab: CaseTab): BreastCase[] =>
 export const TILES: Record<CaseTab, Array<{ key: CaseTile; label: string }>> = {
   open: [
     { key: "assessment", label: "Assessment pending" },
-    { key: "imaging", label: "Imaging results pending" },
+    { key: "imaging", label: "Imaging pending" },
     { key: "biopsy", label: "Biopsy pending" },
     { key: "clinician", label: "Clinician assessment pending" },
     { key: "drafts", label: "Drafts in progress" },
@@ -218,7 +221,7 @@ export const tileCount = (cases: BreastCase[], tile: CaseTile): number => cases.
 /** One tab's rows under at most one tile and a Case ID search. */
 export function filterCases(cases: BreastCase[], tile: CaseTile | null, search: string): BreastCase[] {
   const q = search.trim().toLowerCase();
-  return cases.filter((c) => (!tile || MATCHES[tile](c)) && (!q || c.caseId.toLowerCase().includes(q)));
+  return cases.filter((c) => (!tile || MATCHES[tile](c)) && (!q || (c.caseId ?? "").toLowerCase().includes(q)));
 }
 
 /** The number beside the module's name: open cases in the user's hospitals. */

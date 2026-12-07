@@ -1,5 +1,6 @@
 import axios from "axios";
 import { http } from "@/auth/httpClient";
+import { getSignedMediaUrl, evictSignedMediaUrl } from "@/api/media";
 import { DicomRefused, cleanDicom } from "@/breast/dicomClean";
 
 // PE-317: files a clinician attaches (mammogram DICOM, reports) go straight to the storage bucket,
@@ -14,21 +15,23 @@ export const MAX_UPLOAD_BYTES = 100 * 1000 * 1000;
 
 /** What a drop zone takes: mammogram DICOM, ultrasound pictures (DICOM or an ordinary image), or a report. */
 export type UploadKind = "dicom" | "scan" | "document";
-const EXTENSIONS: Record<UploadKind, readonly string[]> = {
+/** What a file is, read from its first bytes, as the extension it is stored under. */
+type Content = "dcm" | "jpg" | "png" | "pdf";
+const TAKES: Record<UploadKind, readonly Content[]> = {
   dicom: ["dcm"],
-  scan: ["dcm", "jpg", "jpeg", "png"],
-  document: ["pdf", "jpg", "jpeg", "png"],
+  scan: ["dcm", "jpg", "png"],
+  document: ["pdf", "jpg", "png"],
 };
 const REFUSAL: Record<UploadKind, string> = {
-  dicom: "Only DICOM (.dcm) files can be added here.",
-  scan: "Only DICOM (.dcm), JPG or PNG files can be added here.",
+  dicom: "This is not a DICOM file; only DICOM files can be added here.",
+  scan: "Only DICOM, JPG or PNG files can be added here.",
   document: "Only PDF, JPG or PNG files can be added here.",
 };
 /** The line a drop zone shows about what it takes. */
 export const UPLOAD_HINT: Record<UploadKind, string> = {
   dicom: "DICOM files · max 100 MB per file",
-  scan: "DICOM or image files · max 100 MB per file",
-  document: "PDF or image · max 100 MB per file",
+  scan: "DICOM, JPG or PNG · max 100 MB per file",
+  document: "PDF, JPG or PNG · max 100 MB per file",
 };
 
 /**
@@ -43,10 +46,12 @@ export function extensionOf(fileName: string): string | null {
   return match ? match[1].toLowerCase() : null;
 }
 
-/** Why a chosen file cannot be uploaded to a zone of this kind, or null when it can. */
-export function uploadRefusal(file: { name: string; size: number }, kind: UploadKind): string | null {
-  const ext = extensionOf(file.name);
-  if (!ext || !EXTENSIONS[kind].includes(ext)) return REFUSAL[kind];
+/**
+ * Why a chosen file cannot be uploaded at all, judged before it is read: its size. What the file is
+ * gets decided from its content when it is sent (uploadFile), whatever it is called: a DICOM file
+ * from a machine is often named "IM000001" or after its UID.
+ */
+export function uploadRefusal(file: { name: string; size: number }): string | null {
   if (file.size > MAX_UPLOAD_BYTES) return "This file is larger than 100 MB.";
   if (file.size === 0) return "This file is empty.";
   return null;
@@ -85,6 +90,12 @@ export interface Uploaded {
 
 /** A DICOM file added to a zone for reports: it belongs under a mammogram or ultrasound question. */
 export class WrongZone extends Error {}
+/** A file whose content is not what its zone takes. */
+export class WrongType extends Error {
+  constructor(readonly kind: UploadKind) {
+    super(REFUSAL[kind]);
+  }
+}
 /** The upload made no progress for too long and was stopped. */
 export class UploadStalled extends Error {}
 /** The person cancelled the upload. */
@@ -112,29 +123,64 @@ export interface UploadOptions {
 /** No progress for a minute: a stalled line, not a slow one, at the sizes this app takes. */
 export const STALL_MS = 60_000;
 
-/** Whether a file's bytes are DICOM: the marker "DICM" after the 128-byte lead-in, whatever the file is called. */
-async function isDicom(file: Blob): Promise<boolean> {
-  if (file.size < 132) return false;
-  const head = new Uint8Array(await file.slice(128, 132).arrayBuffer());
-  return String.fromCharCode(...head) === "DICM";
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+/**
+ * What a file is, from its first bytes, whatever it is called: DICOM ("DICM" after the 128-byte
+ * lead-in), JPG, PNG or PDF ("%PDF-" within the first kilobyte, as readers allow). Null for anything else,
+ * DICOM written without its lead-in included: it cannot be recognised, so it cannot be cleaned.
+ */
+async function contentOf(file: Blob): Promise<Content | null> {
+  const head = new Uint8Array(await file.slice(0, 1024).arrayBuffer());
+  if (head.length >= 132 && String.fromCharCode(...head.subarray(128, 132)) === "DICM") return "dcm";
+  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return "jpg";
+  if (PNG_SIGNATURE.every((b, i) => head[i] === b)) return "png";
+  if (String.fromCharCode(...head).includes("%PDF-")) return "pdf";
+  return null;
+}
+
+/** This browser's secret for replacement UIDs (dicomClean.ts sameLengthUid): made once, kept in local storage. */
+const UID_SECRET_KEY = "tanuh.dicomUidSecret";
+let sessionSecret: string | null = null;
+export function uidSecret(
+  storage: Pick<Storage, "getItem" | "setItem"> | undefined = typeof localStorage === "undefined" ? undefined : localStorage,
+): string {
+  try {
+    const kept = storage?.getItem(UID_SECRET_KEY);
+    if (kept) return kept;
+  } catch {
+    // storage blocked: the session's secret below
+  }
+  const fresh = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  try {
+    if (storage) {
+      storage.setItem(UID_SECRET_KEY, fresh);
+      return fresh;
+    }
+  } catch {
+    // storage blocked: the session's secret below
+  }
+  sessionSecret ??= fresh;
+  return sessionSecret;
 }
 
 /**
- * Sends one file to storage. A DICOM file, recognised by its content rather than its name, is first
- * cleaned here in the browser (dicomClean.ts), and that copy is what leaves the computer; it is stored
- * as .dcm. One that cannot be read is refused (DicomRefused) and nothing is sent. A DICOM file added
- * to a report zone is refused (WrongZone).
+ * Sends one file to storage. What the file is comes from its content, not its name, and it is stored
+ * under the extension of what it is. A DICOM file is first cleaned here in the browser (dicomClean.ts),
+ * and that copy is what leaves the computer. One that cannot be read is refused (DicomRefused), a
+ * DICOM file in a report zone too (WrongZone), and anything the zone does not take (WrongType):
+ * nothing is sent for any of them.
  */
 export async function uploadFile(file: File, options: UploadOptions): Promise<Uploaded> {
   const { kind, onProgress, signal, stallMs = STALL_MS } = options;
-  const dicom = await isDicom(file);
-  if (dicom && kind === "document") throw new WrongZone();
-  if (!dicom && extensionOf(file.name) === "dcm") throw new DicomRefused("This is not a DICOM file.");
-  const name = storedFileName(dicom ? "file.dcm" : file.name);
+  const content = await contentOf(file);
+  if (content === "dcm" && kind === "document") throw new WrongZone();
+  if (!content || !TAKES[kind].includes(content)) throw new WrongType(kind);
+  const name = storedFileName(`file.${content}`);
   let body: Blob = file;
   let removed: string[] = [];
-  if (dicom) {
-    const cleaned = cleanDicom(await file.arrayBuffer());
+  if (content === "dcm") {
+    const cleaned = cleanDicom(await file.arrayBuffer(), { uidSecret: uidSecret() });
     body = new Blob([cleaned.bytes as Uint8Array<ArrayBuffer>]);
     removed = cleaned.removed;
   }
@@ -196,7 +242,7 @@ export async function uploadFile(file: File, options: UploadOptions): Promise<Up
   }
 }
 
-/** A refusal with a status becomes UploadRefused; anything else (no connection, cancelled) is passed on. */
+/** A refusal with a status becomes UploadRefused; anything else (no answer, cancelled) is passed on. */
 function refusedOr(err: unknown, step: "link" | "storage"): unknown {
   const status = axios.isAxiosError(err) ? err.response?.status : undefined;
   return status ? new UploadRefused(step, status) : err;
@@ -209,23 +255,73 @@ function refusedOr(err: unknown, step: "link" | "storage"): unknown {
 export function uploadErrorMessage(err: unknown): string | null {
   if (err instanceof UploadCancelled) return null;
   if (err instanceof WrongZone) return "This is a DICOM image. Add it under a mammogram or ultrasound question.";
-  if (err instanceof DicomRefused) return `${err.message} It was not uploaded, because it could not be checked for the patient's details.`;
+  if (err instanceof WrongType) return err.message;
+  if (err instanceof DicomRefused) {
+    return err.headerRead
+      ? `${err.message} It was not uploaded.`
+      : `${err.message} It was not uploaded, because it could not be checked for the patient's details.`;
+  }
   if (err instanceof UploadStalled) return "The upload stopped making progress and was cancelled. Add the file again.";
+  if (err instanceof UploadRefused && err.step === "link" && err.status === 401) {
+    return "Your sign-in has ended. Sign in again, then add the file again.";
+  }
   if (err instanceof UploadRefused) {
     return err.step === "link"
       ? `The server did not accept the upload (error ${err.status}). Add the file again; if it fails again, report it.`
       : `Storage did not accept the file (error ${err.status}). Add the file again; if it fails again, report it.`;
   }
-  if (axios.isAxiosError(err) && !err.response) return "The file could not be sent: there is no connection. Check the connection and add the file again.";
+  // No answer at all: a lost connection, or storage refusing this site's address (CORS), which looks the same here.
+  if (axios.isAxiosError(err) && !err.response) {
+    return "The file could not be sent. Check the connection and add the file again; if it fails again while other pages still load, report it.";
+  }
   return "The file could not be uploaded. Add it again; if it fails again, report it.";
 }
 
-/** What the viewer says when an image cannot be opened: why, and that the file can still be downloaded. */
+/** Fetching a stored file failed: at the server's signing of its link, or at storage. Status null: no answer. */
+export class FetchFailed extends Error {
+  constructor(
+    readonly step: "link" | "storage",
+    readonly status: number | null,
+  ) {
+    super(`${step} failed: ${status ?? "no answer"}`);
+  }
+}
+
+const fetchFailed = (err: unknown, step: "link" | "storage"): FetchFailed =>
+  new FetchFailed(step, axios.isAxiosError(err) ? (err.response?.status ?? null) : null);
+
+/**
+ * A stored file's bytes, through a link signed afresh, fetched without the Avni sign-in header, which
+ * storage would refuse. Fails with FetchFailed, saying which of the two steps failed.
+ */
+export async function fetchStoredFile(link: string): Promise<ArrayBuffer> {
+  evictSignedMediaUrl(link);
+  let signed: string;
+  try {
+    signed = await getSignedMediaUrl(link);
+  } catch (err) {
+    throw fetchFailed(err, "link");
+  }
+  try {
+    return (await axios.get<ArrayBuffer>(signed, { responseType: "arraybuffer" })).data;
+  } catch (err) {
+    throw fetchFailed(err, "storage");
+  }
+}
+
+/** What the viewer says when an image cannot be opened: why, and what to do instead. */
 export function openErrorMessage(err: unknown): string {
   if (err instanceof DicomRefused) return err.message;
-  if (axios.isAxiosError(err) && err.response) {
-    return `Storage did not return the file (error ${err.response.status}). Download the file instead; if that fails too, report it.`;
+  if (err instanceof FetchFailed && err.step === "link") {
+    if (err.status === 401) return "Your sign-in has ended. Sign in again to open the image.";
+    return err.status
+      ? `The server would not give access to the file (error ${err.status}). Try again; if it fails again, report it.`
+      : "The server could not be reached. Check the connection and try again.";
   }
-  if (axios.isAxiosError(err)) return "The image could not be fetched. Check the connection, or download the file instead.";
+  if (err instanceof FetchFailed) {
+    return err.status
+      ? `Storage did not return the file (error ${err.status}). Download the file instead; if that fails too, report it.`
+      : "The image could not be fetched. Check the connection, or download the file instead.";
+  }
   return "The image could not be opened here. Download the file to open it in a DICOM viewer.";
 }

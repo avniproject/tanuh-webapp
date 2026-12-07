@@ -1,13 +1,12 @@
 import { Box, ButtonBase, LinearProgress, Stack, Typography } from "@mui/material";
-import axios from "axios";
 import { lazy, Suspense, useRef, useState } from "react";
 import { getSignedMediaUrl, evictSignedMediaUrl } from "@/api/media";
-import { UPLOAD_HINT, extensionOf, uploadErrorMessage, uploadFile, uploadRefusal } from "@/api/mediaUpload";
+import { UPLOAD_HINT, extensionOf, fetchStoredFile, uploadErrorMessage, uploadFile, uploadRefusal } from "@/api/mediaUpload";
 import type { FieldValue } from "@/forms/engine/answers";
 import type { ElementDef } from "@/forms/engine/formDef";
 import { uploadKindOf } from "@/forms/screen/uploadKind";
 import { describeRemoved } from "@/breast/dicomClean";
-import { failureLine, zoneNote } from "@/forms/screen/uploadNotes";
+import { failureLine, sizeText, zoneNote } from "@/forms/screen/uploadNotes";
 import { withFile, withoutFile, type FieldUpdate } from "@/forms/screen/fieldUpdate";
 import { CR } from "@/theme/tokens";
 
@@ -23,10 +22,6 @@ interface Sending {
   /** Cancels this upload. */
   cancel: AbortController;
 }
-
-/** A file's size in the unit that reads sensibly: a 409-byte report is not "0.0 MB". */
-const sizeText = (bytes: number): string =>
-  bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : bytes >= 1000 ? `${Math.round(bytes / 1000)} KB` : `${bytes} bytes`;
 
 export interface FileFieldProps {
   element: ElementDef;
@@ -45,7 +40,8 @@ export function FileField({ element, value, onChange, disabled, id, onUploading 
   const input = useRef<HTMLInputElement>(null);
   const nextKey = useRef(0);
   const [sending, setSending] = useState<Sending[]>([]);
-  const [problems, setProblems] = useState<string[]>([]);
+  /** Failure lines, one per failed file, each under its own key: two alike failures are two lines. */
+  const [problems, setProblems] = useState<Array<{ key: number; text: string }>>([]);
   // Sizes are known only for files added in this sitting; storage is not asked for the others.
   const [sizes, setSizes] = useState<Record<string, number>>({});
   const [over, setOver] = useState(false);
@@ -55,13 +51,13 @@ export function FileField({ element, value, onChange, disabled, id, onUploading 
   const [viewing, setViewing] = useState<number | null>(null);
 
   /** A failure stays on screen until dismissed, so a later file cannot hide it. */
-  const report = (message: string) => setProblems((p) => (p.includes(message) ? p : [...p, message]));
+  const report = (text: string) => setProblems((p) => [...p, { key: ++nextKey.current, text }]);
 
   const add = (files: File[]) => {
     files.forEach((file, index) => {
-      const refusal = uploadRefusal(file, kind);
+      const refusal = uploadRefusal(file);
       if (refusal) {
-        report(failureLine(index, files.length, refusal));
+        report(failureLine(index, files.length, file.size, refusal));
         return;
       }
       const key = ++nextKey.current;
@@ -80,7 +76,7 @@ export function FileField({ element, value, onChange, disabled, id, onUploading 
         })
         .catch((err: unknown) => {
           const message = uploadErrorMessage(err);
-          if (message) report(failureLine(index, files.length, message));
+          if (message) report(failureLine(index, files.length, file.size, message));
         })
         .finally(() => {
           setSending((s) => s.filter((x) => x.key !== key));
@@ -233,9 +229,9 @@ export function FileField({ element, value, onChange, disabled, id, onUploading 
           </Box>
         ))}
       </Stack>
-      {problems.map((message) => (
-        <Typography key={message} role="alert" sx={{ mt: 0.5, fontFamily: CR.font, fontSize: 13, color: CR.error }}>
-          {message}
+      {problems.map((p) => (
+        <Typography key={p.key} role="alert" sx={{ mt: 0.5, fontFamily: CR.font, fontSize: 13, color: CR.error }}>
+          {p.text}
         </Typography>
       ))}
       {problems.length > 0 && (
@@ -247,12 +243,7 @@ export function FileField({ element, value, onChange, disabled, id, onUploading 
         <Suspense fallback={null}>
           <DicomViewer
             title={`${element.name} · file ${viewing + 1}`}
-            // Signed afresh at the click, and fetched without the Avni sign-in header, which storage would refuse.
-            load={async () => {
-              evictSignedMediaUrl(links[viewing]);
-              const signed = await getSignedMediaUrl(links[viewing]);
-              return (await axios.get<ArrayBuffer>(signed, { responseType: "arraybuffer" })).data;
-            }}
+            load={() => fetchStoredFile(links[viewing])}
             onClose={() => setViewing(null)}
           />
         </Suspense>

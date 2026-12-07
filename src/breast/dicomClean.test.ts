@@ -24,7 +24,7 @@ const join = (...parts: Uint8Array[]) => {
   return out;
 };
 const even = (b: Uint8Array) => (b.length % 2 ? join(b, ascii(" ")) : b);
-const LONG = new Set(["OB", "OW", "SQ", "UN", "UT"]);
+const LONG = new Set(["OB", "OD", "OF", "OL", "OV", "OW", "SQ", "SV", "UC", "UN", "UR", "UT", "UV"]);
 function field(f: Field, explicit: boolean): Uint8Array {
   const tag = join(u16(f.tag[0]), u16(f.tag[1]));
   if (f.vr === "UN" && f.items) {
@@ -306,6 +306,56 @@ describe("cleanDicom", () => {
     expect(() => cleanDicom(odd)).not.toThrow();
   });
 
+  describe("UIDs", () => {
+    const uids = (bytes: Uint8Array) => [...new TextDecoder("latin1").decode(bytes).matchAll(/[0-9]+(\.[0-9]+)+/g)].map((m) => m[0]);
+
+    it("keeps a UID the de-identification profile does not replace: a maker's own SOP class, a coding scheme", () => {
+      const sopClass = "1.3.12.2.1107.5.9.1";
+      const scheme = "2.16.840.1.113883.6.96";
+      const file = dicom(
+        [
+          { tag: [0x0008, 0x0016], vr: "UI", value: sopClass },
+          { tag: [0x0008, 0x010c], vr: "UI", value: scheme },
+          { tag: [0x0008, 0x0018], vr: "UI", value: "1.3.12.2.1107.5.2.43.67012.2023111512345612345" },
+        ],
+        true,
+        undefined,
+        { meta: [{ tag: [0x0002, 0x0002], vr: "UI", value: sopClass }] },
+      );
+      const after = uids(cleanDicom(file).bytes);
+      expect(after.filter((u) => u === sopClass)).toHaveLength(2); // preface and header still agree
+      expect(after).toContain(scheme);
+      expect(after.join(" ")).not.toContain("2023111512345612345");
+    });
+
+    it("replaces a UID in a maker's private field", () => {
+      const file = dicom([{ tag: [0x0029, 0x0010], vr: "LO", value: "ACME" }, { tag: [0x0029, 0x1020], vr: "UI", value: "1.2.392.200036.9125.20231115" }], true);
+      expect(uids(cleanDicom(file).bytes).join(" ")).not.toContain("20231115");
+    });
+
+    it("leaves a file it already cleaned as it is", () => {
+      const file = dicom([fields()[0], { tag: [0x0020, 0x000d], vr: "UI", value: "1.2.392.200036.9125.2.20231115" }], true);
+      const once = cleanDicom(file, { uidSecret: "s" }).bytes;
+      expect([...cleanDicom(once, { uidSecret: "s" }).bytes]).toEqual([...once]);
+    });
+
+    it("mixes in the browser's secret, so a replacement cannot be rebuilt by guessing the original", () => {
+      const file = dicom([fields()[0], { tag: [0x0020, 0x000d], vr: "UI", value: "1.2.392.200036.9125.2.20231115" }], true);
+      const study = (secret: string) => uids(cleanDicom(file, { uidSecret: secret }).bytes).find((u) => u.startsWith("2.25."));
+      expect(study("one")).toBe(study("one"));
+      expect(study("one")).not.toBe(study("two"));
+    });
+  });
+
+  it("blanks the stations' network addresses in the preface", () => {
+    const file = dicom([fields()[0]], true, undefined, {
+      meta: [0x0026, 0x0027, 0x0028].map((e) => ({ tag: [0x0002, e] as [number, number], vr: "UR", value: `dicom://10.0.0.${e}:104` })),
+    });
+    const { bytes, removed } = cleanDicom(file);
+    expect(has(bytes, "10.0.0.")).toBe(false);
+    expect(removed).toContain("machine");
+  });
+
   it("replaces a UID the same way in two files, so files of one study still belong together", () => {
     const study = { tag: [0x0020, 0x000d] as [number, number], vr: "UI", value: "1.2.392.200036.9125.2.20231115" };
     const a = cleanDicom(dicom([fields()[0], study], true)).bytes;
@@ -313,6 +363,40 @@ describe("cleanDicom", () => {
     const uid = (bytes: Uint8Array) => new TextDecoder("latin1").decode(bytes).match(/2\.25\.[0-9.]+/)?.[0];
     expect(uid(a)).toBeDefined();
     expect(uid(a)).toBe(uid(b));
+  });
+
+  describe("a value that looks like a sub-record but is malformed", () => {
+    // Its item claims more than the value holds, or never closes. Reading it as a sub-record would walk
+    // into the real fields after it; whatever happens to the value, nothing outside it may change.
+    const item = (length: number) => join(u16(0xfffe), u16(0xe000), u32(length));
+    const cases: Array<[string, Field]> = [
+      ["a private value whose item runs past it", { tag: [0x0029, 0x1010], vr: "LO", value: item(64) }],
+      ["a private value whose item never closes", { tag: [0x0029, 0x1010], vr: "LO", value: item(0xffffffff) }],
+      ["a listed sub-record whose item runs past it", { tag: [0x0010, 0x1002], vr: "LO", value: item(64) }],
+    ];
+    for (const [name, odd] of cases) {
+      it(`leaves every byte outside it as it was: ${name} (implicit)`, () => {
+        const rows: Field = { tag: [0x0028, 0x0010], vr: "US", value: u16(8) };
+        const file = dicom([{ tag: [0x0029, 0x0010], vr: "LO", value: "ACME" }, odd, rows], false);
+        // The odd field's own tag, as written (little-endian group, then element); its value starts 8 bytes on.
+        const [g, e] = odd.tag;
+        const oddAt = file.findIndex((_, i) => file[i] === (g & 0xff) && file[i + 1] === g >> 8 && file[i + 2] === (e & 0xff) && file[i + 3] === e >> 8 && i >= 132) + 8;
+        expect(oddAt).toBeGreaterThan(132);
+        const { bytes } = cleanDicom(file);
+        const after = oddAt + 8; // the odd value is 8 bytes; everything from here on must be untouched
+        expect([...bytes.subarray(after)]).toEqual([...file.subarray(after)]);
+      });
+    }
+  });
+
+  it("cleans a compressed picture whose pieces run to the end of the file without a closing marker", () => {
+    // Some writers stop after the last piece. The pieces are kept as they were; the fields before them are cleaned.
+    const pieces = join(u16(0x7fe0), u16(0x0010), ascii("OB"), u16(0), u32(0xffffffff), u16(0xfffe), u16(0xe000), u32(0), u16(0xfffe), u16(0xe000), u32(PICTURE.length), PICTURE);
+    const head = dicom(fields(), true, "1.2.840.10008.1.2.4.90");
+    const file = join(head.subarray(0, head.length - (12 + PICTURE.length)), pieces);
+    const { bytes } = cleanDicom(file);
+    expect(has(bytes, "LAKSHMI")).toBe(false);
+    expect([...bytes.subarray(bytes.length - PICTURE.length)]).toEqual([...PICTURE]);
   });
 
   it("reports nothing removed for a file that was already clean", () => {
@@ -329,7 +413,7 @@ describe("cleanDicom", () => {
     const file = dicom(fields(), false);
     expect(() => cleanDicom(file.subarray(0, file.length - PICTURE.length - 20))).toThrow(DicomRefused);
     const noPicture = join(new Uint8Array(128), ascii("DICM"), field({ tag: [0x0002, 0x0010], vr: "UI", value: "1.2.840.10008.1.2" }, true), field(fields()[0], false));
-    expect(() => cleanDicom(noPicture)).toThrow(/no picture/);
+    expect(() => cleanDicom(noPicture)).toThrow(/no image/);
   });
 
   it("refuses the two storage forms it cannot read", () => {

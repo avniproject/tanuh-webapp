@@ -33,7 +33,8 @@ export interface Draft {
  */
 export function restorableDraft(kept: Draft | null, savedLastModified: string | null | undefined): Draft | null {
   if (!kept) return null;
-  if (!savedLastModified) return kept;
+  // No saved form: a copy begun on none is shown; one begun on a saved form that is now gone is not.
+  if (!savedLastModified) return kept.basedOn ? null : kept;
   return kept.basedOn === savedLastModified ? kept : null;
 }
 

@@ -90,11 +90,14 @@ const fields = new Map(); // tag → { name, vr, category, source }
 const masked = []; // { mask, value, name, vr, category }
 let standardRows = 0;
 let uidRows = 0;
+const replaceUids = []; // the rows whose Basic Profile action is "U": UIDs to replace
 for (const [name, tagText, , , basic] of tableRows(part15, "table_E.1-1")) {
   if (!name || !tagText || !basic) continue;
   standardRows++;
   if (basic === "U") {
     uidRows++;
+    const uidTag = tagOf(tagText);
+    if (uidTag !== null) replaceUids.push(uidTag);
     continue;
   }
   const tag = tagOf(tagText);
@@ -201,6 +204,11 @@ export const SEQUENCE_TAGS = { has: (tag: number): boolean => standardVr(tag) ==
 
 /** Every standard field holding a UID. These are never blanked: a UID cannot be shortened in place. */
 export const UID_TAGS = { has: (tag: number): boolean => standardVr(tag) === "UI" };
+
+/** The UIDs the profile replaces (action "U" in Table E.1-1): those that name one study, series, image or device. */
+export const REPLACE_UID_TAGS: ReadonlySet<number> = new Set<number>([
+${[...new Set(replaceUids)].sort((a, b) => a - b).map((tag) => `  ${hex(tag)},`).join("\n")}
+]);
 `;
 writeFileSync(OUT, out);
 console.log(

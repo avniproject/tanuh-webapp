@@ -420,7 +420,7 @@ export function AvniForm({
         )}
         {attempted && missing.length > 0 && (
           <Alert severity="error" sx={{ mb: 1.25 }}>
-            {missing.length} required {missing.length === 1 ? "answer is" : "answers are"} missing. They are marked in the form.
+            {missing.length === 1 ? "1 required answer is missing. It is marked in the form." : `${missing.length} required answers are missing. They are marked in the form.`}
           </Alert>
         )}
         <Stack direction={{ xs: "column", sm: "row" }} spacing={2} alignItems={{ sm: "center" }}>

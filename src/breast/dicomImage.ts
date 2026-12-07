@@ -5,8 +5,8 @@
 // with a plain reason, and the file can still be downloaded.
 //
 // What the file says about showing the image is followed where this viewer can: the window (top-level
-// or an enhanced file's shared frame settings), the rescale, Bits Stored and the sigmoid display
-// function. A display table (VOI LUT Sequence) is not applied, and the viewer says so.
+// or an enhanced file's shared frame settings), the rescale, Bits Stored and High Bit, and the sigmoid
+// display function. A display table (VOI LUT Sequence) is not applied, and the viewer says so.
 import { DicomRefused, EXPLICIT_LITTLE_ENDIAN, IMPLICIT_LITTLE_ENDIAN, dicomText, walkDicom } from "./dicomParse";
 
 export interface DicomImage {
@@ -18,6 +18,8 @@ export interface DicomImage {
   pixels: Uint8Array | Uint16Array | Int16Array;
   /** How many of each value's bits are the image (Bits Stored); the rest are ignored. */
   bitsStored: number;
+  /** How far up the stored bits sit in each value: High Bit + 1 − Bits Stored, 0 when they start at the bottom. */
+  shift: number;
   /** Values are signed numbers (Pixel Representation 1). */
   signed: boolean;
   /** Stored value × slope + intercept is the value the window applies to. */
@@ -49,6 +51,7 @@ const TAG = {
   columns: 0x00280011,
   bitsAllocated: 0x00280100,
   bitsStored: 0x00280101,
+  highBit: 0x00280102,
   signed: 0x00280103,
   windowCenter: 0x00281050,
   windowWidth: 0x00281051,
@@ -56,7 +59,7 @@ const TAG = {
   slope: 0x00281053,
   curve: 0x00281056,
 } as const;
-const NUMBERS = new Set<number>([TAG.rows, TAG.columns, TAG.bitsAllocated, TAG.bitsStored, TAG.signed, TAG.samples]);
+const NUMBERS = new Set<number>([TAG.rows, TAG.columns, TAG.bitsAllocated, TAG.bitsStored, TAG.highBit, TAG.signed, TAG.samples]);
 const TEXTS = new Set<number>([TAG.photometric, TAG.frames, TAG.windowCenter, TAG.windowWidth, TAG.intercept, TAG.slope, TAG.curve]);
 /** Settings an enhanced file keeps in its frame groups rather than at the top. */
 const FRAME_SETTINGS = new Set<number>([TAG.windowCenter, TAG.windowWidth, TAG.intercept, TAG.slope, TAG.curve]);
@@ -72,11 +75,11 @@ function firstNumber(text: string | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-/** A stored value with only its Bits Stored kept, sign-extended for signed images. */
-export function storedValue(v: number, bitsStored: number, signed: boolean): number {
+/** A stored value with only its Bits Stored kept, taken from where High Bit puts them, sign-extended for signed images. */
+export function storedValue(v: number, bitsStored: number, signed: boolean, shift = 0): number {
   if (bitsStored >= 16) return v;
   const mask = (1 << bitsStored) - 1;
-  const raw = (v & 0xffff) & mask;
+  const raw = ((v & 0xffff) >> shift) & mask;
   return signed && raw & (1 << (bitsStored - 1)) ? raw - (1 << bitsStored) : raw;
 }
 
@@ -89,7 +92,7 @@ export function readDicomImage(input: ArrayBuffer | Uint8Array): DicomImage {
   let displayTable = false;
   const layout = walkDicom(bytes, ({ tag, start, length, depth, within, meta }) => {
     if (meta) return;
-    if (within[0] === VOI_LUT_SEQUENCE) displayTable = true;
+    if (within.includes(VOI_LUT_SEQUENCE)) displayTable = true;
     if (depth !== 0) {
       // An enhanced file's window and rescale: from the shared frame groups, else the first frame's.
       const group = within[0];
@@ -155,12 +158,15 @@ export function readDicomImage(input: ArrayBuffer | Uint8Array): DicomImage {
   }
   const signed = numbers.get(TAG.signed) === 1;
   const bitsStored = Math.min(bits, numbers.get(TAG.bitsStored) || bits);
+  // High Bit is normally Bits Stored − 1 (bits at the bottom); one that would push them past the value is ignored.
+  const highBit = numbers.get(TAG.highBit) ?? bitsStored - 1;
+  const shift = highBit >= bitsStored - 1 && highBit < bits ? highBit + 1 - bitsStored : 0;
   // A coarse pass is enough for the range: every 7th pixel of a 28-million-pixel image, across every frame.
   let min = Infinity;
   let max = -Infinity;
   const stride = Math.max(1, Math.floor(count / 4_000_000));
   for (let i = 0; i < count; i += stride) {
-    const v = storedValue(pixels[i], bitsStored, signed);
+    const v = storedValue(pixels[i], bitsStored, signed, shift);
     if (v < min) min = v;
     if (v > max) max = v;
   }
@@ -178,7 +184,7 @@ export function readDicomImage(input: ArrayBuffer | Uint8Array): DicomImage {
     notes.push("The file carries its own display table, which is not applied here; brightness is set from the image's values.");
   }
   const curve = (setting(TAG.curve) ?? "").trim().toUpperCase() === "SIGMOID" ? "SIGMOID" : "LINEAR";
-  return { rows, columns, frames, pixels, bitsStored, signed, slope, intercept, inverted: photometric === "MONOCHROME1", window, curve, range, notes };
+  return { rows, columns, frames, pixels, bitsStored, shift, signed, slope, intercept, inverted: photometric === "MONOCHROME1", window, curve, range, notes };
 }
 
 /** What part of the picture a canvas shows: the picture pixel at the canvas's centre, and canvas pixels per picture pixel. */
@@ -209,7 +215,7 @@ export function renderDicom(
   /** Which frame of a file holding several, counted from 0. */
   frame = 0,
 ): void {
-  const { rows, columns, pixels, slope, intercept, bitsStored, signed, curve } = image;
+  const { rows, columns, pixels, slope, intercept, bitsStored, shift, signed, curve } = image;
   const first = Math.min(Math.max(0, Math.floor(frame)), image.frames - 1) * rows * columns;
   const low = window.center - window.width / 2;
   const gain = 255 / Math.max(window.width, 1e-6);
@@ -231,7 +237,7 @@ export function renderDicom(
     for (let x = 0; x < width; x++) {
       let grey = 0;
       if (inside && sx[x] >= 0) {
-        const value = storedValue(pixels[base + sx[x]], bitsStored, signed) * slope + intercept;
+        const value = storedValue(pixels[base + sx[x]], bitsStored, signed, shift) * slope + intercept;
         if (curve === "SIGMOID") {
           grey = 255 / (1 + Math.exp((-4 * (value - window.center)) / Math.max(window.width, 1e-6)));
         } else {

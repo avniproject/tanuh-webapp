@@ -38,7 +38,7 @@ type Step = "responses" | ClinicianFormKey;
 /** Where the screening answers come from, and that the clinician only reads them. */
 const SCREENING_SOURCE = "Read only · from the TANUH SAMVIT app";
 
-function Crumbs({ caseId }: { caseId: string }) {
+function Crumbs({ caseId }: { caseId: string | null }) {
   return (
     <Stack component="nav" aria-label="Breadcrumb" direction="row" spacing={1} sx={{ mb: 2, fontFamily: CR.font, fontSize: 14 }}>
       <Box component={RouterLink} to={BREAST_HOME} sx={{ color: CR.heading, fontWeight: 500, textDecoration: "none", "&:hover": { textDecoration: "underline" } }}>
@@ -62,7 +62,7 @@ function ModelPanel({ woman }: { woman: WomanCase }) {
   return (
     <Box>
       <Typography component="h3" sx={{ mb: 0.5, fontFamily: CR.font, fontSize: 16, fontWeight: 600, color: CR.heading }}>
-        Risk and referral · calculated from the screening answers
+        Risk and referral · from the screening
       </Typography>
       <Line label="Risk class" text={<RiskPill risk={riskClassOf(obs)} />} />
       <Line label="Risk probability" text={typeof probability === "number" ? `${(probability * 100).toFixed(1)}%` : "Not calculated"} />
@@ -154,7 +154,7 @@ export function BreastWomanPage() {
   if (loadError) {
     return (
       <Box sx={crText}>
-        <Crumbs caseId="" />
+        <Crumbs caseId={null} />
         <Card sx={{ p: 4 }}>
           <Alert severity="error">This case could not be opened: {loadError}</Alert>
           <Box sx={{ mt: 2 }}>
@@ -175,7 +175,13 @@ export function BreastWomanPage() {
   const obs = woman.screening.observations ?? {};
   const encounterId = typeof obs[BREAST_OBS.encounterId] === "string" ? (obs[BREAST_OBS.encounterId] as string) : "";
   // The screening's own number in full, as the list shows it (the oral screens' Case ID).
-  const caseId = encounterId || woman.subject.ID.slice(0, 8);
+  // The screening's own number; none is recorded on some, and an internal id is not shown in its place.
+  const caseId = encounterId || null;
+  // Unsaved changes to a saved clinician assessment: marking the case complete saves that visit, after
+  // which this browser's copy no longer counts (drafts.ts, restorableDraft). It waits for an Update first.
+  const clinicianUnsaved =
+    !!woman.submitted.clinician &&
+    restorableDraft(loadDraft(window.localStorage, scope, screeningUuid, "clinician"), woman.submitted.clinician.audit?.["Last modified at"]) !== null;
   const hospital = placeName(obs[BREAST_OBS.facility]) ?? (obs[BREAST_OBS.otherFacility] as string | undefined) ?? null;
   const screenedBy = woman.screening.audit?.["Created by"];
   const screenedOn = format(new Date(woman.screening["Encounter date time"]!), "d MMM yyyy");
@@ -215,7 +221,7 @@ export function BreastWomanPage() {
   // is recorded on the clinician assessment, with who said so and when.
   const markComplete = async () => {
     const visit = woman.submitted.clinician;
-    if (!visit || stillPending > 0) return;
+    if (!visit || stillPending > 0 || clinicianUnsaved) return;
     setSubmitting(true);
     setError(null);
     setNotice(null);
@@ -229,10 +235,10 @@ export function BreastWomanPage() {
         },
       });
       invalidateEncounterSweeps();
-      setNotice(`Case ${caseId} marked complete.`);
+      setNotice(caseId ? `Case ${caseId} marked complete.` : "Case marked complete.");
       reloadCase();
     } catch {
-      setError("The case could not be marked complete. Check the connection and try again.");
+      setError("The case could not be marked complete. Nothing was changed. Try again; if it fails again, report it.");
     } finally {
       setSubmitting(false);
     }
@@ -333,12 +339,17 @@ export function BreastWomanPage() {
         savedNote={
           submitted
             ? `${status === "submitted" ? "Submitted" : "Draft"}${by ? ` · last change by ${by}` : ""}${
-                kept ? ` · unsaved changes from ${format(new Date(kept.savedAt), "d MMM yyyy, HH:mm")} restored` : ""
+                // "restored" only for a copy found on opening; one written as she types is kept, not restored.
+                kept
+                  ? saved
+                    ? " · unsaved changes kept in this browser"
+                    : ` · unsaved changes from ${format(new Date(kept.savedAt), "d MMM yyyy, HH:mm")} restored`
+                  : ""
               }`
             : saved
-              ? "Not yet saved · kept in this browser"
+              ? "Not yet saved · kept in this browser until you sign out"
               : kept
-                ? `Not yet saved · kept in this browser · last change ${format(new Date(kept.savedAt), "d MMM yyyy, HH:mm")}`
+                ? `Not yet saved · kept in this browser until you sign out · last change ${format(new Date(kept.savedAt), "d MMM yyyy, HH:mm")}`
                 : null
         }
         // A submitted form is updated, never turned back into a draft, so it offers no draft button.
@@ -406,7 +417,7 @@ export function BreastWomanPage() {
         <Stack direction="row" alignItems="center" spacing={1.5} sx={{ flexWrap: "wrap", rowGap: 1 }}>
           <BackButton onBack={goBack} />
           <Typography variant="h5" component="h1" sx={{ fontWeight: 700 }}>
-            Case {caseId}
+            {caseId ? `Case ${caseId}` : "Case ID not recorded"}
           </Typography>
           <RiskPill risk={riskClassOf(obs)} />
           {hospital && <Pill tone="idle">Referred to {hospital}</Pill>}
@@ -456,7 +467,7 @@ export function BreastWomanPage() {
           {!completed && (
             <PillButton
               variant={stillPending ? "outlined" : "filled"}
-              disabled={stillPending > 0 || submitting || uploading > 0 || !woman.submitted.clinician}
+              disabled={stillPending > 0 || submitting || uploading > 0 || !woman.submitted.clinician || clinicianUnsaved}
               onClick={() => void markComplete()}
             >
               Mark case complete
@@ -471,7 +482,9 @@ export function BreastWomanPage() {
                 }. The forms can still be updated.`
               : stillPending
                 ? `${stillPending} ${stillPending === 1 ? "item" : "items"} pending. Mark case complete is available once nothing is pending.`
-                : "Nothing pending. Mark the case complete to move it to Completed cases."}
+                : clinicianUnsaved
+                  ? "The clinician assessment has changes not yet saved. Update it, then mark the case complete."
+                  : "Nothing pending. Mark the case complete to move it to Completed cases."}
           </Typography>
         </Stack>
         {error && step === "responses" && (
