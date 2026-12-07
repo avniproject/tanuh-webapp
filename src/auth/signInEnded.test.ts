@@ -7,6 +7,6 @@ describe("signInEnded", () => {
     expect(signInEnded({ isAxiosError: true, response: { status: 401 } })).toBe(true);
     expect(signInEnded({ isAxiosError: true, response: { status: 403 } })).toBe(false);
     expect(signInEnded(new Error("x"))).toBe(false);
-    expect(SIGN_IN_ENDED).toBe("Your sign-in has ended. Reload this page and sign in again.");
+    expect(SIGN_IN_ENDED).toBe("Your sign-in has ended. Reload this page and sign in again. Do not use Sign out: it deletes forms not yet saved.");
   });
 });

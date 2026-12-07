@@ -2,10 +2,11 @@ import type { UploadKind } from "@/api/mediaUpload";
 
 // PE-317: what an upload zone tells the person uploading. Each sentence is what the code does:
 // DICOM files are cleaned in the browser (src/breast/dicomClean.ts, following DICOM PS3.15's Basic
-// Profile); every other file goes up byte for byte (src/api/mediaUpload.ts).
+// Profile); every other file goes up byte for byte (src/api/mediaUpload.ts). A compressed main image
+// is kept byte for byte (dicomParse.ts fragments), so text stored inside it is not removed.
 
 const DICOM =
-  "Before upload, the patient's name and identifiers, dates, the hospital, staff and device details, descriptions and the manufacturer's private data are blanked in each DICOM file. Technical identifiers (UIDs) for the study, series, image and device are replaced with new ones; the device's make, model and software version remain. Check that no name or ID is printed on the image itself.";
+  "Before upload, the patient's name and identifiers, dates, the hospital, staff and device details, descriptions and the manufacturer's private data are blanked in each DICOM file. Technical identifiers (UIDs) for the study, series, image and device are replaced with new ones; the device's make, model and software version remain. Check that no name or ID is printed on the image itself. Text stored inside a compressed image is not removed.";
 const SCAN_PICTURES = "JPG and PNG files are uploaded as they are: remove any name or ID shown on the image before uploading.";
 const DOCUMENTS =
   "PDF, JPG and PNG files are uploaded as they are. Upload only files from which the patient's name and hospital ID have been removed.";

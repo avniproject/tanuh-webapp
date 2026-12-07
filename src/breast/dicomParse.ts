@@ -122,10 +122,11 @@ export function walkDicom(bytes: Uint8Array, visit: (element: DicomElement) => v
   };
 
   /**
-   * A compressed picture's pieces, skipped unread. Returns the position after their closing marker; a
-   * file that ends without one may be cut short between two pieces, and is refused.
+   * A compressed picture's pieces, skipped unread; each piece's bytes are handed to `piece` when given.
+   * Returns the position after their closing marker; a file that ends without one may be cut short
+   * between two pieces, and is refused.
    */
-  const fragments = (pos: number): number => {
+  const fragments = (pos: number, piece?: (start: number, length: number) => void): number => {
     for (;;) {
       const tag = tagAt(pos);
       need(pos, 8);
@@ -133,6 +134,7 @@ export function walkDicom(bytes: Uint8Array, visit: (element: DicomElement) => v
       if (tag === SEQUENCE_END) return pos + 8;
       if (tag !== ITEM || length === UNDEFINED) refuse("This DICOM file has a layout that cannot be read.");
       need(pos + 8, length);
+      if (piece && length > 0) piece(pos + 8, length);
       pos = pos + 8 + length;
     }
   };
@@ -177,8 +179,12 @@ export function walkDicom(bytes: Uint8Array, visit: (element: DicomElement) => v
       }
       const { start, length, vr } = header(pos, explicit);
       if (tag === PIXEL_DATA && length === UNDEFINED) {
-        // A compressed picture, the file's own or an icon's: its pieces are skipped unread.
-        const after = fragments(start);
+        // A compressed picture. The file's own is skipped unread. One inside a sub-record (a thumbnail)
+        // is not the image: each piece is visited like a value, so the cleaner can blank it.
+        const after =
+          within.length === 0
+            ? fragments(start)
+            : fragments(start, (at, size) => emit({ tag, start: at, length: size, vr: "OB", depth: within.length, within }));
         if (within.length === 0) picture = { start, length: null, end: after };
         pos = after;
         continue;

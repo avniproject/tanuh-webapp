@@ -15,4 +15,4 @@ export function signInEnded(err: unknown): boolean {
 }
 
 /** The line for a page that could not load because the sign-in ended. A reload keeps unsaved forms; Sign out does not. */
-export const SIGN_IN_ENDED = "Your sign-in has ended. Reload this page and sign in again.";
+export const SIGN_IN_ENDED = "Your sign-in has ended. Reload this page and sign in again. Do not use Sign out: it deletes forms not yet saved.";

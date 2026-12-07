@@ -489,6 +489,18 @@ describe("cleanDicom", () => {
     });
   });
 
+  it("blanks a compressed thumbnail inside the icon field, and leaves the main image as it was", () => {
+    // A thumbnail is not the image: the profile removes the whole icon field, comment segments and all.
+    const thumb = join(ascii("JPEGCOMMENT:SHARMA^LAKSHMI"), new Uint8Array(6));
+    const pieces = join(u16(0x7fe0), u16(0x0010), u32(0xffffffff), u16(0xfffe), u16(0xe000), u32(0), u16(0xfffe), u16(0xe000), u32(thumb.length), thumb, u16(0xfffe), u16(0xe0dd), u32(0));
+    const icon = join(u16(0x0088), u16(0x0200), u32(0xffffffff), u16(0xfffe), u16(0xe000), u32(0xffffffff), pieces, u16(0xfffe), u16(0xe00d), u32(0), u16(0xfffe), u16(0xe0dd), u32(0));
+    const file = dicom([fields()[0], { tag: [0x0088, 0x0200], vr: "", value: "", raw: icon }], false);
+    const { bytes } = cleanDicom(file);
+    expect(has(bytes, "LAKSHMI")).toBe(false);
+    expect(pictureAt(bytes)).toBe(pictureAt(file));
+    expect([...bytes.subarray(bytes.length - PICTURE.length)]).toEqual([...PICTURE]);
+  });
+
   it("replaces a UID written with a leading space on the upload path, keeping its place", async () => {
     const study = "1.2.392.200036.9125.2.20231115";
     const file = dicom([fields()[0], { tag: [0x0020, 0x000d], vr: "UI", value: ` ${study}` }], true);

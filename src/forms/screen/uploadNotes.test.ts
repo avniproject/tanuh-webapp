@@ -10,6 +10,8 @@ describe("zoneNote", () => {
     expect(note).toMatch(/UIDs\) for the study, series, image and device are replaced with new ones/);
     expect(note).toMatch(/make, model and software version remain/);
     expect(note).toMatch(/printed on the image itself/);
+    // Compressed image data is kept byte for byte (dicomParse.ts fragments), text inside it included.
+    expect(note).toMatch(/Text stored inside a compressed image is not removed\./);
     expect(note).not.toMatch(/\bher\b|woman|picture/i);
   });
 

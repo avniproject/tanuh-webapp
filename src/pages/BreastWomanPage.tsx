@@ -159,7 +159,12 @@ export function BreastWomanPage() {
         <Card sx={{ p: 4 }}>
           <Alert severity="error">{loadError}</Alert>
           <Box sx={{ mt: 2 }}>
-            <PillButton onClick={() => setReload((n) => n + 1)}>Try again</PillButton>
+            {/* After an ended sign-in only a reload helps: it goes to the sign-in form and keeps unsaved forms. */}
+            {loadError === SIGN_IN_ENDED ? (
+              <PillButton onClick={() => window.location.reload()}>Reload</PillButton>
+            ) : (
+              <PillButton onClick={() => setReload((n) => n + 1)}>Try again</PillButton>
+            )}
           </Box>
         </Card>
       </Box>
