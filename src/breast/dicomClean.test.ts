@@ -27,6 +27,18 @@ const even = (b: Uint8Array) => (b.length % 2 ? join(b, ascii(" ")) : b);
 const LONG = new Set(["OB", "OW", "SQ", "UN", "UT"]);
 function field(f: Field, explicit: boolean): Uint8Array {
   const tag = join(u16(f.tag[0]), u16(f.tag[1]));
+  if (f.vr === "UN" && f.items) {
+    // A sub-record a system did not recognise: written as UN of undefined length, its items in the implicit format.
+    const body = join(
+      ...f.items.map((item) =>
+        join(u16(0xfffe), u16(0xe000), u32(0xffffffff), ...item.map((x) => field(x, false)), u16(0xfffe), u16(0xe00d), u32(0)),
+      ),
+      u16(0xfffe),
+      u16(0xe0dd),
+      u32(0),
+    );
+    return join(tag, ascii("UN"), u16(0), u32(0xffffffff), body);
+  }
   if (f.vr === "SQ" && f.defined) {
     const body = join(
       ...(f.items ?? []).map((item) => {
@@ -53,11 +65,22 @@ function field(f: Field, explicit: boolean): Uint8Array {
   return LONG.has(f.vr) ? join(tag, ascii(f.vr), u16(0), u32(value.length), value) : join(tag, ascii(f.vr), u16(value.length), value);
 }
 const PICTURE = Uint8Array.from({ length: 64 }, (_, i) => (i * 7) % 256);
-function dicom(fields: Field[], explicit: boolean, syntax = explicit ? "1.2.840.10008.1.2.1" : "1.2.840.10008.1.2"): Uint8Array {
-  const preface = field({ tag: [0x0002, 0x0010], vr: "UI", value: syntax }, true);
-  const body = join(...fields.map((f) => field(f, explicit)), field({ tag: [0x7fe0, 0x0010], vr: "OW", value: PICTURE }, explicit));
-  return join(new Uint8Array(128), ascii("DICM"), preface, body);
+function dicom(
+  fields: Field[],
+  explicit: boolean,
+  syntax = explicit ? "1.2.840.10008.1.2.1" : "1.2.840.10008.1.2",
+  /** Fields after the picture, more preface fields, and what the 128-byte lead-in holds. */
+  extra: { after?: Field[]; meta?: Field[]; preamble?: Uint8Array } = {},
+): Uint8Array {
+  const preface = join(field({ tag: [0x0002, 0x0010], vr: "UI", value: syntax }, true), ...(extra.meta ?? []).map((f) => field(f, true)));
+  const picture = field({ tag: [0x7fe0, 0x0010], vr: "OW", value: PICTURE }, explicit);
+  const body = join(...fields.map((f) => field(f, explicit)), picture, ...(extra.after ?? []).map((f) => field(f, explicit)));
+  const lead = new Uint8Array(128);
+  if (extra.preamble) lead.set(extra.preamble);
+  return join(lead, ascii("DICM"), preface, body);
 }
+/** The picture's bytes, wherever they sit in the file. */
+const pictureAt = (bytes: Uint8Array) => bytes.findIndex((_, i) => PICTURE.every((b, j) => bytes[i + j] === b));
 const NAME = "SHARMA^LAKSHMI^DEVI^^";
 const fields = (): Field[] => [
   { tag: [0x0008, 0x0060], vr: "CS", value: "CR" },
@@ -97,7 +120,7 @@ describe("cleanDicom", () => {
       expect(removed).toEqual(["her details"]);
     });
 
-    it(`blanks the dates and her sex, and leaves the UIDs (${format})`, () => {
+    it(`blanks the dates and her sex (${format})`, () => {
       const file = dicom(
         [
           { tag: [0x0008, 0x0018], vr: "UI", value: "1.2.826.0.1.3680043.8.498.77" },
@@ -110,26 +133,125 @@ describe("cleanDicom", () => {
       const { bytes, removed } = cleanDicom(file);
       expect(has(bytes, "20261204")).toBe(false);
       expect(has(bytes, "101500")).toBe(false);
-      expect(has(bytes, "1.2.826.0.1.3680043.8.498.77")).toBe(true);
       expect(removed.sort()).toEqual(["dates", "her details"]);
     });
 
-    it(`blanks a manufacturer's private text, keeps its name tag and its binary values (${format})`, () => {
-      const binary = Uint8Array.of(0, 1, 2, 255, 254, 7);
+    it(`replaces each UID with a new one of the same length, the same everywhere, and keeps the standard's own (${format})`, () => {
+      const sop = "1.3.12.2.1107.5.2.43.67012.2023111512345612345";
       const file = dicom(
         [
+          { tag: [0x0008, 0x0016], vr: "UI", value: "1.2.840.10008.5.1.4.1.1.1.2" },
+          { tag: [0x0008, 0x0018], vr: "UI", value: sop },
+          { tag: [0x0020, 0x000d], vr: "UI", value: "1.2.392.200036.9125.2.20231115" },
+          {
+            tag: [0x0008, 0x1140],
+            vr: "SQ",
+            value: "undefined-sequence",
+            items: [[{ tag: [0x0008, 0x1155], vr: "UI", value: sop }]],
+          },
+        ],
+        explicit,
+        undefined,
+        { meta: [{ tag: [0x0002, 0x0003], vr: "UI", value: sop }] },
+      );
+      const { bytes } = cleanDicom(file);
+      const text = new TextDecoder("latin1").decode(bytes);
+      expect(text).not.toContain("2023111512345612345");
+      expect(text).not.toContain("20231115");
+      expect(text).toContain("1.2.840.10008.5.1.4.1.1.1.2"); // the SOP class: the standard's, kept
+      expect(text).toContain("1.2.840.10008.1.2"); // the transfer syntax, kept
+      const replaced = [...text.matchAll(/2\.25\.[0-9.]+/g)].map((m) => m[0]);
+      // The SOP Instance UID appears three times (preface, header, reference) and is replaced the same way each time.
+      expect(replaced.filter((u) => u.length === sop.length)).toHaveLength(3);
+      expect(new Set(replaced.filter((u) => u.length === sop.length)).size).toBe(1);
+      expect(bytes.length).toBe(file.length);
+    });
+
+    it(`blanks every private value, text with spaces and numbers with zeros, and keeps the maker's name and the group length (${format})`, () => {
+      // A US 65 is the two bytes "A" and NUL: printable, but a number. The standard removes all private values.
+      const file = dicom(
+        [
+          { tag: [0x0029, 0x0000], vr: "UL", value: u32(0x1234) },
           { tag: [0x0029, 0x0010], vr: "LO", value: "SIEMENS CSA HEADER" },
           { tag: [0x0029, 0x1010], vr: "LO", value: "LAKSHMI DEVI" },
-          { tag: [0x0029, 0x1020], vr: "OB", value: binary },
+          { tag: [0x0029, 0x1020], vr: "OB", value: ascii("Study 20231115 on SN-7741") },
+          { tag: [0x0029, 0x1030], vr: "US", value: u16(65) },
         ],
         explicit,
       );
       const { bytes, removed } = cleanDicom(file);
-      expect(has(bytes, "LAKSHMI")).toBe(false);
+      for (const secret of ["LAKSHMI", "20231115", "SN-7741"]) expect(has(bytes, secret)).toBe(false);
       expect(has(bytes, "SIEMENS CSA HEADER")).toBe(true);
-      const at = bytes.findIndex((_, i) => binary.every((b, j) => bytes[i + j] === b));
-      expect(at).toBeGreaterThan(0);
+      expect(bytes.findIndex((_, i) => [0x34, 0x12, 0, 0].every((b, j) => bytes[i + j] === b))).toBeGreaterThan(0); // group length kept
+      expect(bytes.findIndex((_, i) => [0x41, 0x00].every((b, j) => bytes[i + j] === b) && i > 140)).toBe(-1); // US 65 gone
       expect(removed).toEqual(["private fields"]);
+    });
+
+    it(`blanks private text with a line break or in another script (${format})`, () => {
+      const file = dicom(
+        [
+          { tag: [0x0029, 0x0010], vr: "LO", value: "ACME" },
+          { tag: [0x0029, 0x1010], vr: "LT", value: "Name: FAKEPERSON\r\nMRN 0042" },
+          { tag: [0x0029, 0x1011], vr: "LO", value: new TextEncoder().encode("ಲಕ್ಷ್ಮಿ") },
+        ],
+        explicit,
+      );
+      const { bytes } = cleanDicom(file);
+      expect(has(bytes, "FAKEPERSON")).toBe(false);
+      expect(has(bytes, "MRN 0042")).toBe(false);
+      expect(bytes.findIndex((_, i) => [0xe0, 0xb2, 0xb2].every((b, j) => bytes[i + j] === b))).toBe(-1);
+    });
+
+    it(`reaches a name inside a private sub-record of stated length (${format})`, () => {
+      const nested: Field = { tag: [0x0029, 0x1040], vr: "SQ", value: "undefined-sequence", defined: true, items: [[{ tag: [0x0010, 0x0010], vr: "PN", value: NAME }]] };
+      const { bytes } = cleanDicom(dicom([{ tag: [0x0029, 0x0010], vr: "LO", value: "ACME" }, nested], explicit));
+      expect(has(bytes, "LAKSHMI")).toBe(false);
+    });
+
+    it(`blanks the standard's other identifiers: order numbers, procedure IDs, institution codes, overlays (${format})`, () => {
+      const institutionCode: Field = {
+        tag: [0x0008, 0x0082],
+        vr: "SQ",
+        value: "undefined-sequence",
+        items: [[{ tag: [0x0008, 0x0104], vr: "LO", value: "City General Hospital" }]],
+      };
+      const file = dicom(
+        [
+          institutionCode,
+          { tag: [0x0040, 0x1001], vr: "SH", value: "RP-778812" },
+          { tag: [0x0040, 0x2016], vr: "LO", value: "ORD-55120" },
+          { tag: [0x6000, 0x4000], vr: "LT", value: "Marked by SHARMA" },
+        ],
+        explicit,
+      );
+      const { bytes, removed } = cleanDicom(file);
+      for (const secret of ["City General Hospital", "RP-778812", "ORD-55120", "SHARMA"]) expect(has(bytes, secret)).toBe(false);
+      expect(removed).toContain("overlays");
+    });
+
+    it(`blanks fields after the picture, and leaves the picture where it was (${format})`, () => {
+      const file = dicom([fields()[0]], explicit, undefined, {
+        after: [
+          { tag: [0x7fe1, 0x0010], vr: "LO", value: "ACME" },
+          { tag: [0x7fe1, 0x1010], vr: "LO", value: "LAKSHMI DEVI" },
+        ],
+      });
+      const { bytes } = cleanDicom(file);
+      expect(has(bytes, "LAKSHMI")).toBe(false);
+      expect(pictureAt(bytes)).toBe(pictureAt(file));
+      expect(bytes.length).toBe(file.length);
+    });
+
+    it(`blanks the sending station in the preface and empties the lead-in (${format})`, () => {
+      const file = dicom([fields()[0]], explicit, undefined, {
+        meta: [{ tag: [0x0002, 0x0016], vr: "AE", value: "CITYGENHOSP_MG1" }],
+        preamble: ascii("CITY GENERAL HOSPITAL MAMMO"),
+      });
+      const { bytes, removed } = cleanDicom(file);
+      expect(has(bytes, "CITYGENHOSP_MG1")).toBe(false);
+      expect(has(bytes, "CITY GENERAL")).toBe(false);
+      expect(has(bytes, "DICM")).toBe(true);
+      expect(removed).toContain("machine");
     });
 
     it(`reaches a name inside a sub-record of stated length (${format})`, () => {
@@ -140,19 +262,58 @@ describe("cleanDicom", () => {
       expect(removed).toEqual(["her details"]);
     });
 
-    it(`blanks every text inside a listed sub-record, and keeps a UID there (${format})`, () => {
+    it(`blanks every text inside a listed sub-record (${format})`, () => {
       const listed: Field = {
         tag: [0x0010, 0x1002], // Other Patient IDs Sequence
         vr: "SQ",
         value: "undefined-sequence",
         defined: true,
-        items: [[{ tag: [0x0010, 0x0021], vr: "LO", value: "CITY HOSPITAL MRN" }, { tag: [0x0008, 0x1155], vr: "UI", value: "1.2.3.4.5.6" }]],
+        items: [[{ tag: [0x0008, 0x0104], vr: "LO", value: "CITY HOSPITAL MRN" }, { tag: [0x0008, 0x1155], vr: "UI", value: "1.2.3.4.5.6" }]],
       };
       const { bytes } = cleanDicom(dicom([fields()[0], listed], explicit));
       expect(has(bytes, "CITY HOSPITAL MRN")).toBe(false);
-      expect(has(bytes, "1.2.3.4.5.6")).toBe(true);
+      expect(has(bytes, "1.2.3.4.5.6")).toBe(false); // replaced, as every UID is
     });
   }
+
+  it("blanks a field a system marked as unknown (UN), listed or private, in the explicit format", () => {
+    const file = dicom(
+      [
+        { tag: [0x0010, 0x1000], vr: "UN", value: "HOSP-MRN-0042" }, // Other Patient IDs, re-labelled UN
+        { tag: [0x0019, 0x0010], vr: "LO", value: "ACME MAMMO" },
+        { tag: [0x0019, 0x1010], vr: "UN", value: "FAKEPERSON^ASHA" },
+      ],
+      true,
+    );
+    const { bytes, removed } = cleanDicom(file);
+    expect(has(bytes, "HOSP-MRN-0042")).toBe(false);
+    expect(has(bytes, "FAKEPERSON")).toBe(false);
+    expect(removed.sort()).toEqual(["her details", "private fields"]);
+  });
+
+  it("reads a sub-record a system marked as unknown (UN, undefined length) and blanks what is inside", () => {
+    const un: Field = { tag: [0x0029, 0x1030], vr: "UN", value: "undefined-sequence", items: [[{ tag: [0x0010, 0x0010], vr: "PN", value: NAME }]] };
+    const file = dicom([{ tag: [0x0029, 0x0010], vr: "LO", value: "ACME" }, un], true);
+    const { bytes } = cleanDicom(file);
+    expect(has(bytes, "LAKSHMI")).toBe(false);
+    expect(pictureAt(bytes)).toBe(pictureAt(file));
+  });
+
+  it("does not refuse an implicit file whose sub-record field holds a plain value", () => {
+    // Referenced Image Sequence written, wrongly, as a plain value: the file was accepted before and still is.
+    // In the implicit format the value type is not written, so "LO" here only makes the builder write plain bytes.
+    const odd = dicom([fields()[0], { tag: [0x0008, 0x1140], vr: "LO", value: "not a sub-record" }], false);
+    expect(() => cleanDicom(odd)).not.toThrow();
+  });
+
+  it("replaces a UID the same way in two files, so files of one study still belong together", () => {
+    const study = { tag: [0x0020, 0x000d] as [number, number], vr: "UI", value: "1.2.392.200036.9125.2.20231115" };
+    const a = cleanDicom(dicom([fields()[0], study], true)).bytes;
+    const b = cleanDicom(dicom([fields()[0], { tag: [0x0008, 0x0020], vr: "DA", value: "20231115" }, study], true)).bytes;
+    const uid = (bytes: Uint8Array) => new TextDecoder("latin1").decode(bytes).match(/2\.25\.[0-9.]+/)?.[0];
+    expect(uid(a)).toBeDefined();
+    expect(uid(a)).toBe(uid(b));
+  });
 
   it("reports nothing removed for a file that was already clean", () => {
     const clean = fields().filter((f) => ![0x0080, 0x1070].includes(f.tag[1]) && f.tag[0] !== 0x0010);

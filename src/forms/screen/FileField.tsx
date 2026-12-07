@@ -2,11 +2,12 @@ import { Box, ButtonBase, LinearProgress, Stack, Typography } from "@mui/materia
 import axios from "axios";
 import { lazy, Suspense, useRef, useState } from "react";
 import { getSignedMediaUrl, evictSignedMediaUrl } from "@/api/media";
-import { UPLOAD_HINT, extensionOf, uploadFile, uploadRefusal } from "@/api/mediaUpload";
+import { UPLOAD_HINT, extensionOf, uploadErrorMessage, uploadFile, uploadRefusal } from "@/api/mediaUpload";
 import type { FieldValue } from "@/forms/engine/answers";
 import type { ElementDef } from "@/forms/engine/formDef";
 import { uploadKindOf } from "@/forms/screen/uploadKind";
-import { DicomRefused, describeRemoved } from "@/breast/dicomClean";
+import { describeRemoved } from "@/breast/dicomClean";
+import { failureLine, zoneNote } from "@/forms/screen/uploadNotes";
 import { withFile, withoutFile, type FieldUpdate } from "@/forms/screen/fieldUpdate";
 import { CR } from "@/theme/tokens";
 
@@ -16,15 +17,11 @@ import { CR } from "@/theme/tokens";
 // The viewer is fetched only when a mammogram is opened: most visits to the form never need it.
 const DicomViewer = lazy(() => import("@/breast/DicomViewer").then((m) => ({ default: m.DicomViewer })));
 
-/** Shown under every zone. A report or a picture cannot be checked here, so the person uploading must. */
-export const ANONYMISE_NOTE = "Upload anonymised files only. Remove the woman's name and hospital ID before uploading.";
-/** Under a zone that takes DICOM: the header is cleaned here, the picture cannot be. */
-export const DICOM_NOTE =
-  "Her name, IDs and dates, and the hospital, staff and machine details inside the file are removed before upload. Check that nothing is printed on the picture itself.";
-
 interface Sending {
   key: number;
   fraction: number;
+  /** Cancels this upload. */
+  cancel: AbortController;
 }
 
 /** A file's size in the unit that reads sensibly: a 409-byte report is not "0.0 MB". */
@@ -57,39 +54,39 @@ export function FileField({ element, value, onChange, disabled, id, onUploading 
   /** The file open in the viewer, by its place in the list. */
   const [viewing, setViewing] = useState<number | null>(null);
 
+  /** A failure stays on screen until dismissed, so a later file cannot hide it. */
+  const report = (message: string) => setProblems((p) => (p.includes(message) ? p : [...p, message]));
+
   const add = (files: File[]) => {
-    const refused: string[] = [];
-    for (const file of files) {
+    files.forEach((file, index) => {
       const refusal = uploadRefusal(file, kind);
       if (refusal) {
-        refused.push(refusal);
-        continue;
+        report(failureLine(index, files.length, refusal));
+        return;
       }
       const key = ++nextKey.current;
-      setSending((s) => [...s, { key, fraction: 0 }]);
+      const cancel = new AbortController();
+      setSending((s) => [...s, { key, fraction: 0, cancel }]);
       onUploading?.(1);
-      uploadFile(file, (fraction) => setSending((s) => s.map((x) => (x.key === key ? { ...x, fraction } : x))))
+      uploadFile(file, {
+        kind,
+        signal: cancel.signal,
+        onProgress: (fraction) => setSending((s) => s.map((x) => (x.key === key ? { ...x, fraction } : x))),
+      })
         .then(({ link, removed }) => {
           setSizes((s) => ({ ...s, [link]: file.size }));
           if (removed.length) setCleaned((c) => [...new Set([...c, ...removed])]);
           onChange(withFile(link));
         })
-        .catch((err: unknown) =>
-          setProblems((p) => [
-            ...new Set([
-              ...p,
-              err instanceof DicomRefused
-                ? `${err.message} It was not uploaded, because it could not be checked for the woman's details.`
-                : "A file could not be uploaded. Check the connection and add it again.",
-            ]),
-          ]),
-        )
+        .catch((err: unknown) => {
+          const message = uploadErrorMessage(err);
+          if (message) report(failureLine(index, files.length, message));
+        })
         .finally(() => {
           setSending((s) => s.filter((x) => x.key !== key));
           onUploading?.(-1);
         });
-    }
-    setProblems([...new Set(refused)]);
+    });
   };
 
   const remove = (link: string) => onChange(withoutFile(link));
@@ -105,7 +102,7 @@ export function FileField({ element, value, onChange, disabled, id, onUploading 
       })
       .catch(() => {
         tab?.close();
-        setProblems(["The file could not be opened. Try again."]);
+        report("The file could not be opened. Try again; if it fails again, report it.");
       });
   };
 
@@ -220,10 +217,19 @@ export function FileField({ element, value, onChange, disabled, id, onUploading 
         ))}
         {sending.map((s) => (
           <Box key={s.key} sx={{ px: 1.5, py: 1, border: `1px solid ${CR.border}`, borderRadius: CR.radius.input }}>
-            <Typography sx={{ mb: 0.5, fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>
-              Uploading… {Math.round(s.fraction * 100)}%
-            </Typography>
-            <LinearProgress variant="determinate" value={s.fraction * 100} />
+            <Stack direction="row" alignItems="center" sx={{ mb: 0.5 }}>
+              <Typography sx={{ flex: 1, fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>
+                Uploading… {Math.round(s.fraction * 100)}%
+              </Typography>
+              <ButtonBase
+                onClick={() => s.cancel.abort()}
+                aria-label="Cancel this upload"
+                sx={{ fontFamily: CR.font, fontSize: 13, fontWeight: 600, color: CR.brandPressed }}
+              >
+                Cancel
+              </ButtonBase>
+            </Stack>
+            <LinearProgress variant="determinate" value={s.fraction * 100} aria-label="Upload progress" />
           </Box>
         ))}
       </Stack>
@@ -232,6 +238,11 @@ export function FileField({ element, value, onChange, disabled, id, onUploading 
           {message}
         </Typography>
       ))}
+      {problems.length > 0 && (
+        <ButtonBase onClick={() => setProblems([])} sx={{ mt: 0.25, fontFamily: CR.font, fontSize: 13, fontWeight: 600, color: CR.brandPressed }}>
+          Dismiss {problems.length === 1 ? "message" : "messages"}
+        </ButtonBase>
+      )}
       {viewing !== null && links[viewing] && (
         <Suspense fallback={null}>
           <DicomViewer
@@ -248,15 +259,16 @@ export function FileField({ element, value, onChange, disabled, id, onUploading 
       )}
       {cleaned.length > 0 && (
         <Typography role="status" sx={{ mt: 0.5, fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>
-          Removed from the file before upload: {describeRemoved(cleaned)}. The picture is unchanged.
+          Removed from the file before upload: {describeRemoved(cleaned)}. The image is unchanged.
         </Typography>
       )}
       {disabled && links.length === 0 && (
         <Typography sx={{ fontFamily: CR.font, fontSize: 14, color: CR.textSecondary }}>No file added</Typography>
       )}
-      <Typography sx={{ mt: 0.75, fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>
-        {kind === "dicom" ? DICOM_NOTE : kind === "scan" ? `${DICOM_NOTE} ${ANONYMISE_NOTE}` : ANONYMISE_NOTE}
-      </Typography>
+      {/* Only where files can be added: it describes what happens at upload, not what happened to files already stored. */}
+      {!disabled && (
+        <Typography sx={{ mt: 0.75, fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>{zoneNote(kind)}</Typography>
+      )}
     </Box>
   );
 }

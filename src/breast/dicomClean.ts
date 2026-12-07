@@ -1,19 +1,26 @@
-// PE-317: a mammogram file names the woman inside it. A DICOM file carries her name, her hospital
+// PE-317: a mammogram file names the patient inside it. A DICOM file carries her name, her hospital
 // number, dates, the hospital, the staff and the machine in its header, whatever the file itself is
 // called, and the sample record the imaging team sent on 4 Dec 2026 had them filled in. So before a
 // DICOM file leaves the computer, the header is read here, in the browser, and those fields are
 // blanked. The picture is not touched. A file whose header cannot be read is not uploaded at all.
 //
-// Which fields: the standard de-identification list as dcmjs keeps it (deidentifyTags.ts, generated
-// from dcmjs at a pinned commit), everything inside a listed sub-record, and the text in the machine
-// maker's private fields. Each value is overwritten in place with spaces of the same length, so
-// nothing else in the file moves and every picture byte stays as it was. UIDs are left: one cannot be
-// shortened in place.
+// Which fields, following DICOM PS3.15's Basic Profile (deidentifyTags.ts, generated from the
+// standard's table, its dictionary and dcmjs's list):
+// - every listed field, at any depth, and everything inside a listed sub-record;
+// - every private value (the machine maker's own fields), text and numbers alike, and everything
+//   inside a private sub-record; the maker's name tags and the group lengths stay;
+// - the sending and receiving stations and the private information in the file's preface, the
+//   128-byte lead-in, and anything after the picture that cannot be read as fields.
+// Text is overwritten with spaces and numbers with zeros, in place, so nothing in the file moves and
+// every picture byte stays as it was. Every UID, apart from the standard's own (SOP classes, transfer
+// syntaxes), is replaced with a new one of the same length (the profile's action "U"), derived from the
+// original so that the files of one study still belong together. Where a file does not state a value's
+// type (the implicit format, or a field marked UN), the dictionary's is used.
 //
-// What this cannot do: see a name printed into the picture itself. The line under every upload zone
+// What this cannot do: see a name printed into the picture itself. The note under every upload zone
 // still asks the person uploading to check.
 
-import { DEIDENTIFY, UID_TAGS, type DeidentifyCategory } from "./deidentifyTags";
+import { deidentifyField, standardVr, type DeidentifyCategory } from "./deidentifyTags";
 import { walkDicom, type DicomElement } from "./dicomParse";
 
 export { DicomRefused } from "./dicomParse";
@@ -22,71 +29,141 @@ export { DicomRefused } from "./dicomParse";
 export type RemovedCategory = DeidentifyCategory | "private fields";
 
 export interface CleanedDicom {
-  /** The same file with its identifying header fields blanked. */
+  /** The same file with its identifying fields blanked. */
   bytes: Uint8Array;
   /** What was found filled in and blanked, for the note under the upload zone. */
   removed: RemovedCategory[];
 }
 
-/** Value types that hold text, and so can be blanked with spaces without breaking the file. */
+/** Value types that hold text, and so are blanked with spaces; everything else is blanked with zeros. */
 const TEXT_VR = new Set(["AE", "AS", "CS", "DA", "DS", "DT", "IS", "LO", "LT", "PN", "SH", "ST", "TM", "UC", "UR", "UT"]);
+const SPACE = 0x20;
+const ZERO = 0x00;
 
 const isPrivate = (tag: number) => (tag >>> 16) % 2 === 1;
 /** (gggg,0010)–(gggg,00FF) in a private group name the maker whose block follows; they say nothing about her. */
 const isPrivateCreator = (tag: number) => isPrivate(tag) && (tag & 0xffff) >= 0x0010 && (tag & 0xffff) <= 0x00ff;
+/** (gggg,0000): a group's length. Changing it would break the file; it says nothing about anyone. */
+const isGroupLength = (tag: number) => (tag & 0xffff) === 0;
 
-/** Printable text, with the padding DICOM adds: how a text value looks in a file that does not state value types. */
-function looksLikeText(bytes: Uint8Array, start: number, length: number): boolean {
-  for (let i = start; i < start + length; i++) {
-    const b = bytes[i];
-    if (b !== 0 && (b < 0x20 || b > 0x7e)) return false;
+/** The preface fields blanked: Source, Sending and Receiving station titles, and Private Information. */
+const META: ReadonlyMap<number, RemovedCategory> = new Map<number, RemovedCategory>([
+  [0x00020016, "machine"],
+  [0x00020017, "machine"],
+  [0x00020018, "machine"],
+  [0x00020102, "private fields"],
+]);
+
+/** A value's type: as the file states it, or as the dictionary gives it where the file does not. */
+const valueType = (el: DicomElement): string | null => (el.vr && el.vr !== "UN" ? el.vr : (standardVr(el.tag) ?? null));
+const fillFor = (vr: string | null) => (vr && TEXT_VR.has(vr) ? SPACE : ZERO);
+
+/** Why an element is to be blanked and with what, or null to leave it. */
+function reason(el: DicomElement): { why: RemovedCategory; fill: number } | null {
+  if (isGroupLength(el.tag)) return null;
+  const vr = valueType(el);
+  if (el.meta) {
+    const why = META.get(el.tag);
+    return why ? { why, fill: fillFor(vr) } : null;
   }
-  return true;
-}
-
-/**
- * Whether an element is text that may be blanked. A file in the explicit format states each value's
- * type; in the implicit format a listed field's type comes from the dictionary, and anything else is
- * blanked only if it reads as printable text and is not a UID.
- */
-function isText(el: DicomElement, bytes: Uint8Array): boolean {
-  if (UID_TAGS.has(el.tag)) return false;
-  if (el.vr) return TEXT_VR.has(el.vr);
-  const listed = DEIDENTIFY.get(el.tag);
-  if (listed) return TEXT_VR.has(listed.vr);
-  return looksLikeText(bytes, el.start, el.length);
-}
-
-/** Why an element is to be blanked, or null to leave it. */
-function reason(el: DicomElement, bytes: Uint8Array): RemovedCategory | null {
-  const listed = DEIDENTIFY.get(el.tag);
-  if (listed) return isText(el, bytes) ? listed.category : null;
-  // Everything inside a listed sub-record goes, apart from its UIDs.
-  const enclosing = el.within.map((t) => DEIDENTIFY.get(t)).find((x) => !!x);
-  if (enclosing) return isText(el, bytes) ? enclosing.category : null;
-  if (isPrivate(el.tag) && !isPrivateCreator(el.tag)) return isText(el, bytes) ? "private fields" : null;
+  if (vr === "UI") return null;
+  if (isPrivate(el.tag)) return isPrivateCreator(el.tag) ? null : { why: "private fields", fill: fillFor(vr) };
+  const listed = deidentifyField(el.tag);
+  if (listed) return { why: listed.category, fill: fillFor(vr ?? listed.vr) };
+  // Everything inside a listed or a private sub-record goes, apart from its UIDs.
+  for (const tag of el.within) {
+    if (isPrivate(tag)) return { why: "private fields", fill: fillFor(vr) };
+    const enclosing = deidentifyField(tag);
+    if (enclosing) return { why: enclosing.category, fill: fillFor(vr) };
+  }
   return null;
 }
 
+/** UIDs of the standard itself (SOP classes, transfer syntaxes): they name a kind of thing, not an instance. */
+const STANDARD_UID = /^1\.2\.840\.10008\./;
+
+/** Digits derived from a text, as many as asked for: the same text always gives the same digits. */
+function digitsFrom(seed: string, count: number): string {
+  let out = "";
+  for (let round = 0; out.length < count; round++) {
+    let h1 = 0xdeadbeef ^ round;
+    let h2 = 0x41c6ce57 ^ round;
+    for (let i = 0; i < seed.length; i++) {
+      const c = seed.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 2654435761);
+      h2 = Math.imul(h2 ^ c, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    out += (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString().padStart(16, "0");
+  }
+  return out.slice(0, count);
+}
+
 /**
- * Blanks the identifying header fields of a DICOM file: each is overwritten with spaces of the same
- * length, so nothing else in the file moves. The bytes handed in are not changed. Throws
- * DicomRefused for anything that is not a DICOM file this can read from start to picture.
+ * A new UID of the same length under the root 2.25 (a UID made from a number, needing no registered
+ * root), derived from the original. A number part longer than 39 digits is split with dots, so each
+ * part stays a plain number with no leading zero. A UID too short to hold "2.25." and a digit is kept.
+ */
+export function sameLengthUid(uid: string): string {
+  if (uid.length < 7) return uid;
+  const chars = digitsFrom(uid, uid.length - 5).split("");
+  chars[0] = String((Number(chars[0]) % 9) + 1);
+  for (let i = 39; i < chars.length - 1; i += 40) {
+    chars[i] = ".";
+    if (chars[i + 1] === "0") chars[i + 1] = "1";
+  }
+  return `2.25.${chars.join("")}`;
+}
+
+/** Replaces each UID in a value (several are separated by "\\") with its same-length replacement. */
+function replaceUids(bytes: Uint8Array, start: number, length: number): void {
+  let text = "";
+  for (let i = start; i < start + length; i++) text += String.fromCharCode(bytes[i]);
+  const replaced = text
+    .split("\\")
+    .map((part) => {
+      const uid = part.replace(/[\0 ]+$/, "");
+      if (!uid || STANDARD_UID.test(uid)) return part;
+      return sameLengthUid(uid) + part.slice(uid.length);
+    })
+    .join("\\");
+  for (let i = 0; i < length; i++) bytes[start + i] = replaced.charCodeAt(i);
+}
+
+/** Blanks bytes, and says whether anything other than padding was there. */
+function blank(bytes: Uint8Array, start: number, end: number, fill: number): boolean {
+  const filled = bytes.subarray(start, end).some((b) => b !== SPACE && b !== ZERO);
+  bytes.fill(fill, start, end);
+  return filled;
+}
+
+/**
+ * Blanks the identifying fields of a DICOM file in place (see the top of this file). The bytes handed
+ * in are not changed. Throws DicomRefused for anything that is not a DICOM file this can read from
+ * start to picture.
  */
 export function cleanDicom(input: ArrayBuffer | Uint8Array): CleanedDicom {
   const bytes = input instanceof Uint8Array ? input.slice() : new Uint8Array(input.slice(0));
   const removed = new Set<RemovedCategory>();
-  walkDicom(bytes, (el) => {
+  const layout = walkDicom(bytes, (el) => {
     if (el.length === 0) return;
-    const why = reason(el, bytes);
-    if (!why) return;
-    if (bytes.subarray(el.start, el.start + el.length).some((b) => b !== 0x20 && b !== 0)) removed.add(why);
-    bytes.fill(0x20, el.start, el.start + el.length);
+    // UIDs: replaced, not blanked. In the preface only the stored instance's UID (0002,0003) is
+    // replaced: the others name the SOP class, the transfer syntax and the writing software.
+    if (valueType(el) === "UI") {
+      if (!el.meta || el.tag === 0x00020003) replaceUids(bytes, el.start, el.length);
+      return;
+    }
+    const r = reason(el);
+    if (r && blank(bytes, el.start, el.start + el.length, r.fill)) removed.add(r.why);
   });
+  // The 128-byte lead-in is free for any program's use; the standard says to empty it.
+  if (blank(bytes, 0, 128, ZERO)) removed.add("private fields");
+  if (layout.unreadTail !== null && blank(bytes, layout.unreadTail, bytes.length, ZERO)) removed.add("private fields");
   return { bytes, removed: [...removed] };
 }
 
-const ORDER: RemovedCategory[] = ["her details", "dates", "hospital and staff", "machine", "descriptions", "private fields"];
+const ORDER: RemovedCategory[] = ["her details", "dates", "hospital and staff", "machine", "descriptions", "overlays", "private fields"];
 
 /** What was taken out of a file, as the note under the upload zone says it: "her details, dates and machine". */
 export function describeRemoved(removed: readonly string[]): string | null {

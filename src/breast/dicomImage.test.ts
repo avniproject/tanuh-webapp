@@ -57,7 +57,10 @@ function file(
     el(0x0028, 0x0103, f.signed),
     el(0x0028, 0x1050, f.center),
     el(0x0028, 0x1051, f.width),
-    join(u16(0x7fe0), u16(0x0010), u32(pixelLength ?? picture.length), picture),
+    pixelLength === 0xffffffff
+      ? // A compressed picture: an empty offset table, one piece, and the end marker.
+        join(u16(0x7fe0), u16(0x0010), u32(0xffffffff), u16(0xfffe), u16(0xe000), u32(0), u16(0xfffe), u16(0xe000), u32(picture.length), picture, u16(0xfffe), u16(0xe0dd), u32(0))
+      : join(u16(0x7fe0), u16(0x0010), u32(pixelLength ?? picture.length), picture),
   );
 }
 const draw = (bytes: Uint8Array, window = { center: 500, width: 1000 }, invert = false) => {

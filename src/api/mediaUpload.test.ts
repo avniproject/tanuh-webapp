@@ -1,5 +1,19 @@
-import { describe, expect, it } from "vitest";
-import { MAX_UPLOAD_BYTES, extensionOf, storedFileName, storedUrl, uploadRefusal, uploadsEnabled } from "./mediaUpload";
+import axios from "axios";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  MAX_UPLOAD_BYTES,
+  UploadCancelled,
+  UploadRefused,
+  UploadStalled,
+  WrongZone,
+  extensionOf,
+  storedFileName,
+  storedUrl,
+  uploadErrorMessage,
+  uploadFile,
+  uploadRefusal,
+  uploadsEnabled,
+} from "./mediaUpload";
 
 describe("uploadRefusal", () => {
   it("takes only .dcm in a DICOM zone", () => {
@@ -60,5 +74,134 @@ describe("uploadsEnabled", () => {
     expect(uploadsEnabled("true")).toBe(true);
     expect(uploadsEnabled("false")).toBe(false);
     expect(uploadsEnabled(" FALSE ")).toBe(false);
+  });
+});
+
+// ---- Sending a file: what leaves the computer, and how a failure is reported ----
+
+const sent = vi.hoisted(() => ({ body: null as Blob | null, url: "", contentType: "" as string | undefined, put: null as null | ((cfg: { signal?: AbortSignal; onUploadProgress?: (e: { loaded: number; total?: number }) => void }) => Promise<unknown>) }));
+vi.mock("@/auth/httpClient", () => ({
+  http: { get: vi.fn(async (url: string) => ({ data: `https://bucket.example/org/${url.split("/").pop()}?X-Amz-Signature=s` })) },
+}));
+vi.mock("axios", async (original) => {
+  const real = (await original()) as { default: typeof import("axios").default };
+  return {
+    default: {
+      ...real.default,
+      isAxiosError: real.default.isAxiosError,
+      isCancel: real.default.isCancel,
+      put: vi.fn(async (url: string, body: Blob, cfg: { headers: Record<string, string>; signal?: AbortSignal; onUploadProgress?: (e: { loaded: number; total?: number }) => void }) => {
+        sent.url = url;
+        sent.body = body;
+        sent.contentType = cfg.headers["Content-Type"];
+        return sent.put ? sent.put(cfg) : { status: 200 };
+      }),
+    },
+  };
+});
+
+const dicomBytes = (name: string): Uint8Array<ArrayBuffer> => {
+  const ascii = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
+  const u16 = (n: number) => Uint8Array.of(n & 255, n >> 8);
+  const u32 = (n: number) => Uint8Array.of(n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255);
+  const parts = [
+    new Uint8Array(128),
+    ascii("DICM"),
+    u16(2), u16(0x10), ascii("UI"), u16(18), ascii("1.2.840.10008.1.2\0"),
+    u16(0x10), u16(0x10), u32(name.length), ascii(name),
+    u16(0x7fe0), u16(0x10), u32(4), Uint8Array.of(1, 2, 3, 4),
+  ];
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+};
+const textOf = async (blob: Blob | null) => new TextDecoder("latin1").decode(new Uint8Array(await blob!.arrayBuffer()));
+
+describe("uploadFile", () => {
+  beforeEach(() => {
+    sent.body = null;
+    sent.put = null;
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("cleans a DICOM file named as a picture, and stores it as DICOM", async () => {
+    const file = new File([dicomBytes("SHARMA^LAKSHMI")], "us-export.jpg");
+    const { link, removed } = await uploadFile(file, { kind: "scan" });
+    expect(await textOf(sent.body)).not.toContain("LAKSHMI");
+    expect(link).toMatch(/\.dcm$/);
+    expect(removed).toContain("her details");
+  });
+
+  it("refuses a DICOM file in a report zone, whatever it is named, and sends nothing", async () => {
+    const file = new File([dicomBytes("SHARMA^LAKSHMI")], "report.pdf");
+    await expect(uploadFile(file, { kind: "document" })).rejects.toBeInstanceOf(WrongZone);
+    expect(sent.body).toBeNull();
+  });
+
+  it("refuses a file named .dcm that is not DICOM, and sends nothing", async () => {
+    const file = new File(["%PDF-1.4 not a mammogram"], "MG_L_CC.dcm");
+    await expect(uploadFile(file, { kind: "dicom" })).rejects.toThrow(/not a DICOM/);
+    expect(sent.body).toBeNull();
+  });
+
+  it("sends a PDF report unchanged", async () => {
+    const file = new File(["%PDF-1.4 report"], "report.pdf");
+    const { link } = await uploadFile(file, { kind: "document" });
+    expect(await textOf(sent.body)).toBe("%PDF-1.4 report");
+    expect(link).toMatch(/\.pdf$/);
+  });
+
+  it("stops an upload that makes no progress for the stall time", async () => {
+    vi.useFakeTimers();
+    sent.put = (cfg) => new Promise((_, reject) => cfg.signal?.addEventListener("abort", () => reject(new axios.CanceledError())));
+    const done = uploadFile(new File(["%PDF-1.4 report"], "report.pdf"), { kind: "document", stallMs: 30_000 });
+    const failed = expect(done).rejects.toBeInstanceOf(UploadStalled);
+    await vi.advanceTimersByTimeAsync(30_001);
+    await failed;
+  });
+
+  it("keeps an upload going while it makes progress", async () => {
+    vi.useFakeTimers();
+    sent.put = (cfg) =>
+      new Promise((resolve) => {
+        let loaded = 0;
+        const tick = setInterval(() => {
+          loaded += 1;
+          cfg.onUploadProgress?.({ loaded, total: 5 });
+          if (loaded === 5) {
+            clearInterval(tick);
+            resolve({ status: 200 });
+          }
+        }, 20_000);
+      });
+    const done = uploadFile(new File(["%PDF-1.4 report"], "report.pdf"), { kind: "document", stallMs: 30_000 });
+    await vi.advanceTimersByTimeAsync(100_001);
+    await expect(done).resolves.toMatchObject({ link: expect.stringMatching(/\.pdf$/) });
+  });
+
+  it("stops when the person cancels, and says it was cancelled", async () => {
+    sent.put = (cfg) => new Promise((_, reject) => cfg.signal?.addEventListener("abort", () => reject(new axios.CanceledError())));
+    const cancel = new AbortController();
+    const done = uploadFile(new File(["%PDF-1.4 report"], "report.pdf"), { kind: "document", signal: cancel.signal });
+    cancel.abort();
+    await expect(done).rejects.toBeInstanceOf(UploadCancelled);
+  });
+});
+
+describe("uploadErrorMessage", () => {
+  const axiosError = (status?: number) =>
+    Object.assign(new axios.AxiosError("x"), status ? { response: { status, data: "", headers: {}, statusText: "", config: {} } } : {});
+
+  it("says what happened and what to do, by cause", () => {
+    expect(uploadErrorMessage(new UploadStalled())).toMatch(/stopped making progress/);
+    expect(uploadErrorMessage(new UploadCancelled())).toBeNull();
+    expect(uploadErrorMessage(new WrongZone())).toMatch(/mammogram or ultrasound question/);
+    expect(uploadErrorMessage(new UploadRefused("storage", 403))).toMatch(/Storage did not accept the file \(error 403\)/);
+    expect(uploadErrorMessage(new UploadRefused("link", 500))).toMatch(/server did not accept the upload \(error 500\)/);
+    expect(uploadErrorMessage(axiosError())).toMatch(/no connection/i);
   });
 });

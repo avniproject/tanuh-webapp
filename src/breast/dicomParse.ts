@@ -19,6 +19,8 @@ export interface DicomElement {
   depth: number;
   /** The tags of the sub-records it sits inside, outermost first; empty for the file's own fields. */
   within: readonly number[];
+  /** A field of the file's preface (group 0002), which is always in the explicit format. */
+  meta?: boolean;
 }
 
 export interface DicomLayout {
@@ -27,6 +29,8 @@ export interface DicomLayout {
   /** Where the picture's bytes start, and their length; `null` length for a compressed picture. */
   pixelStart: number;
   pixelLength: number | null;
+  /** Bytes after the picture that could not be read as fields, if any: from here to the end of the file. */
+  unreadTail: number | null;
 }
 
 export const PIXEL_DATA = 0x7fe00010;
@@ -39,11 +43,12 @@ const LONG_VR = new Set(["OB", "OD", "OF", "OL", "OV", "OW", "SQ", "SV", "UC", "
 export const IMPLICIT_LITTLE_ENDIAN = "1.2.840.10008.1.2";
 export const EXPLICIT_LITTLE_ENDIAN = "1.2.840.10008.1.2.1";
 const UNREADABLE = new Set(["1.2.840.10008.1.2.2", "1.2.840.10008.1.2.1.99"]); // big-endian, deflated
+const isPrivate = (tag: number) => (tag >>> 16) % 2 === 1;
 
 /**
- * Walks every field of a DICOM file up to its picture, calling `visit` for each one that holds a
- * plain value. Throws DicomRefused for anything that is not a DICOM file it can read from start to
- * picture.
+ * Walks every field of a DICOM file, the preface's included and those after the picture, calling
+ * `visit` for each one that holds a plain value. Throws DicomRefused for anything that is not a DICOM
+ * file it can read from start to picture.
  */
 export function walkDicom(bytes: Uint8Array, visit: (element: DicomElement) => void): DicomLayout {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -58,6 +63,8 @@ export function walkDicom(bytes: Uint8Array, visit: (element: DicomElement) => v
     if (pos < 0 || pos + count > size) refuse("This DICOM file is cut short or damaged.");
   };
   const tagAt = (pos: number) => (need(pos, 4), view.getUint16(pos, true) * 0x10000 + view.getUint16(pos + 2, true));
+  /** A value that begins with an item marker: a sub-record, however its field is labelled. */
+  const startsWithItem = (start: number, length: number) => length >= 8 && tagAt(start) === ITEM;
 
   let steps = 0;
   let picture: { start: number; length: number | null } | null = null;
@@ -76,7 +83,7 @@ export function walkDicom(bytes: Uint8Array, visit: (element: DicomElement) => v
 
   /** The items of a sub-record, each walked in turn. Returns the position after it. */
   const items = (pos: number, end: number, explicit: boolean, within: readonly number[]): number => {
-    while (pos < end && !picture) {
+    while (pos < end) {
       const tag = tagAt(pos);
       need(pos, 8);
       const length = view.getUint32(pos + 4, true);
@@ -91,25 +98,64 @@ export function walkDicom(bytes: Uint8Array, visit: (element: DicomElement) => v
     return pos;
   };
 
+  /** A compressed picture's pieces, skipped unread. Returns the position after them. */
+  const fragments = (pos: number): number => {
+    for (;;) {
+      const tag = tagAt(pos);
+      need(pos, 8);
+      const length = view.getUint32(pos + 4, true);
+      if (tag === SEQUENCE_END) return pos + 8;
+      if (tag !== ITEM || length === UNDEFINED) refuse("This DICOM file has a layout that cannot be read.");
+      need(pos + 8, length);
+      pos = pos + 8 + length;
+    }
+  };
+
+  /**
+   * A value of stated length that may be a sub-record nobody labelled as one: a private field, a
+   * field a system marked unknown (UN), or a sub-record field of an implicit file. Walked as one if it
+   * reads as one; otherwise it is a plain value.
+   */
+  const maybeItems = (tag: number, start: number, length: number, explicit: boolean, vr: string | null, within: readonly number[]) => {
+    if (startsWithItem(start, length)) {
+      try {
+        items(start, start + length, explicit, [...within, tag]);
+        return;
+      } catch (err) {
+        if (!(err instanceof DicomRefused)) throw err;
+      }
+    }
+    visit({ tag, start, length, vr, depth: within.length, within });
+  };
+
   /** Elements from pos to end. Returns the position after the last. */
   const elements = (pos: number, end: number, explicit: boolean, within: readonly number[]): number => {
-    while (pos < end && !picture) {
+    while (pos < end) {
       if (++steps > 200_000) refuse("This DICOM file is too unusual to read.");
       const tag = tagAt(pos);
       if (tag === ITEM_END || tag === SEQUENCE_END) return pos + 8;
       const { start, length, vr } = header(pos, explicit);
+      if (tag === PIXEL_DATA && length === UNDEFINED) {
+        // A compressed picture, the file's own or an icon's: its pieces are skipped unread.
+        if (within.length === 0) picture = { start, length: null };
+        pos = fragments(start);
+        continue;
+      }
       if (tag === PIXEL_DATA && within.length === 0) {
-        if (length !== UNDEFINED) need(start, length);
-        picture = { start, length: length === UNDEFINED ? null : length };
-        return pos;
+        need(start, length);
+        picture = { start, length };
+        pos = start + length;
+        continue;
       }
       if (length === UNDEFINED) {
-        pos = items(start, size, explicit, [...within, tag]);
+        // A field a system marked unknown (UN) holds its sub-record in the implicit format (PS3.5 6.2.2).
+        pos = items(start, size, vr === "UN" ? false : explicit, [...within, tag]);
         continue;
       }
       need(start, length);
-      // An implicit file does not say which fields are sub-records; the dictionary does.
-      if (vr === "SQ" || (vr === null && SEQUENCE_TAGS.has(tag))) items(start, start + length, explicit, [...within, tag]);
+      if (vr === "SQ") items(start, start + length, explicit, [...within, tag]);
+      else if (vr === "UN") maybeItems(tag, start, length, false, vr, within);
+      else if (vr === null && (SEQUENCE_TAGS.has(tag) || isPrivate(tag))) maybeItems(tag, start, length, explicit, vr, within);
       else visit({ tag, start, length, vr, depth: within.length, within });
       pos = start + length;
     }
@@ -120,18 +166,30 @@ export function walkDicom(bytes: Uint8Array, visit: (element: DicomElement) => v
   let pos = 132;
   let syntax = "";
   while (pos + 8 <= size && view.getUint16(pos, true) === 0x0002) {
-    const { start, length } = header(pos, true);
+    const tag = tagAt(pos);
+    const { start, length, vr } = header(pos, true);
     if (length === UNDEFINED) refuse("This DICOM file has a layout that cannot be read.");
     need(start, length);
-    if (tagAt(pos) === 0x00020010) syntax = dicomText(bytes, start, length);
+    if (tag === 0x00020010) syntax = dicomText(bytes, start, length);
+    visit({ tag, start, length, vr, depth: 0, within: [], meta: true });
     pos = start + length;
   }
   if (UNREADABLE.has(syntax)) refuse("This DICOM file is stored in a form that cannot be read here.");
   // A file that does not say is in the default format, which is the implicit one.
-  elements(pos, size, syntax !== IMPLICIT_LITTLE_ENDIAN && syntax !== "", []);
+  const explicit = syntax !== IMPLICIT_LITTLE_ENDIAN && syntax !== "";
+  let unreadTail: number | null = null;
+  try {
+    elements(pos, size, explicit, []);
+  } catch (err) {
+    // What follows the picture is not needed to read the file: if it cannot be read as fields, the
+    // caller is told where it starts, so it can be blanked whole.
+    const found = picture as { start: number; length: number | null } | null;
+    if (!(err instanceof DicomRefused) || !found || found.length === null) throw err;
+    unreadTail = found.start + found.length;
+  }
   const found = picture as { start: number; length: number | null } | null;
   if (!found) return refuse("This DICOM file has no picture in it.");
-  return { syntax: syntax || IMPLICIT_LITTLE_ENDIAN, pixelStart: found.start, pixelLength: found.length };
+  return { syntax: syntax || IMPLICIT_LITTLE_ENDIAN, pixelStart: found.start, pixelLength: found.length, unreadTail };
 }
 
 /** A text value, without the padding DICOM adds to make its length even. */
