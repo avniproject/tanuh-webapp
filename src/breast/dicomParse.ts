@@ -3,7 +3,7 @@
 // It reads the two common layouts, implicit and explicit little-endian, and walks into
 // sub-records. It decodes no picture: a compressed one is found and left to its caller.
 
-import { SEQUENCE_TAGS } from "./deidentifyTags";
+import { SEQUENCE_TAGS, deidentifyField } from "./deidentifyTags";
 
 export class DicomRefused extends Error {
   constructor(
@@ -157,6 +157,9 @@ export function walkDicom(bytes: Uint8Array, visit: (element: DicomElement) => v
       } catch (err) {
         emit = caller;
         if (!(err instanceof DicomRefused)) throw err;
+        // As a plain value it is blanked whole only if it is private or listed. A standard sub-record
+        // that is neither would go out as it is, with whatever it holds: the file is not read.
+        if (!isPrivate(tag) && !deidentifyField(tag)) throw err;
       }
     }
     emit({ tag, start, length, vr, depth: within.length, within });
@@ -167,7 +170,11 @@ export function walkDicom(bytes: Uint8Array, visit: (element: DicomElement) => v
     while (pos < end) {
       if (++steps > 200_000) refuse("This DICOM file is too unusual to read.");
       const tag = tagAt(pos);
-      if (tag === ITEM_END || tag === SEQUENCE_END) return closes(pos, end, exact);
+      if (tag === ITEM_END || tag === SEQUENCE_END) {
+        // Outside any sub-record an end marker closes nothing: what follows it would go unread.
+        if (within.length === 0) refuse("This DICOM file has a layout that cannot be read.");
+        return closes(pos, end, exact);
+      }
       const { start, length, vr } = header(pos, explicit);
       if (tag === PIXEL_DATA && length === UNDEFINED) {
         // A compressed picture, the file's own or an icon's: its pieces are skipped unread.

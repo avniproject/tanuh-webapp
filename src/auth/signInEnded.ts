@@ -5,3 +5,14 @@
  * connection or the server.
  */
 export class SignInEnded extends Error {}
+
+/** What the sign-in clients throw when there is no token to be had: nothing else means the sign-in ended. */
+export const NO_TOKEN = new Set(["NO_ID_TOKEN", "NOT_SIGNED_IN"]);
+
+/** Whether a failure means the person has to sign in again: ended before sending, or the server's 401. */
+export function signInEnded(err: unknown): boolean {
+  return err instanceof SignInEnded || (err as { response?: { status?: number } } | null)?.response?.status === 401;
+}
+
+/** The line for a page that could not load because the sign-in ended. A reload keeps unsaved forms; Sign out does not. */
+export const SIGN_IN_ENDED = "Your sign-in has ended. Reload this page and sign in again.";

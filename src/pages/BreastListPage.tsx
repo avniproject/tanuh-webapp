@@ -22,6 +22,7 @@ import {
   Typography,
   useMediaQuery,
 } from "@mui/material";
+import { NO_TOKEN, SIGN_IN_ENDED } from "@/auth/signInEnded";
 import { useTheme } from "@mui/material/styles";
 import ClearIcon from "@mui/icons-material/Clear";
 import SearchIcon from "@mui/icons-material/Search";
@@ -255,7 +256,8 @@ export function BreastListPage() {
         )}
         {error && (
           <Alert severity="error" sx={{ m: 2 }}>
-            The list could not be loaded: {error}. Reload to try again.
+            {/* useAsync keeps only the message: the sign-in clients' no-token errors, or the server's 401. */}
+            {NO_TOKEN.has(error) || /status code 401$/.test(error) ? SIGN_IN_ENDED : `The list could not be loaded: ${error}. Reload to try again.`}
           </Alert>
         )}
         {data && rows.length === 0 && (

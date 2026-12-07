@@ -139,7 +139,7 @@ function failure(err: unknown): string {
   if (e?.isAxiosError && !e.response) return "No connection: the form was not saved. Your changes are kept in this browser; try again.";
   if (err instanceof SignInEnded || e?.response?.status === 401) {
     // The header's Sign out clears every draft; a reload goes to the sign-in form and keeps them.
-    return "Your session has ended and the form was not saved. Reload this page and sign in again: your changes are kept in this browser and come back, unless someone else saves this form first. Do not use Sign out, which deletes them.";
+    return "Your sign-in has ended and the form was not saved. Reload this page and sign in again: your changes are kept in this browser and come back, unless someone else saves this form first. Do not use Sign out: it deletes forms not yet saved.";
   }
   if (e?.response?.status === 403) {
     return "Your account is not allowed to save this form. Your changes are kept on this page; ask your programme coordinator to check your access.";
@@ -161,7 +161,7 @@ export function completeFailure(err: unknown): { text: string; reload: boolean }
   const status = (err as { response?: { status?: number } })?.response?.status;
   if (err instanceof SignInEnded || status === 401) {
     return {
-      text: "Your session has ended and the case was not marked complete. Reload this page and sign in again, then mark the case complete. Do not use Sign out: it deletes forms not yet saved.",
+      text: "Your sign-in has ended and the case was not marked complete. Reload this page and sign in again, then mark the case complete. Do not use Sign out: it deletes forms not yet saved.",
       reload: false,
     };
   }
@@ -169,7 +169,7 @@ export function completeFailure(err: unknown): { text: string; reload: boolean }
     return { text: `The case could not be marked complete (error ${status}). Nothing was changed. Try again; if it fails again, report it.`, reload: false };
   }
   return {
-    text: "No answer came from the server, so the case may have been marked complete. The page now shows what was saved; if the case is still open, try again.",
+    text: "The server did not confirm the change, so the case may have been marked complete. The page now shows what was saved; if the case is still open, try again.",
     reload: true,
   };
 }

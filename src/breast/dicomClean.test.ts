@@ -459,6 +459,46 @@ describe("cleanDicom", () => {
     }
   });
 
+  describe("an end marker where none belongs", () => {
+    const marker = join(u16(0xfffe), u16(0xe0dd), u32(0));
+    const stray: Field = { tag: [0xfffe, 0xe0dd], vr: "", value: "", raw: marker };
+
+    for (const explicit of [false, true]) {
+      it(`does not let one after the image hide what follows it (${explicit ? "explicit" : "implicit"})`, () => {
+        const file = dicom(fields(), explicit, undefined, {
+          after: [stray, { tag: [0x0029, 0x0010], vr: "LO", value: "ACME" }, { tag: [0x0029, 0x1010], vr: "LO", value: "HIDDEN^NAME" }],
+        });
+        const { bytes } = cleanDicom(file);
+        expect(has(bytes, "HIDDEN")).toBe(false);
+        expect(pictureAt(bytes)).toBe(pictureAt(file));
+      });
+
+      it(`refuses a file with one before the image, and says why (${explicit ? "explicit" : "implicit"})`, () => {
+        const file = dicom([fields()[0], stray, ...fields().slice(1)], explicit);
+        expect(() => cleanDicom(file)).toThrow(/layout that cannot be read/);
+      });
+    }
+
+    it("refuses an implicit file whose unlisted sub-record hides a field after an item's end", () => {
+      // Per-frame groups (5200,9230) are not on the list: read as a plain value, nothing in them would be blanked.
+      const date = field({ tag: [0x0018, 0x9074], vr: "DT", value: "20231115093000" }, false);
+      const inner = join(u16(0xfffe), u16(0xe00d), u32(0), date);
+      const value = join(u16(0xfffe), u16(0xe000), u32(inner.length), inner);
+      const file = dicom([fields()[0], { tag: [0x5200, 0x9230], vr: "LO", value }], false);
+      expect(() => cleanDicom(file)).toThrow(DicomRefused);
+    });
+  });
+
+  it("replaces a UID written with a leading space on the upload path, keeping its place", async () => {
+    const study = "1.2.392.200036.9125.2.20231115";
+    const file = dicom([fields()[0], { tag: [0x0020, 0x000d], vr: "UI", value: ` ${study}` }], true);
+    expect(uidsToReplace(file)).toEqual([study]);
+    const keyed = await secretUids([study], "k");
+    const { bytes } = cleanDicom(file, { replaceUid: (uid) => keyed.get(uid)! });
+    expect(has(bytes, ` ${keyed.get(study)}`)).toBe(true);
+    expect(has(bytes, "20231115")).toBe(false);
+  });
+
   it("refuses a compressed picture whose pieces stop without their closing marker: the file may be cut short", () => {
     // Cut between two pieces, a file reads like one that simply lacks the marker; it is not uploaded either way.
     const pieces = join(u16(0x7fe0), u16(0x0010), ascii("OB"), u16(0), u32(0xffffffff), u16(0xfffe), u16(0xe000), u32(0), u16(0xfffe), u16(0xe000), u32(PICTURE.length), PICTURE);

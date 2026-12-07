@@ -1,5 +1,6 @@
 import { Alert, Box, ButtonBase, CircularProgress, Stack, Typography } from "@mui/material";
 import { format } from "date-fns";
+import { SIGN_IN_ENDED, signInEnded } from "@/auth/signInEnded";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
 import { invalidateEncounterSweeps, listEncounters, patchEncounter, scheduleEncounter, submitEncounter } from "@/api/encounters";
@@ -128,7 +129,7 @@ export function BreastWomanPage() {
     setLoadError(null);
     loadWomanCase(screeningUuid)
       .then((w) => !cancelled && setWoman(w))
-      .catch((e: unknown) => !cancelled && setLoadError(e instanceof Error ? e.message : String(e)));
+      .catch((e: unknown) => !cancelled && setLoadError(signInEnded(e) ? SIGN_IN_ENDED : `This case could not be opened: ${e instanceof Error ? e.message : String(e)}`));
     return () => {
       cancelled = true;
     };
@@ -156,7 +157,7 @@ export function BreastWomanPage() {
       <Box sx={crText}>
         <Crumbs caseId={null} />
         <Card sx={{ p: 4 }}>
-          <Alert severity="error">This case could not be opened: {loadError}</Alert>
+          <Alert severity="error">{loadError}</Alert>
           <Box sx={{ mt: 2 }}>
             <PillButton onClick={() => setReload((n) => n + 1)}>Try again</PillButton>
           </Box>

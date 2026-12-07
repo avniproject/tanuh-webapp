@@ -21,7 +21,7 @@
 // still asks the person uploading to check.
 
 import { REPLACE_UID_TAGS, deidentifyField, standardVr, type DeidentifyCategory } from "./deidentifyTags";
-import { DicomRefused, dicomText, walkDicom, type DicomElement } from "./dicomParse";
+import { DicomRefused, walkDicom, type DicomElement } from "./dicomParse";
 
 export { DicomRefused } from "./dicomParse";
 
@@ -152,27 +152,37 @@ export async function secretUids(uids: readonly string[], secret: string): Promi
   return out;
 }
 
-/** The UIDs in a value (several are separated by "\\"), without padding; the standard's own are left out. */
+/** One part of a UID value: the padding before it, and the UID itself without padding either side. */
+function uidPart(part: string): { lead: number; uid: string } {
+  const lead = (part.match(/^[\0 ]*/) ?? [""])[0].length;
+  return { lead, uid: part.slice(lead).replace(/[\0 ]+$/, "") };
+}
+
+const latin1 = (bytes: Uint8Array, start: number, length: number): string => {
+  let text = "";
+  for (let i = start; i < start + length; i++) text += String.fromCharCode(bytes[i]);
+  return text;
+};
+
+/** The UIDs in a value (several are separated by "\\"), read as replaceUids reads them; the standard's own are left out. */
 function uidsIn(text: string): string[] {
   return text
     .split("\\")
-    .map((part) => part.replace(/[\0 ]+$/, ""))
+    .map((part) => uidPart(part).uid)
     .filter((uid) => uid && !STANDARD_UID.test(uid));
 }
 
 /** Replaces each UID in a value with its same-length replacement. */
 function replaceUids(bytes: Uint8Array, start: number, length: number, replaceUid: (uid: string) => string): void {
-  let text = "";
-  for (let i = start; i < start + length; i++) text += String.fromCharCode(bytes[i]);
-  const replaced = text
+  const replaced = latin1(bytes, start, length)
     .split("\\")
     .map((part) => {
-      const uid = part.replace(/[\0 ]+$/, "");
+      const { lead, uid } = uidPart(part);
       // One under 2.25 is replaced too: a hospital system may have made it, and it can lead back there.
       if (!uid || STANDARD_UID.test(uid)) return part;
       const replacement = replaceUid(uid);
       if (replacement.length !== uid.length) throw new DicomRefused("This DICOM file has a layout that cannot be read.");
-      return replacement + part.slice(uid.length);
+      return part.slice(0, lead) + replacement + part.slice(lead + uid.length);
     })
     .join("\\");
   for (let i = 0; i < length; i++) bytes[start + i] = replaced.charCodeAt(i);
@@ -195,7 +205,7 @@ export function uidsToReplace(input: Uint8Array): string[] {
   const found = new Set<string>();
   walkDicom(input, (el) => {
     if (el.length > 0 && valueType(el) === "UI" && replacesUid(el.tag)) {
-      for (const uid of uidsIn(dicomText(input, el.start, el.length))) found.add(uid);
+      for (const uid of uidsIn(latin1(input, el.start, el.length))) found.add(uid);
     }
   });
   return [...found];

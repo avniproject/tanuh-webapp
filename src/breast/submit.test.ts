@@ -187,15 +187,16 @@ describe("submitClinicianForm", () => {
     const result = await submitClinicianForm(input(), deps({ create: vi.fn().mockRejectedValue(error) }));
     expect(result).toEqual({
       ok: false,
-      message: "Your session has ended and the form was not saved. Reload this page and sign in again: your changes are kept in this browser and come back, unless someone else saves this form first. Do not use Sign out, which deletes them.",
+      message:
+        "Your sign-in has ended and the form was not saved. Reload this page and sign in again: your changes are kept in this browser and come back, unless someone else saves this form first. Do not use Sign out: it deletes forms not yet saved.",
     });
   });
 
   it("says the same when the sign-in ended before the save was sent", async () => {
     const { SignInEnded } = await import("@/auth/signInEnded");
     const result = await submitClinicianForm(input(), deps({ create: vi.fn().mockRejectedValue(new SignInEnded("NO_ID_TOKEN")) }));
-    expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/^Your session has ended and the form was not saved\. Reload this page/) });
-    expect(completeFailure(new SignInEnded("NO_ID_TOKEN")).text).toMatch(/^Your session has ended and the case was not marked complete/);
+    expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/^Your sign-in has ended and the form was not saved\. Reload this page/) });
+    expect(completeFailure(new SignInEnded("NO_ID_TOKEN")).text).toMatch(/^Your sign-in has ended and the case was not marked complete/);
   });
 
   it("books the Clinician Assessment after a new additional assessment, due today and overdue after seven days, in local time", async () => {
@@ -395,8 +396,11 @@ describe("completeFailure", () => {
     const noAnswer = completeFailure({ isAxiosError: true });
     expect(noAnswer.reload).toBe(true);
     expect(noAnswer.text).not.toMatch(/Nothing was changed/);
-    expect(noAnswer.text).toMatch(/may have been marked complete/);
-    expect(completeFailure(refused(502)).reload).toBe(true);
+    expect(noAnswer.text).toBe(
+      "The server did not confirm the change, so the case may have been marked complete. The page now shows what was saved; if the case is still open, try again.",
+    );
+    // A server error is an answer, but not a confirmation: the same line, true for both.
+    expect(completeFailure(refused(502))).toEqual(noAnswer);
   });
 
   it("asks for a new sign-in without Sign out when the session has ended", () => {

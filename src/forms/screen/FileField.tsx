@@ -9,6 +9,7 @@ import { describeRemoved } from "@/breast/dicomClean";
 import { failureLine, sizeText, zoneNote } from "@/forms/screen/uploadNotes";
 import { withFile, withoutFile, type FieldUpdate } from "@/forms/screen/fieldUpdate";
 import { CR } from "@/theme/tokens";
+import { signInEnded } from "@/auth/signInEnded";
 
 // PE-317: a file question. Files go to storage as soon as they are chosen and the answer is the
 // list of their stored links, so "Save draft" and "Submit" only have links to send.
@@ -96,9 +97,13 @@ export function FileField({ element, value, onChange, disabled, id, onUploading 
       .then((signed) => {
         if (tab) tab.location.href = signed;
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         tab?.close();
-        report("The file could not be opened. Try again; if it fails again, report it.");
+        report(
+          signInEnded(err)
+            ? "Your sign-in has ended. Reload this page and sign in again to open the file. Do not use Sign out: it deletes forms not yet saved."
+            : "The file could not be opened. Try again; if it fails again, report it.",
+        );
       });
   };
 
