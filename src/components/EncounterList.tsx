@@ -137,8 +137,8 @@ const REFERRAL_FACILITY_TYPE = "Taluka Hospital";
 // tanuh-webapp#4: the pending tab's group filter and sorts, where the organisation has the high-risk model.
 const GROUP_FILTERS: { value: GroupFilter; label: string }[] = [
   { value: "all", label: "All" },
-  { value: "high-risk", label: "High Risk" },
-  { value: "low-risk", label: "Low Risk" },
+  { value: "high-risk", label: "High risk" },
+  { value: "low-risk", label: "Low risk" },
   { value: "flw-override", label: "FLW override" },
   { value: "safety-sample", label: "Safety sample" },
   { value: "not-scored", label: "Not scored" },

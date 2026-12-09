@@ -1,5 +1,6 @@
 import axios, { type AxiosInstance, type AxiosRequestConfig } from "axios";
 import type { IdpClient } from "./IdpClient";
+import { NO_TOKEN, SignInEnded } from "./signInEnded";
 import { noteServerDate } from "./serverClock";
 
 // Empty baseURL means same-origin: in dev, Vite proxies upstream; in prod,
@@ -32,7 +33,15 @@ export function bindIdp(idp: IdpClient): void {
   if (interceptorInstalled) return;
   interceptorInstalled = true;
   http.interceptors.request.use(async (config) => {
-    if (idpRef) await idpRef.attachAuthHeader(config);
+    if (!idpRef) return config;
+    try {
+      await idpRef.attachAuthHeader(config);
+    } catch (err) {
+      // No token to send and none to be had: the request never leaves, and the caller is told why.
+      // Anything else (a refresh that failed offline) goes on as it is.
+      if (err instanceof Error && NO_TOKEN.has(err.message)) throw new SignInEnded(err.message);
+      throw err;
+    }
     return config;
   });
 }

@@ -37,6 +37,8 @@ export interface ElementDef {
   concept: ConceptDef;
   /** The question-group element this one is a row field of. */
   parentUuid: string | null;
+  /** A pattern the typed answer must match, with the message shown when it does not (Avni's "valid format"). */
+  validFormat: { regex: string; message: string } | null;
 }
 
 export interface PageDef {
@@ -88,6 +90,33 @@ function concept(json: Json): ConceptDef {
   };
 }
 
+function validFormat(json: unknown): ElementDef["validFormat"] {
+  const regex = text((json as Json | undefined)?.regex);
+  if (!regex) return null;
+  try {
+    new RegExp(regex);
+  } catch {
+    return null; // a pattern the browser cannot read is not enforced
+  }
+  return { regex, message: text((json as Json).descriptionKey) ?? "This answer is not in the expected form." };
+}
+
+/** Whether a number lies outside the question's limits (Avni's absolute low and high). A blank breaks nothing. */
+export function breaksRange(e: ElementDef, value: unknown): boolean {
+  if (e.concept.dataType !== "Numeric" || value === undefined || value === null || value === "") return false;
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n)) return false;
+  const { lowAbsolute, highAbsolute } = e.concept;
+  return (lowAbsolute !== null && n < lowAbsolute) || (highAbsolute !== null && n > highAbsolute);
+}
+
+/** Whether a typed answer breaks the question's pattern. A blank answer breaks nothing. */
+export function breaksFormat(e: ElementDef, value: unknown): boolean {
+  if (!e.validFormat || value === undefined || value === null || value === "") return false;
+  if (typeof value !== "string" && typeof value !== "number") return false;
+  return !new RegExp(e.validFormat.regex).test(String(value));
+}
+
 function element(json: Json): ElementDef {
   const group = json.group as Json | undefined;
   return {
@@ -100,6 +129,7 @@ function element(json: Json): ElementDef {
     keyValues: arr(json.keyValues) as unknown as KeyValue[],
     concept: concept(json.concept as Json),
     parentUuid: text(group?.uuid) ?? text(json.parentFormElementUuid),
+    validFormat: validFormat(json.validFormat),
   };
 }
 

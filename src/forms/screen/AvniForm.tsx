@@ -1,11 +1,13 @@
 import { Alert, Box, Button, ButtonBase, Stack, Typography } from "@mui/material";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { AnswerValue, Answers, FieldValue, Row } from "@/forms/engine/answers";
 import type { ElementDef, FormDef, PageDef } from "@/forms/engine/formDef";
 import { childrenOf, isQuestionGroup, keyValue } from "@/forms/engine/formDef";
-import { evaluate, formProgress, missingMandatory, sectionProgress, type FormView } from "@/forms/engine/formState";
+import { evaluate, formProgress, misformedAnswers, missingMandatory, sectionProgress, type FormView } from "@/forms/engine/formState";
 import { isVisible, statusKey, type Subject, type VisitDraft } from "@/forms/engine/ruleRunner";
+import { uploadsEnabled } from "@/api/mediaUpload";
 import { CR } from "@/theme/tokens";
+import { applyUpdate, uploadingNote, withRowChange, type FieldChange, type FieldUpdate } from "./fieldUpdate";
 import { Field, type PlaceOption } from "./fields";
 
 interface Props {
@@ -25,6 +27,16 @@ interface Props {
   /** Every change, with the form's computed values written in: the page keeps the draft. */
   onChange: (answers: Answers) => void;
   onSubmit: (view: FormView) => void;
+  /** Keeps the form as it stands, required answers missing or not. With none given there is no draft button. */
+  onSaveDraft?: (view: FormView) => void;
+  /** Why the form cannot be submitted yet, though it may be saved as a draft. Shown in place of a submit. */
+  submitBlocked?: string | null;
+  /** Shown above the sections: something the page works out for this form. */
+  header?: React.ReactNode;
+  /** Shown under a question, for what the page adds to it: the self-examination video under its question. */
+  below?: (element: ElementDef, value: FieldValue | undefined) => React.ReactNode;
+  /** How many files are uploading, each time that changes, so the page can hold step changes and leaving. */
+  onUploadingChange?: (count: number) => void;
 }
 
 const sectionId = (page: PageDef): string => `section-${page.uuid}`;
@@ -110,6 +122,11 @@ export function AvniForm({
   error,
   onChange,
   onSubmit,
+  onSaveDraft,
+  submitBlocked,
+  header,
+  below,
+  onUploadingChange,
 }: Props) {
   const [answers, setAnswers] = useState<Answers>(initialAnswers);
   const [attempted, setAttempted] = useState(false);
@@ -127,19 +144,41 @@ export function AvniForm({
     if (touched.current) onChangeRef.current(view.answers);
   }, [view.answers]);
 
-  const set = (conceptUuid: string, value: AnswerValue | undefined) => {
+  // A file question's change is applied to the answer as it stands then, not as it was drawn (fieldUpdate.ts).
+  const set = (conceptUuid: string, value: AnswerValue | undefined | FieldChange) => {
     touched.current = true;
-    setAnswers((a) => ({ ...a, [conceptUuid]: value }));
+    setAnswers((a) => ({
+      ...a,
+      [conceptUuid]: typeof value === "function" ? applyUpdate(a[conceptUuid] as FieldValue | undefined, value) : value,
+    }));
   };
   const rowsOf = (group: ElementDef): Row[] => (view.answers[group.concept.uuid] as Row[] | undefined) ?? [];
-  const setRow = (group: ElementDef, index: number, conceptUuid: string, value: FieldValue | undefined) =>
-    set(
-      group.concept.uuid,
-      rowsOf(group).map((row, i) => (i === index ? { ...row, [conceptUuid]: value } : row)),
-    );
+  const setRow = (group: ElementDef, index: number, conceptUuid: string, value: FieldUpdate) => {
+    touched.current = true;
+    setAnswers((a) => withRowChange(a, group.concept.uuid, index, conceptUuid, value));
+  };
 
+  // PE-317: a file is on the form only once its upload has finished. Until then nothing may save the
+  // form or take it off the screen, or the file is left in storage with nothing pointing to it.
+  const [uploading, setUploading] = useState(0);
+  const trackUpload = (delta: 1 | -1) => setUploading((n) => Math.max(0, n + delta));
+  const onUploadingRef = useRef(onUploadingChange);
+  onUploadingRef.current = onUploadingChange;
+  useEffect(() => onUploadingRef.current?.(uploading), [uploading]);
+  // A form taken off the screen holds nothing up any more.
+  useEffect(() => () => onUploadingRef.current?.(0), []);
+  const stillUploading = uploadingNote(uploading);
+
+  // Typed answers that break their question's pattern or range, in question-group rows too.
+  const misformed = misformedAnswers(form, view.statuses, view.answers);
   const submit = () => {
+    if (submitBlocked || uploading) return;
     setAttempted(true);
+    if (misformed.length) {
+      const first = form.pages.find((p) => p.elements.some((e) => e.uuid === misformed[0].element.uuid));
+      if (first) document.getElementById(sectionId(first))?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
     if (missing.length) {
       const first = form.pages.find((p) => p.elements.some((e) => e.uuid === missing[0].element.uuid));
       if (first) document.getElementById(sectionId(first))?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -165,6 +204,7 @@ export function AvniForm({
         placesFailed={placesFailed}
         required={attempted && missingKeys.has(statusKey(element.uuid, row))}
         onChange={(v) => (group ? setRow(group, row!, element.concept.uuid, v) : set(element.concept.uuid, v))}
+        onUploading={trackUpload}
       />
     );
   };
@@ -310,9 +350,27 @@ export function AvniForm({
 
         {/* The sections fill the width left of the section list, so the panel's right edge meets the cards above. */}
         <Stack spacing={2} sx={{ flexGrow: 1, minWidth: 0, width: "100%" }}>
+          {header}
           {sections.map(({ page, progress: p }, i) => (
             <Section key={page.uuid} index={i + 1} page={page} notApplicable={p.notApplicable}>
-              {page.elements.filter((e) => !e.parentUuid).map((e) => (isQuestionGroup(e) ? group(e) : field(e)))}
+              {page.elements
+                .filter((e) => !e.parentUuid)
+                .map((e) =>
+                  isQuestionGroup(e) ? (
+                    group(e)
+                  ) : (
+                    <Fragment key={e.uuid}>
+                      {field(e)}
+                      {below && isVisible(view.statuses, e) && below(e, view.answers[e.concept.uuid] as FieldValue | undefined)}
+                    </Fragment>
+                  ),
+                )}
+              {/* PE-317: a section that holds only uploads is not left as a bare heading when uploads are off. */}
+              {!uploadsEnabled() && page.elements.every((e) => e.concept.dataType === "File") && (
+                <Typography sx={{ fontFamily: CR.font, fontSize: 14, color: CR.textSecondary }}>
+                  File uploads are switched off for this site.
+                </Typography>
+              )}
             </Section>
           ))}
         </Stack>
@@ -337,9 +395,26 @@ export function AvniForm({
             {error}
           </Alert>
         )}
+        {submitBlocked && (
+          <Alert severity="info" sx={{ mb: 1.25 }}>
+            {submitBlocked}
+          </Alert>
+        )}
+        {stillUploading && (
+          <Alert severity="info" sx={{ mb: 1.25 }} data-testid="form-uploading">
+            {stillUploading}
+          </Alert>
+        )}
+        {attempted && misformed.length > 0 && (
+          <Alert severity="error" sx={{ mb: 1.25 }}>
+            {misformed.length === 1
+              ? "One answer is not in the expected format or range; it is marked in the form."
+              : `${misformed.length} answers are not in the expected format or range; they are marked in the form.`}
+          </Alert>
+        )}
         {attempted && missing.length > 0 && (
           <Alert severity="error" sx={{ mb: 1.25 }}>
-            {missing.length} required {missing.length === 1 ? "answer is" : "answers are"} missing. They are marked in the form.
+            {missing.length === 1 ? "1 required answer is missing. It is marked in the form." : `${missing.length} required answers are missing. They are marked in the form.`}
           </Alert>
         )}
         <Stack direction={{ xs: "column", sm: "row" }} spacing={2} alignItems={{ sm: "center" }}>
@@ -366,8 +441,26 @@ export function AvniForm({
               {savedNote ? ` · ${savedNote}` : ""}
             </Typography>
           </Box>
+          {!readOnly && onSaveDraft && (
+            <Button
+              variant="outlined"
+              size="large"
+              onClick={() => onSaveDraft(view)}
+              disabled={submitting || uploading > 0}
+              sx={{ whiteSpace: "nowrap" }}
+            >
+              Save draft
+            </Button>
+          )}
           {!readOnly && (
-            <Button variant="contained" size="large" disableElevation onClick={submit} disabled={submitting} sx={{ whiteSpace: "nowrap" }}>
+            <Button
+              variant="contained"
+              size="large"
+              disableElevation
+              onClick={submit}
+              disabled={submitting || !!submitBlocked || uploading > 0}
+              sx={{ whiteSpace: "nowrap" }}
+            >
               {submitting ? "Saving…" : submitLabel}
             </Button>
           )}

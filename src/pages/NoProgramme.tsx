@@ -23,7 +23,7 @@ export function NoProgramme() {
         </Typography>
         <Typography sx={{ fontFamily: CR.font, color: CR.textSecondary }}>
           Your account is not in a clinician group for any screening programme. Ask your programme coordinator to add
-          you to one in Avni, then sign in again.
+          you to one, then sign in again.
         </Typography>
         <Button
           variant="outlined"

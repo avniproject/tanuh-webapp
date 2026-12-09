@@ -1,8 +1,9 @@
-import { AppBar, Avatar, Box, Button, Link, Stack, Toolbar, Typography } from "@mui/material";
+import { AppBar, Avatar, Box, Button, Stack, Toolbar, Typography } from "@mui/material";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import tanuhLogo from "@/assets/logo.png";
 import { useAuth } from "@/auth/authContext";
-import { BREAST_HOME, PROGRAMMES, allocatedProgrammes, oralListPath, programmeOfPath } from "@/auth/programmes";
+import { BREAST_HOME, PROGRAMMES, allocatedProgrammes, oralListPath, programmeOfPath, showsSections } from "@/auth/programmes";
+import { useOpenCaseCount } from "@/breast/useOpenCaseCount";
 import { isProgrammeManager } from "@/auth/roles";
 import { CR } from "@/theme/tokens";
 
@@ -20,10 +21,22 @@ export function AppShell() {
   const programmeManager = state.status === "ready" && isProgrammeManager(state.user);
   const active = programmeOfPath(pathname);
   const breastList = pathname === BREAST_HOME;
+  const user = state.status === "ready" ? state.user : null;
+  const openBreastCases = useOpenCaseCount(
+    programmes.includes("breast"),
+    { orgId: user?.organisationId, userUuid: user?.userUUID ?? "" },
+    pathname,
+  );
   // Each module opens directly; someone with more than one section gets a switch in the header.
   const sections = [
-    ...programmes.map((key) => ({ label: PROGRAMMES[key].name, to: PROGRAMMES[key].home, on: active === key })),
-    ...(programmeManager ? [{ label: "Data Quality", to: "/data-quality", on: dataQuality }] : []),
+    ...programmes.map((key) => ({
+      label: PROGRAMMES[key].name,
+      to: PROGRAMMES[key].home,
+      on: active === key,
+      // The breast module shows how many cases are open in the user's hospitals.
+      count: key === "breast" ? openBreastCases : null,
+    })),
+    ...(programmeManager ? [{ label: "Data Quality", to: "/data-quality", on: dataQuality, count: null }] : []),
   ];
   const title = dataQuality ? "Data Quality" : "Clinician Review";
 
@@ -80,7 +93,7 @@ export function AppShell() {
               {title}
             </Typography>
           </Stack>
-          {sections.length > 1 && (
+          {showsSections(sections) && (
             <Stack direction="row" spacing={1} sx={{ ml: { xs: 1, sm: 3 }, flexWrap: "wrap" }}>
               {sections.map((section) => (
                 <Button
@@ -98,6 +111,26 @@ export function AppShell() {
                   }}
                 >
                   {section.label}
+                  {section.count !== null && (
+                    <Box
+                      component="span"
+                      aria-label={`${section.count} open ${section.count === 1 ? "case" : "cases"}`}
+                      data-testid="breast-open-count"
+                      sx={{
+                        ml: 1,
+                        minWidth: 22,
+                        px: 0.75,
+                        borderRadius: CR.radius.pill,
+                        bgcolor: "rgba(255,255,255,.22)",
+                        fontSize: 12,
+                        fontWeight: 700,
+                        lineHeight: "20px",
+                        textAlign: "center",
+                      }}
+                    >
+                      {section.count}
+                    </Box>
+                  )}
                 </Button>
               ))}
             </Stack>
@@ -140,29 +173,6 @@ export function AppShell() {
         }}
       >
         <Outlet />
-      </Box>
-      <Box
-        component="footer"
-        sx={{
-          mt: "auto",
-          py: 2,
-          borderTop: "1px solid #e5e7eb",
-          bgcolor: "white",
-          textAlign: "center",
-        }}
-      >
-        <Typography variant="body2" color="text.secondary">
-          Powered by{" "}
-          <Link
-            href="https://avniproject.org"
-            target="_blank"
-            rel="noopener noreferrer"
-            underline="hover"
-            sx={{ fontWeight: 600 }}
-          >
-            Avni
-          </Link>
-        </Typography>
       </Box>
     </Box>
   );

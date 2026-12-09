@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import riskJson from "./__fixtures__/breast-cancer-risk-assessment-form.json";
-import { ConceptRegistry, answersFromApi } from "./answers";
+import { ConceptRegistry, answersFromApi, buildObservations } from "./answers";
 import { allElements, parseForm } from "./formDef";
 
 // A copy of the form in which one answer of "PS Diagnosed with diabetes" has since been retired in Avni.
@@ -59,5 +59,40 @@ describe("answersFromApi", () => {
     );
     expect(unmapped.size).toBe(0);
     expect(answers[records.uuid]).toEqual([{ [type.uuid]: type.answers[0].uuid }]);
+  });
+});
+
+// PE-317: a file question, as the Imaging & reports form carries them.
+describe("file answers", () => {
+  const fileConcept = { uuid: "file-left", name: "PS Left breast mammogram DICOM", dataType: "File", answers: [], keyValues: [] };
+  const withFile = parseForm(
+    JSON.parse(
+      JSON.stringify(riskJson, (_k, v) =>
+        v && typeof v === "object" && v.name === "PS Height cm" && typeof v.dataType === "string" ? { ...v, ...fileConcept } : v,
+      ),
+    ),
+  );
+  const files = new ConceptRegistry().add(withFile);
+  const element = allElements(withFile).find((e) => e.concept.name === fileConcept.name)!;
+  const a = "https://bucket.s3.ap-south-1.amazonaws.com/org/a.dcm";
+  const b = "https://bucket.s3.ap-south-1.amazonaws.com/org/b.dcm";
+
+  it("reads one stored file and several the same way, as a list of links", () => {
+    expect(answersFromApi({ [fileConcept.name]: a }, files).answers[element.concept.uuid]).toEqual([a]);
+    const read = answersFromApi({ [fileConcept.name]: [a, b] }, files);
+    expect(read.answers[element.concept.uuid]).toEqual([a, b]);
+    expect(read.unmapped.size).toBe(0);
+  });
+
+  it("does not take over a file that is not a stored link, and marks the question so a save leaves it", () => {
+    const read = answersFromApi({ [fileConcept.name]: [a, "still-uploading.dcm"] }, files);
+    expect(read.answers[element.concept.uuid]).toEqual([a]);
+    expect(read.unmapped.has(element.concept.uuid)).toBe(true);
+  });
+
+  it("sends files as a list, and sends nothing when every file was removed", () => {
+    const visible = () => true;
+    expect(buildObservations(withFile, visible, { [element.concept.uuid]: [a] })[fileConcept.name]).toEqual([a]);
+    expect(buildObservations(withFile, visible, { [element.concept.uuid]: [] })).not.toHaveProperty(fileConcept.name);
   });
 });
