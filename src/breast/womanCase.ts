@@ -9,7 +9,7 @@ import { allElements, type ElementDef, type FormDef } from "@/forms/engine/formD
 import type { EarlierVisit, Subject } from "@/forms/engine/ruleRunner";
 import type { PlaceOption } from "@/forms/screen/fields";
 import { BREAST_VISITS, CLINICIAN_FORM_KEYS, type ClinicianFormKey } from "./breastConcepts";
-import { formVisitFor, referredInArea } from "./breastList";
+import { formVisitFor, mayOpenCase, referredInArea } from "./breastList";
 import { placesFor, type AddressLevelType } from "./places";
 
 type VisitKey = "screening" | ClinicianFormKey;
@@ -62,6 +62,11 @@ export async function loadWomanCase(screeningUuid: string): Promise<WomanCase> {
     throw new Error("This is not a Breast Cancer Screening.");
   }
   if (!referredInArea(screening.observations, catchment.nodes)) throw new OutsideArea();
+  // Her screenings are read next, and nothing else of hers until the check passes: a woman screened
+  // again and referred elsewhere is the other hospital's case now (mayOpenCase).
+  const hers = await listEncounters({ encounterType: BREAST_VISITS.screening.name, subjectId: screening["Subject ID"], size: 100 });
+  const screenings = hers.content.filter((e) => e["Encounter type"] === BREAST_VISITS.screening.name);
+  if (!mayOpenCase(screening, screenings, catchment.nodes)) throw new OutsideArea();
   const subjectUuid = screening["Subject ID"];
   const [subject, places, ...rest] = await Promise.all([
     getSubject(subjectUuid),

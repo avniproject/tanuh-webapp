@@ -1,5 +1,6 @@
 import { Alert, Box, ButtonBase, CircularProgress, Stack, Typography } from "@mui/material";
 import { format } from "date-fns";
+import { clearCatchmentCache } from "@/api/impl";
 import { SIGN_IN_ENDED, signInEnded } from "@/auth/signInEnded";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
@@ -256,7 +257,17 @@ export function BreastWomanPage() {
     setNotice(null);
     try {
       // The case is read again first: what this page holds may be older than a colleague's save.
-      if (changedSince(woman, await loadWomanCase(screeningUuid))) {
+      // Her area is read afresh too. If the read fails, nothing was sent, and the message says so.
+      clearCatchmentCache();
+      let now: WomanCase;
+      try {
+        now = await loadWomanCase(screeningUuid);
+      } catch (err) {
+        if (err instanceof OutsideArea) reloadCase();
+        else setError("The case could not be read again, so it was not marked complete. Nothing was changed. Try again.");
+        return;
+      }
+      if (changedSince(woman, now)) {
         setError("This case was changed after this page was opened, so it was not marked complete. The page now shows the saved case; check it, then mark it complete.");
         reloadCase();
         return;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EncounterApiResponse } from "@/api/types";
 import type { CatchmentLocationNode } from "@/api/impl";
-import { buildBreastCases, filterCases, inFacilities, inTab, keptHospital, referredInArea, openCount, tileCount } from "./breastList";
+import { buildBreastCases, filterCases, inFacilities, inTab, keptHospital, mayOpenCase, referredInArea, openCount, tileCount } from "./breastList";
 
 let n = 0;
 const visit = (
@@ -280,6 +280,33 @@ describe("tabs, tiles, search and the facility limit", () => {
     expect(referredInArea({ "PS Breast referral other facility": "JSS Hospital" }, area)).toBe(false);
     expect(referredInArea({}, area)).toBe(false);
     expect(referredInArea(undefined, area)).toBe(false);
+  });
+
+  describe("mayOpenCase: the case page's check, by the screening in its address", () => {
+    const at = (subject: string, daysAgo: number, hospital: string, extra: Partial<EncounterApiResponse> = {}, obs: Record<string, unknown> = {}) =>
+      visit("Breast Cancer Screening", subject, daysAgo, referred({ "PS Breast referral facility": { "Mammography Centre": hospital, District: "Mysuru" }, ...obs }), extra);
+
+    it("opens a case referred to a hospital in her area", () => {
+      const s = at("w", 3, "JSS Hospital");
+      expect(mayOpenCase(s, [s], area)).toBe(true);
+      expect(mayOpenCase(at("w", 3, "KMCH"), [], area)).toBe(false);
+    });
+
+    it("refuses an older screening's address once the woman was screened again and referred elsewhere", () => {
+      // The page shows and saves her newest forms, which now belong to the other hospital's case.
+      const old = at("w", 9, "JSS Hospital");
+      const again = at("w", 2, "KMCH");
+      expect(mayOpenCase(old, [old, again], area)).toBe(false);
+      const sameArea = at("w", 2, "JSS Hospital");
+      expect(mayOpenCase(old, [old, sameArea], area)).toBe(true);
+    });
+
+    it("refuses a screening the list would never show: voided, not completed, or not a referral", () => {
+      expect(mayOpenCase(at("w", 3, "JSS Hospital", { Voided: true }), [], area)).toBe(false);
+      expect(mayOpenCase(at("w", null as unknown as number, "JSS Hospital"), [], area)).toBe(false);
+      const notReferred = at("w", 3, "JSS Hospital", {}, { "PS Refer for breast care": "No" });
+      expect(mayOpenCase(notReferred, [notReferred], area)).toBe(false);
+    });
   });
 
   it("drops a remembered hospital that is no longer in the list", () => {

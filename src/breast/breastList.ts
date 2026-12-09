@@ -211,6 +211,27 @@ export function referredInArea(screeningObservations: Record<string, unknown> | 
   return areaMatcher(nodes)(placePath(screeningObservations?.[BREAST_OBS.facility]));
 }
 
+/** A screening the list can show: completed, not voided, and a referral. */
+const refers = (s: EncounterApiResponse): boolean => done(s) && s.observations?.[BREAST_OBS.refer] === "Yes";
+
+/**
+ * Whether the case page may open for the screening in its address. The screening must be one the list
+ * can show and be referred into the user's area; and so must the woman's newest referring screening,
+ * which is the case the list shows for her. The page shows and saves her newest forms, so once she is
+ * screened again and referred elsewhere, an older screening's address no longer opens.
+ */
+export function mayOpenCase(
+  opened: EncounterApiResponse,
+  screeningsOfWoman: readonly EncounterApiResponse[],
+  nodes: readonly CatchmentLocationNode[],
+): boolean {
+  if (!refers(opened) || !referredInArea(opened.observations, nodes)) return false;
+  const newest = screeningsOfWoman
+    .filter((s) => s["Subject ID"] === opened["Subject ID"] && refers(s))
+    .reduce<EncounterApiResponse>((a, s) => (s["Encounter date time"]! > a["Encounter date time"]! ? s : a), opened);
+  return referredInArea(newest.observations, nodes);
+}
+
 function areaMatcher(nodes: readonly CatchmentLocationNode[]): (path: Record<string, string> | null) => boolean {
   const byUuid = new Map(nodes.map((n) => [n.uuid, n]));
   const pathOf = (node: CatchmentLocationNode): Map<string, string> => {
