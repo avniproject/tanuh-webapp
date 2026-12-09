@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EncounterApiResponse } from "@/api/types";
 import type { CatchmentLocationNode } from "@/api/impl";
-import { buildBreastCases, filterCases, inFacilities, inTab, keptHospital, openCount, tileCount } from "./breastList";
+import { buildBreastCases, filterCases, inFacilities, inTab, keptHospital, referredInArea, openCount, tileCount } from "./breastList";
 
 let n = 0;
 const visit = (
@@ -271,6 +271,15 @@ describe("tabs, tiles, search and the facility limit", () => {
     // A district called KMCH is not the KMCH mammography centre; a typed "City Clinic" is no place at all.
     const lookalikes = [...area, node("k", "KMCH", "District", "s"), node("c", "City Clinic", "Mammography Centre", "d")];
     expect(inFacilities(cases, lookalikes).map((c) => c.subjectUuid).sort()).toEqual(["w1", "w2"]);
+  });
+
+  it("judges one screening the same way, for the case page opened by its address", () => {
+    const answer = (hospital: string) => ({ "PS Breast referral facility": { "Mammography Centre": hospital, District: "Mysuru" } });
+    expect(referredInArea(answer("JSS Hospital"), area)).toBe(true);
+    expect(referredInArea(answer("KMCH"), area)).toBe(false);
+    expect(referredInArea({ "PS Breast referral other facility": "JSS Hospital" }, area)).toBe(false);
+    expect(referredInArea({}, area)).toBe(false);
+    expect(referredInArea(undefined, area)).toBe(false);
   });
 
   it("drops a remembered hospital that is no longer in the list", () => {

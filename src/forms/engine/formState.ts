@@ -24,14 +24,47 @@ function computed(element: ElementDef, value: unknown): FieldValue | undefined {
   return value instanceof Date ? value.toISOString() : String(value);
 }
 
+const rowsOf = (answers: Answers, group: ElementDef): Row[] => (answers[group.concept.uuid] as Row[] | undefined) ?? [];
+
+/** The answers without those of questions that are not shown: at the top of the form and in each group row. */
+function withoutHidden(form: FormDef, statuses: Statuses, answers: Answers): { answers: Answers; changed: boolean } {
+  const next: Answers = { ...answers };
+  let changed = false;
+  for (const e of allElements(form)) {
+    if (e.parentUuid) continue;
+    if (!isVisible(statuses, e)) {
+      if (next[e.concept.uuid] !== undefined) {
+        delete next[e.concept.uuid];
+        changed = true;
+      }
+      continue;
+    }
+    if (!isQuestionGroup(e)) continue;
+    const rows = rowsOf(next, e);
+    const children = childrenOf(form, e);
+    const kept = rows.map((row, i) => {
+      const hidden = children.filter((c) => !isVisible(statuses, c, i) && row[c.concept.uuid] !== undefined);
+      if (!hidden.length) return row;
+      changed = true;
+      const copy = { ...row };
+      for (const c of hidden) delete copy[c.concept.uuid];
+      return copy;
+    });
+    if (kept.some((row, i) => row !== rows[i])) next[e.concept.uuid] = kept;
+  }
+  return { answers: next, changed };
+}
+
 /**
- * Runs the form's rules and writes any value a rule computes into the answers. A computed value
- * can decide another question, so the rules run again until nothing changes (three passes at most).
+ * Runs the form's rules, writes any value a rule computes into the answers, and drops the answer of
+ * every question that is not shown. A computed value can decide another question, and a dropped
+ * answer can hide the questions it had opened, so the rules run again until nothing changes (ten
+ * passes at most). Avni's own data entry does the same: a hidden answer is never kept or sent.
  */
 export function evaluate(form: FormDef, answers: Answers, subject: Subject, draft: VisitDraft): FormView {
   let current = answers;
   let statuses = runFormRules(form, current, subject, draft);
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < 10; pass++) {
     let changed = false;
     const next: Answers = { ...current };
     for (const e of allElements(form)) {
@@ -41,8 +74,9 @@ export function evaluate(form: FormDef, answers: Answers, subject: Subject, draf
       next[e.concept.uuid] = value;
       changed = true;
     }
-    if (!changed) break;
-    current = next;
+    const shown = withoutHidden(form, statuses, next);
+    if (!changed && !shown.changed) break;
+    current = shown.answers;
     statuses = runFormRules(form, current, subject, draft);
   }
   return { answers: current, statuses };
@@ -54,7 +88,6 @@ export interface Missing {
   row?: number;
 }
 
-const rowsOf = (answers: Answers, group: ElementDef): Row[] => (answers[group.concept.uuid] as Row[] | undefined) ?? [];
 
 /** Every visible mandatory question still unanswered. A question group's row fields count once per row. */
 export function missingMandatory(form: FormDef, statuses: Statuses, answers: Answers): Missing[] {

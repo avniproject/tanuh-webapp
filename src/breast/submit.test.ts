@@ -141,6 +141,8 @@ describe("submitClinicianForm", () => {
     create: vi.fn().mockResolvedValue(enc({ ID: "saved" })),
     patch: vi.fn().mockResolvedValue(enc({ ID: "saved" })),
     findSubmitted: vi.fn().mockResolvedValue(null),
+    findBooked: vi.fn().mockResolvedValue(null),
+    clinicianVisitExists: vi.fn().mockResolvedValue(false),
     schedule: vi.fn().mockResolvedValue(undefined),
     onSaved: vi.fn(),
     ...over,
@@ -213,6 +215,24 @@ describe("submitClinicianForm", () => {
     expect(open.schedule).not.toHaveBeenCalled();
   });
 
+  it("fills in a visit booked after the page was opened, instead of creating a second one", async () => {
+    // A colleague submitted the Additional assessment meanwhile, which booked this Clinician Assessment.
+    const booked = enc({ ID: "booked-since", "Encounter date time": null as unknown as string });
+    const d = deps({ findBooked: vi.fn().mockResolvedValue(booked) });
+    const result = await submitClinicianForm(input(), d);
+    expect(result.ok).toBe(true);
+    expect(d.create).not.toHaveBeenCalled();
+    expect(d.patch).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(d.patch).mock.calls[0][0]).toBe("booked-since");
+  });
+
+  it("books no second Clinician Assessment when one was booked or saved after the page was opened", async () => {
+    const d = deps({ clinicianVisitExists: vi.fn().mockResolvedValue(true) });
+    const result = await submitClinicianForm(input({ formKey: "assessment" }), d);
+    expect(result).toEqual({ ok: true, warning: null });
+    expect(d.schedule).not.toHaveBeenCalled();
+  });
+
   it("still counts the form as saved when only the booking fails, and says so", async () => {
     const d = deps({ schedule: vi.fn().mockRejectedValue(new Error("outside catchment")) });
     const result = await submitClinicianForm(input({ formKey: "assessment" }), d);
@@ -252,6 +272,8 @@ describe("drafts kept in Avni", () => {
       create: vi.fn().mockResolvedValue(enc({})),
       patch: vi.fn().mockResolvedValue(enc({})),
       findSubmitted: vi.fn().mockResolvedValue(null),
+      findBooked: vi.fn().mockResolvedValue(null),
+      clinicianVisitExists: vi.fn().mockResolvedValue(false),
       schedule: vi.fn().mockResolvedValue(undefined),
       onSaved: vi.fn(),
     });
@@ -276,6 +298,8 @@ describe("drafts kept in Avni", () => {
       create: vi.fn(),
       patch,
       findSubmitted: vi.fn().mockResolvedValue(since),
+      findBooked: vi.fn().mockResolvedValue(null),
+      clinicianVisitExists: vi.fn().mockResolvedValue(false),
       schedule: vi.fn(),
       onSaved: vi.fn(),
     });
@@ -297,6 +321,8 @@ describe("drafts kept in Avni", () => {
       create: vi.fn(),
       patch,
       findSubmitted: vi.fn().mockResolvedValue(since),
+      findBooked: vi.fn().mockResolvedValue(null),
+      clinicianVisitExists: vi.fn().mockResolvedValue(false),
       schedule: vi.fn(),
       onSaved: vi.fn(),
     });
@@ -312,6 +338,8 @@ describe("drafts kept in Avni", () => {
       create: vi.fn(),
       patch,
       findSubmitted: vi.fn().mockResolvedValue(null),
+      findBooked: vi.fn().mockResolvedValue(null),
+      clinicianVisitExists: vi.fn().mockResolvedValue(false),
       schedule: vi.fn(),
       onSaved: vi.fn(),
     });
@@ -326,6 +354,8 @@ describe("drafts kept in Avni", () => {
       create: vi.fn(),
       patch,
       findSubmitted: vi.fn().mockResolvedValue(opened),
+      findBooked: vi.fn().mockResolvedValue(null),
+      clinicianVisitExists: vi.fn().mockResolvedValue(false),
       schedule: vi.fn(),
       onSaved: vi.fn(),
     });

@@ -47,6 +47,10 @@ export interface SubmitDeps {
   patch: (uuid: string, body: PatchEncounterBody) => Promise<EncounterApiResponse>;
   /** Read from Avni now: the saved visit of this form that answers the screening, if any. */
   findSubmitted: () => Promise<EncounterApiResponse | null>;
+  /** Read from Avni now: a visit of this form that is booked and still open, if any. */
+  findBooked: () => Promise<EncounterApiResponse | null>;
+  /** Read from Avni now: whether a Clinician Assessment is booked or saved for this screening. */
+  clinicianVisitExists: () => Promise<boolean>;
   schedule: (visit: ScheduleEncounterBody) => Promise<void>;
   /** Called once the form is in Avni: drop the draft, refresh the lists. */
   onSaved: () => void;
@@ -178,7 +182,7 @@ export function completeFailure(err: unknown): { text: string; reload: boolean }
 }
 
 export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps): Promise<SubmitResult> {
-  const submission = buildSubmission(input);
+  let submission = buildSubmission(input);
   try {
     // A create is keyed on the screening, so it would replace a submission made after this page
     // was opened (another tab, a colleague). Look first, and refuse, as the oral review does.
@@ -206,6 +210,13 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
         };
       }
     }
+    // A visit of this form booked since the page was opened (a colleague submitted the Additional
+    // assessment meanwhile) is filled in, as it would have been had the page seen it: a second visit
+    // would leave the booked one open, and overdue in time.
+    if (submission.kind === "create") {
+      const booked = await deps.findBooked();
+      if (booked) submission = buildSubmission({ ...input, existing: booked });
+    }
     if (submission.kind === "create") await deps.create(submission.body);
     else await deps.patch(submission.uuid, submission.body);
   } catch (err) {
@@ -215,6 +226,9 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
   // The Clinician Assessment is booked when the additional assessment is first submitted, not at a draft.
   const firstAssessment = input.formKey === "assessment" && input.mode === "submit" && !wasSubmitted(input);
   if (!firstAssessment || input.openClinicianVisit) return { ok: true, warning: null };
+  // Looked for again now, so that two colleagues submitting together book one visit, not two.
+  // If the look fails the booking goes ahead: a visit too many can be cancelled, one too few is missed.
+  if (await deps.clinicianVisitExists().catch(() => false)) return { ok: true, warning: null };
   // As the form's visit-schedule rule does on the phone, in local time: due today, overdue after seven days.
   const earliest = startOfDay(input.now);
   try {

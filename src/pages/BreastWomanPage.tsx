@@ -3,7 +3,7 @@ import { format } from "date-fns";
 import { SIGN_IN_ENDED, signInEnded } from "@/auth/signInEnded";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
-import { invalidateEncounterSweeps, listEncounters, patchEncounter, scheduleEncounter, submitEncounter } from "@/api/encounters";
+import { invalidateEncounterSweeps, isScheduled, listEncounters, patchEncounter, scheduleEncounter, submitEncounter } from "@/api/encounters";
 import { useAuth } from "@/auth/authContext";
 import { BackButton } from "@/components/BackButton";
 import { BREAST_HOME } from "@/auth/programmes";
@@ -13,6 +13,7 @@ import {
   CASE_COMPLETED,
   CASE_OBS,
   CLINICIAN_FORMS,
+  CLINICIAN_FORM_KEYS,
   FORM_STATUS_OBS,
   SCREENING_VIEW_SKIP,
   SELF_EXAM_VIDEO_QUESTION,
@@ -25,7 +26,7 @@ import { prefillPlaces } from "@/breast/places";
 import { SelfExamVideo } from "@/breast/SelfExamVideo";
 import { completeFailure, submitClinicianForm } from "@/breast/submit";
 import { Card, FormStatusPill, Pill, PillButton, RiskPill } from "@/breast/ui";
-import { loadWomanCase, registryOf, ruleSubject, visitAnswers, type WomanCase } from "@/breast/womanCase";
+import { OutsideArea, changedSince, loadWomanCase, registryOf, ruleSubject, visitAnswers, type WomanCase } from "@/breast/womanCase";
 import type { Answers } from "@/forms/engine/answers";
 import { allElements } from "@/forms/engine/formDef";
 import type { FormView } from "@/forms/engine/formState";
@@ -38,6 +39,8 @@ type Step = "responses" | ClinicianFormKey;
 
 /** Where the screening answers come from, and that the clinician only reads them. */
 const SCREENING_SOURCE = "Read only · from the TANUH SAMVIT app";
+// The oral case page's words for a case outside the user's area (ReviewForm.tsx).
+const NOT_AUTHORISED = "You are not authorised to view this case.";
 
 function Crumbs({ caseId }: { caseId: string | null }) {
   return (
@@ -129,7 +132,17 @@ export function BreastWomanPage() {
     setLoadError(null);
     loadWomanCase(screeningUuid)
       .then((w) => !cancelled && setWoman(w))
-      .catch((e: unknown) => !cancelled && setLoadError(signInEnded(e) ? SIGN_IN_ENDED : `This case could not be opened: ${e instanceof Error ? e.message : String(e)}`));
+      .catch(
+        (e: unknown) =>
+          !cancelled &&
+          setLoadError(
+            e instanceof OutsideArea
+              ? NOT_AUTHORISED
+              : signInEnded(e)
+                ? SIGN_IN_ENDED
+                : `This case could not be opened: ${e instanceof Error ? e.message : String(e)}`,
+          ),
+      );
     return () => {
       cancelled = true;
     };
@@ -167,7 +180,7 @@ export function BreastWomanPage() {
           <Alert severity="error">{loadError}</Alert>
           <Box sx={{ mt: 2 }}>
             {/* After an ended sign-in only a reload helps: it goes to the sign-in form and keeps unsaved forms. */}
-            {loadError === SIGN_IN_ENDED ? (
+            {loadError === NOT_AUTHORISED ? null : loadError === SIGN_IN_ENDED ? (
               <PillButton onClick={() => window.location.reload()}>Reload</PillButton>
             ) : (
               <PillButton onClick={() => setReload((n) => n + 1)}>Try again</PillButton>
@@ -190,11 +203,12 @@ export function BreastWomanPage() {
   // The screening's own number in full, as the list shows it (the oral screens' Case ID).
   // The screening's own number; none is recorded on some, and an internal id is not shown in its place.
   const caseId = encounterId || null;
-  // Unsaved changes to a saved clinician assessment: marking the case complete saves that visit, after
-  // which this browser's copy no longer counts (drafts.ts, restorableDraft). It waits for an Update first.
-  const clinicianUnsaved =
-    !!woman.submitted.clinician &&
-    restorableDraft(loadDraft(window.localStorage, scope, screeningUuid, "clinician"), woman.submitted.clinician.audit?.["Last modified at"]) !== null;
+  // Unsaved changes on any of the three forms (a file added to a submitted Imaging & reports form
+  // included): marking the case complete would close it without them, so it waits for a save first.
+  const unsavedForm =
+    CLINICIAN_FORM_KEYS.find(
+      (k) => restorableDraft(loadDraft(window.localStorage, scope, screeningUuid, k), woman.submitted[k]?.audit?.["Last modified at"]) !== null,
+    ) ?? null;
   const hospital = placeName(obs[BREAST_OBS.facility]) ?? (obs[BREAST_OBS.otherFacility] as string | undefined) ?? null;
   const screenedBy = woman.screening.audit?.["Created by"];
   const screenedOn = format(new Date(woman.screening["Encounter date time"]!), "d MMM yyyy");
@@ -236,11 +250,17 @@ export function BreastWomanPage() {
   // is recorded on the clinician assessment, with who said so and when.
   const markComplete = async () => {
     const visit = woman.submitted.clinician;
-    if (!visit || stillPending > 0 || clinicianUnsaved) return;
+    if (!visit || stillPending > 0 || unsavedForm) return;
     setSubmitting(true);
     setError(null);
     setNotice(null);
     try {
+      // The case is read again first: what this page holds may be older than a colleague's save.
+      if (changedSince(woman, await loadWomanCase(screeningUuid))) {
+        setError("This case was changed after this page was opened, so it was not marked complete. The page now shows the saved case; check it, then mark it complete.");
+        reloadCase();
+        return;
+      }
       await patchEncounter(visit.ID, {
         "Encounter type": BREAST_VISITS.clinician.name,
         observations: {
@@ -294,6 +314,15 @@ export function BreastWomanPage() {
             size: 100,
           });
           return formVisitFor(woman.screening, now.content);
+        },
+        findBooked: async () => {
+          const now = await listEncounters({ encounterType: BREAST_VISITS[formKey].name, subjectId: woman.subject.ID, size: 100 });
+          return now.content.find((e) => !e.Voided && e["Encounter type"] === BREAST_VISITS[formKey].name && isScheduled(e)) ?? null;
+        },
+        clinicianVisitExists: async () => {
+          const now = await listEncounters({ encounterType: BREAST_VISITS.clinician.name, subjectId: woman.subject.ID, size: 100 });
+          const mine = now.content.filter((e) => !e.Voided && e["Encounter type"] === BREAST_VISITS.clinician.name);
+          return mine.some(isScheduled) || !!formVisitFor(woman.screening, mine);
         },
         patch: patchEncounter,
         schedule: scheduleEncounter,
@@ -486,7 +515,7 @@ export function BreastWomanPage() {
           {!completed && (
             <PillButton
               variant={stillPending ? "outlined" : "filled"}
-              disabled={stillPending > 0 || submitting || uploading > 0 || !woman.submitted.clinician || clinicianUnsaved}
+              disabled={stillPending > 0 || submitting || uploading > 0 || !woman.submitted.clinician || !!unsavedForm}
               onClick={() => void markComplete()}
             >
               Mark case complete
@@ -501,8 +530,8 @@ export function BreastWomanPage() {
                 }. The forms can still be updated.`
               : stillPending
                 ? `${stillPending} ${stillPending === 1 ? "item" : "items"} pending. Mark case complete is available once nothing is pending.`
-                : clinicianUnsaved
-                  ? "The clinician assessment has changes not yet saved. Update it, then mark the case complete."
+                : unsavedForm
+                  ? `${CLINICIAN_FORMS[unsavedForm].title} has changes not yet saved. Save them, then mark the case complete.`
                   : "Nothing pending. Mark the case complete to move it to Completed cases."}
           </Typography>
         </Stack>

@@ -9,7 +9,7 @@ import { allElements, type ElementDef, type FormDef } from "@/forms/engine/formD
 import type { EarlierVisit, Subject } from "@/forms/engine/ruleRunner";
 import type { PlaceOption } from "@/forms/screen/fields";
 import { BREAST_VISITS, CLINICIAN_FORM_KEYS, type ClinicianFormKey } from "./breastConcepts";
-import { formVisitFor } from "./breastList";
+import { formVisitFor, referredInArea } from "./breastList";
 import { placesFor, type AddressLevelType } from "./places";
 
 type VisitKey = "screening" | ClinicianFormKey;
@@ -51,11 +51,17 @@ async function placeData(): Promise<PlaceData | null> {
   }
 }
 
+/** The case is referred to a hospital outside the user's area (or to none): it is not hers to open. */
+export class OutsideArea extends Error {}
+
 export async function loadWomanCase(screeningUuid: string): Promise<WomanCase> {
-  const screening = await getEncounter(screeningUuid);
+  // Her area is read with the screening and before anything else of the woman's. If it cannot be
+  // read the load fails, as the list's does, so that nothing outside it is shown by mistake.
+  const [screening, catchment] = await Promise.all([getEncounter(screeningUuid), getCatchmentLocations()]);
   if (screening["Encounter type"] !== BREAST_VISITS.screening.name) {
     throw new Error("This is not a Breast Cancer Screening.");
   }
+  if (!referredInArea(screening.observations, catchment.nodes)) throw new OutsideArea();
   const subjectUuid = screening["Subject ID"];
   const [subject, places, ...rest] = await Promise.all([
     getSubject(subjectUuid),
@@ -88,6 +94,16 @@ export async function loadWomanCase(screeningUuid: string): Promise<WomanCase> {
     placesOf: (element) => (places ? placesFor(element.concept, places.nodes, places.types) : []),
     placesFailed: places === null,
   };
+}
+
+/**
+ * Whether any of the three saved forms differs from what a page holds: saved again, newly there, or gone.
+ * Mark case complete checks this on a fresh read, so a colleague's later save (a biopsy marked as
+ * advised, say) is never completed over.
+ */
+export function changedSince(opened: Pick<WomanCase, "submitted">, now: Pick<WomanCase, "submitted">): boolean {
+  const version = (v: EncounterApiResponse | null) => (v ? `${v.ID}|${v.audit?.["Last modified at"] ?? ""}` : "");
+  return CLINICIAN_FORM_KEYS.some((k) => version(opened.submitted[k]) !== version(now.submitted[k]));
 }
 
 export function registryOf(woman: WomanCase): ConceptRegistry {

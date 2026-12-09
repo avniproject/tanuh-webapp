@@ -202,6 +202,16 @@ function placePath(value: unknown): Record<string, string> | null {
  * typed in by hand, or to none, belongs to no one's area and is listed for no one here.
  */
 export function inFacilities(cases: BreastCase[], nodes: readonly CatchmentLocationNode[]): BreastCase[] {
+  const inArea = areaMatcher(nodes);
+  return cases.filter((c) => inArea(c.facilityPath));
+}
+
+/** Whether one screening's referral is to a place in the user's area: the case page's check, the list's rule. */
+export function referredInArea(screeningObservations: Record<string, unknown> | undefined, nodes: readonly CatchmentLocationNode[]): boolean {
+  return areaMatcher(nodes)(placePath(screeningObservations?.[BREAST_OBS.facility]));
+}
+
+function areaMatcher(nodes: readonly CatchmentLocationNode[]): (path: Record<string, string> | null) => boolean {
   const byUuid = new Map(nodes.map((n) => [n.uuid, n]));
   const pathOf = (node: CatchmentLocationNode): Map<string, string> => {
     const path = new Map<string, string>();
@@ -212,14 +222,14 @@ export function inFacilities(cases: BreastCase[], nodes: readonly CatchmentLocat
     return path;
   };
   const places = nodes.map((n) => ({ node: n, path: pathOf(n) }));
-  return cases.filter((c) => {
-    const levels = Object.entries(c.facilityPath ?? {});
+  return (facilityPath) => {
+    const levels = Object.entries(facilityPath ?? {});
     if (!levels.length) return false;
     const [type, name] = levels[0];
     return places.some(
       ({ node, path }) => node.type === type && node.name === name && levels.every(([t, n]) => !path.has(t) || path.get(t) === n),
     );
-  });
+  };
 }
 
 /** A hospital filter remembered from before, kept only while that hospital is still in the list. */

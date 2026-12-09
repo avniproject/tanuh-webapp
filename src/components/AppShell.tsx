@@ -2,7 +2,7 @@ import { AppBar, Avatar, Box, Button, Stack, Toolbar, Typography } from "@mui/ma
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import tanuhLogo from "@/assets/logo.png";
 import { useAuth } from "@/auth/authContext";
-import { BREAST_HOME, PROGRAMMES, allocatedProgrammes, oralListPath, programmeOfPath } from "@/auth/programmes";
+import { BREAST_HOME, PROGRAMMES, allocatedProgrammes, oralListPath, programmeOfPath, showsSections } from "@/auth/programmes";
 import { useOpenCaseCount } from "@/breast/useOpenCaseCount";
 import { isProgrammeManager } from "@/auth/roles";
 import { CR } from "@/theme/tokens";
@@ -93,7 +93,7 @@ export function AppShell() {
               {title}
             </Typography>
           </Stack>
-          {sections.length > 1 && (
+          {showsSections(sections) && (
             <Stack direction="row" spacing={1} sx={{ ml: { xs: 1, sm: 3 }, flexWrap: "wrap" }}>
               {sections.map((section) => (
                 <Button

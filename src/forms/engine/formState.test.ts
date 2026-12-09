@@ -120,6 +120,37 @@ describe("missingMandatory", () => {
   });
 });
 
+describe("an answer whose question is hidden", () => {
+  // PE-317 review (Adam, 9 Dec): Avni's own data entry drops a hidden answer and checks again until
+  // no further answers are hidden. Here the hidden answer kept opening its follow-up questions.
+  it("is dropped, and so are the follow-ups it opened, down the chain", () => {
+    const disease = byConcept("PS Thyroid disease");
+    const medication = byConcept("PS Thyroid medication");
+    const taken = byConcept("PS Thyroid medications taken");
+    const duration = byConcept("PS Thyroid medication duration");
+    const filled: Answers = {
+      [disease.concept.uuid]: answer(disease, "Yes"),
+      [medication.concept.uuid]: answer(medication, "Yes"),
+      [taken.concept.uuid]: [taken.concept.answers[0].uuid],
+      [duration.concept.uuid]: duration.concept.answers[0].uuid,
+    };
+    const open = evaluate(risk, filled, woman(), draft);
+    expect(isVisible(open.statuses, taken)).toBe(true);
+    expect(isVisible(open.statuses, duration)).toBe(true);
+
+    const closed = evaluate(risk, { ...filled, [disease.concept.uuid]: answer(disease, "No") }, woman(), draft);
+    for (const e of [medication, taken, duration]) {
+      expect(isVisible(closed.statuses, e), e.concept.name).toBe(false);
+      expect(closed.answers[e.concept.uuid], e.concept.name).toBeUndefined();
+    }
+    const missing = missingMandatory(risk, closed.statuses, closed.answers).map((m) => m.element.concept.name);
+    expect(missing).not.toContain("PS Thyroid medications taken");
+    expect(missing).not.toContain("PS Thyroid medication duration");
+    const sent = buildObservations(risk, (e, row) => isVisible(closed.statuses, e, row), closed.answers);
+    expect(Object.keys(sent).filter((k) => /thyroid medic/i.test(k))).toEqual([]);
+  });
+});
+
 describe("misformedAnswers", () => {
   it("finds a number out of range in a question-group row, as well as at the top", () => {
     const strict = structuredClone(screening);
