@@ -24,7 +24,7 @@ import type { GateScore, RuleRow, WorkerPeriod, WorkerRow } from "../api/types";
 import { DayStrip } from "../components/DayStrip";
 import { FailedRecords } from "../components/FailedRecords";
 import type { FailedRecordsTarget } from "../components/FailedRecords";
-import { visits } from "../days";
+import { ruleTitle, visits } from "../days";
 import { groupOf, historyOf, periodOf, rowKey, workerLink } from "../rows";
 import { LineChart } from "../components/LineChart";
 import {
@@ -410,8 +410,7 @@ function Profile({ workerId, group }: { workerId: string; group: string | null }
                   top.map((rule) => (
                     <ReasonCard
                       key={rule.rule_id}
-                      ruleId={rule.rule_id}
-                      title={rules[rule.rule_id]?.title || rule.rule_id}
+                      title={ruleTitle(rule.rule_id, rules, context)}
                       group={GATE_GROUP[rule.feeds] || dimensionName(rule.dimension)}
                       records={rule.n_evaluated}
                       failures={rule.n_violations}
