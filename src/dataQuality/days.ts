@@ -6,10 +6,11 @@
 // left out, and
 // `visits` is what the selected visit type counts, which is how the Health Check and the
 // worker profile count records. `visitName` is a visit type's label without its explanation
-// in brackets. `latestDay` is the last bucket that is not in the future. `levelOf` is
+// in brackets. `ruleTitle` is a rule's title, with its visit types when another rule shares
+// the title. `latestDay` is the last bucket that is not in the future. `levelOf` is
 // the shade step a cell of the week strip is drawn in.
 
-import type { Context, DayCount, TypeCount } from "./api/types";
+import type { Context, DayCount, RuleInfo, TypeCount } from "./api/types";
 
 export interface Counted {
   // The one record type to count, or null to count every type.
@@ -68,4 +69,25 @@ export function visits(context: Context, visit: string | null): Counted {
 // "Breast cancer screening".
 export function visitName(label: string): string {
   return label.replace(/\s*\(.*\)\s*$/, "");
+}
+
+// A rule's title, or its id when it has none. When another of the tenant's rules has the same
+// title, such as one check on two visit types, the rule's visit types follow in brackets,
+// because the dashboard does not show rule ids and nothing else would tell the two apart. A
+// record type that is not one of the context's visit types is named by its key.
+export function ruleTitle(
+  ruleId: string,
+  rules: Record<string, RuleInfo>,
+  context: Context,
+  title?: string | null,
+): string {
+  const own = title || rules[ruleId]?.title || ruleId;
+  const shared = Object.values(rules).some((other) => other.rule_id !== ruleId && other.title === own);
+  const types = rules[ruleId]?.record_types ?? [];
+  if (!shared || !types.length) return own;
+  const named = types.map((type) => {
+    const found = context.visit_types.find((one) => one.key === type);
+    return found ? visitName(found.label) : type.replace(/_/g, " ");
+  });
+  return `${own} (${named.join(", ")})`;
 }

@@ -59,10 +59,10 @@ import {
   pct,
   periodLabel,
   place,
-  shortId,
   suspicionText,
 } from "../format";
 import type { GateGroup } from "../format";
+import { ruleTitle } from "../days";
 import { useGo } from "../navigation";
 import { busiestTaluk, groupOf, workerLink } from "../rows";
 import { useDashboard, useLoad, useParam, useSetParams } from "../state";
@@ -215,7 +215,7 @@ function Reasons({
   onGate: (gate: GateGroup) => void;
   onRule: (rule: string) => void;
 }) {
-  const { grain, span, rules: infos, visit } = useDashboard();
+  const { grain, span, context, rules: infos, visit } = useDashboard();
   const start = span!.start;
   const found = useLoad(
     () => dqsApi.rules(grain, start, { unitId: unit.unit_id, feeds: GROUP_FEEDS[gate], recordType: visit }),
@@ -241,20 +241,7 @@ function Reasons({
     .filter((one) => !counted(one))
     .sort((a, b) => ORDER.indexOf(why(a)) - ORDER.indexOf(why(b)) || a.rule_id.localeCompare(b.rule_id));
   const chosen = failing.find((one) => one.rule_id === rule) ?? failing[0] ?? null;
-  // Two rules can share a title, such as the same check on two record types; those are shown
-  // with their ids so that they can be told apart.
-  const titleOf = (one: RuleFailures) => one.title || infos[one.rule_id]?.title || one.rule_id;
-  const counts = new Map<string, number>();
-  (loaded ?? []).forEach((one) => counts.set(titleOf(one), (counts.get(titleOf(one)) ?? 0) + 1));
-  const label = (one: RuleFailures) =>
-    (counts.get(titleOf(one)) ?? 0) > 1 ? (
-      <span>
-        {titleOf(one)}{" "}
-        <Box component="span" sx={{ fontSize: 12, color: DQ.textDisabled, fontWeight: 400 }}>{shortId(one.rule_id)}</Box>
-      </span>
-    ) : (
-      <span>{titleOf(one)}</span>
-    );
+  const label = (one: RuleFailures) => <span>{ruleTitle(one.rule_id, infos, context, one.title)}</span>;
   const row = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 1.5, minHeight: 56, px: 2, py: 1, width: "100%", textAlign: "left" };
 
   return (
@@ -279,7 +266,7 @@ function Reasons({
                     <ButtonBase
                       key={one.rule_id}
                       aria-pressed={one === chosen}
-                      title={`${shortId(one.rule_id)} · ${dimensionName(one.dimension)}`}
+                      title={dimensionName(one.dimension)}
                       onClick={() => onRule(one.rule_id)}
                       sx={{ ...row, fontSize: 16, fontWeight: 500, bgcolor: one === chosen ? DQ.brandSubtle : "transparent",
                         "&:hover": { bgcolor: one === chosen ? DQ.brandSubtle : DQ.surfaceSubtle } }}
@@ -294,7 +281,7 @@ function Reasons({
                   ))}
                   {other.map((one) => (
                     <Box key={one.rule_id} sx={{ ...row, color: DQ.textSubtle }}
-                      title={`${shortId(one.rule_id)} · ${dimensionName(one.dimension)}`}>
+                      title={dimensionName(one.dimension)}>
                       {label(one)}
                       <Typography variant="caption" sx={{ color: DQ.textDisabled, whiteSpace: "nowrap" }}>
                         {why(one)}
@@ -331,7 +318,7 @@ function RuleWorkers({ rule, unit }: { rule: RuleFailures; unit: UnitRow }) {
     () => dqsApi.allRuleWorkers(grain, start, rule.rule_id, { unitId: unit.unit_id, recordType: visit }),
     [grain, start, rule.rule_id, unit.unit_id, visit],
   );
-  const title = rule.title || infos[rule.rule_id]?.title || rule.rule_id;
+  const title = ruleTitle(rule.rule_id, infos, context, rule.title);
   const taluk = unit.name || unit.unit_id;
   // A rule scored on a measurement shows each worker's measurement beside their failures.
   const measured = rule.scores_on === "statistic";
@@ -343,7 +330,7 @@ function RuleWorkers({ rule, unit }: { rule: RuleFailures; unit: UnitRow }) {
     <>
       <Typography variant="body2" sx={{ color: DQ.danger }}>
         {title}{" "}
-        <Box component="span" sx={{ color: DQ.textSubtle, fontSize: 12 }}>· {shortId(rule.rule_id)} · {taluk}</Box>
+        <Box component="span" sx={{ color: DQ.textSubtle, fontSize: 12 }}>· {taluk}</Box>
       </Typography>
       {infos[rule.rule_id]?.kind !== "batch" && <RuleDays rule={rule} unit={unit} noun={noun} />}
       <Pending loaded={found} reserve={{ minHeight: 360 }}>

@@ -50,7 +50,7 @@ import {
   TABLE_SX,
   TrustCell,
 } from "../components/ui";
-import { latestDay, shownCounts, visitName, visits } from "../days";
+import { latestDay, ruleTitle, shownCounts, visitName, visits } from "../days";
 import {
   GATE_GROUP,
   PERIOD_NOUN,
@@ -449,8 +449,7 @@ function TopReasons({ rules }: { rules: RuleFailures[] }) {
       {top.map((rule) => (
         <ReasonCard
           key={rule.rule_id}
-          ruleId={rule.rule_id}
-          title={rule.title || rule.rule_id}
+          title={ruleTitle(rule.rule_id, infos, context, rule.title)}
           group={GATE_GROUP[rule.feeds] || dimensionName(rule.dimension)}
           records={rule.n_evaluated}
           failures={rule.n_violations}

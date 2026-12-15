@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Context, DayCount } from "./api/types";
-import { latestDay, levelOf, shownCounts, visitName, visits } from "./days";
+import type { Context, DayCount, RuleInfo } from "./api/types";
+import { latestDay, levelOf, ruleTitle, shownCounts, visitName, visits } from "./days";
 
 const day = (start: string, future = false): DayCount => ({
   start,
@@ -96,5 +96,46 @@ describe("visitName", () => {
 
   it("leaves a label without one as it is", () => {
     expect(visitName("Registration")).toBe("Registration");
+  });
+});
+
+describe("ruleTitle", () => {
+  const info = (rule_id: string, title: string | null, record_types: string[]): RuleInfo => ({
+    rule_id,
+    title,
+    dimension: "sufficiency.protocol",
+    feeds: "sufficiency",
+    kind: "record",
+    engine: "expression",
+    plugin: null,
+    record_types,
+    scored: true,
+    scores_on: "rate",
+    blocking: false,
+    explanations: [],
+  });
+  const rules = {
+    "SP-002": info("SP-002", "Risk-factor fields incomplete", ["cbac"]),
+    "samvit:ORAL-001": info("samvit:ORAL-001", "Risk-factor fields incomplete", ["oral_screening"]),
+    "SM-001": info("SM-001", "No photos", ["oral_screening"]),
+    "QP-001": info("QP-001", null, ["cbac"]),
+  };
+  const context = { visit_types: [{ key: "oral_screening", label: "Oral screening (Avni Oral Screening)" }] } as Context;
+
+  it("shows a title no other rule has as it is", () => {
+    expect(ruleTitle("SM-001", rules, context)).toBe("No photos");
+  });
+
+  it("names the visit type of a rule whose title another rule shares", () => {
+    expect(ruleTitle("samvit:ORAL-001", rules, context)).toBe("Risk-factor fields incomplete (Oral screening)");
+  });
+
+  it("names a record type that is not a visit type by its key", () => {
+    expect(ruleTitle("SP-002", rules, context)).toBe("Risk-factor fields incomplete (cbac)");
+  });
+
+  it("falls back to the id for a rule with no title", () => {
+    expect(ruleTitle("QP-001", rules, context)).toBe("QP-001");
+    expect(ruleTitle("GONE-1", rules, context)).toBe("GONE-1");
   });
 });
