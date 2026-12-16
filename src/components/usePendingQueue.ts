@@ -65,7 +65,9 @@ export const PLACEMENT_PATIENT_READS = 100;
 
 // Each screening's answer, placed (true) or outside (false), per set of places. The places are read once and kept for
 // the page's life, and cleared at sign-out, which reloads (getCatchment), so the answers last as long. A screening is
-// keyed with its last change: a patient moved, or a date edited, changes it, and the screening is placed again.
+// keyed with its last change: a patient moved, or a date edited, changes it, and the screening is placed again. A move
+// changes it because the server rewrites every visit of a patient whose address changes (subject migration, on each
+// save path: phone sync, web, API, upload); a move written straight into the database is seen only after a reload (#18).
 const placements = new WeakMap<Catchment, Map<string, boolean>>();
 const placementKey = (s: CachedEncounter) => `${s.ID}|${s.audit?.["Last modified at"] ?? ""}`;
 
