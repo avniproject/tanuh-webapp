@@ -230,8 +230,9 @@ const reply = (data: unknown) => Promise.resolve({ data });
 const copy = <T,>(v: T): T => structuredClone(v);
 
 // A small stand-in for the server: the reviews by uuid, and every patient's visits for the visit lists. A read gives
-// what the last write left; a PATCH merges observations (null removes one), a PUT replaces them and the window, a web
-// POST creates a planned review. `stamped` is the server time each write sets as "Last modified at".
+// what the last write left; a PATCH merges observations (null removes one), a PUT replaces them, the window, the cancel
+// time and the deleted flag, a web POST plans a review. As on avni-server 18.4, a POST over a completed review fails, and
+// the programme POST leaves a deleted review deleted. `stamped` is the server time each write sets as "Last modified at".
 function fakeServer(reviews: EncounterApiResponse[], visits: EncounterApiResponse[] = []) {
   const store = new Map(reviews.map((r) => [r.ID, copy(r)]));
   const stamped = "2026-11-23T10:00:01.000Z";
@@ -271,6 +272,8 @@ function fakeServer(reviews: EncounterApiResponse[], visits: EncounterApiRespons
         ...r,
         observations: { ...body.observations },
         "Encounter date time": body["Encounter date time"] ?? null,
+        "Cancel date time": body["Cancel date time"] ?? null,
+        Voided: body.Voided ?? false,
         "Earliest scheduled date": body["Earliest scheduled date"] ?? null,
         "Max scheduled date": body["Max scheduled date"] ?? null,
       }),
@@ -278,13 +281,15 @@ function fakeServer(reviews: EncounterApiResponse[], visits: EncounterApiRespons
     return reply(copy(store.get(id)));
   });
   post.mockImplementation((_url: string, body: { uuid: string; programEnrolmentUUID?: string }) => {
+    const before = store.get(body.uuid);
+    if (before?.["Encounter date time"]) return Promise.reject(serverError());
     store.set(
       body.uuid,
       touch({
         ...booked,
         ID: body.uuid,
         observations: {},
-        ...(body.programEnrolmentUUID ? { "Enrolment ID": body.programEnrolmentUUID } : {}),
+        ...(body.programEnrolmentUUID ? { "Enrolment ID": body.programEnrolmentUUID, Voided: before?.Voided ?? false } : {}),
       }),
     );
     return reply({ success: true });
@@ -477,6 +482,46 @@ describe("takeCase and releaseCase", () => {
       Voided: false,
       observations: { ...stamp, "Reviewed Oral Screening": "scr1" },
     });
+  });
+
+  // The programme hold write is a whole-visit PUT, which plans the review again; the programme web POST would leave a
+  // deleted one deleted.
+  it.each([
+    ["cancelled", { "Cancel date time": "2026-11-23T09:00:00Z" }],
+    ["deleted", { Voided: true }],
+  ])("a programme take whose derived review was %s since plans it again through the hold PUT alone", async (_n, extra) => {
+    const uuid = await reviewUuidFor("scr1");
+    const inProgramme = { ...screening, "Enrolment ID": "enr1" };
+    const { store } = fakeServer(
+      [bookedWith({ "Reviewed Oral Screening": "scr1" }, { ID: uuid, "Enrolment ID": "enr1", ...extra })],
+      [inProgramme],
+    );
+    expect(await takeCase({ kind: "screening", screening: inProgramme } as unknown as QueueRow, "dr.a", t0)).toEqual({
+      reviewUuid: uuid,
+    });
+    expect(post).not.toHaveBeenCalled();
+    expect(put.mock.calls.map(([u]) => u)).toEqual([`/api/programEncounter/${uuid}`]);
+    expect(store.get(uuid)).toMatchObject({
+      "Cancel date time": null,
+      Voided: false,
+      observations: { ...stamp, "Reviewed Oral Screening": "scr1" },
+    });
+  });
+
+  // The server will not plan a visit over a completed one, so the case is refused as before #18, with nothing written.
+  it.each([
+    ["standalone", {}],
+    ["programme", { "Enrolment ID": "enr1" }],
+  ])("refuses with no write a %s derived review that was completed, then deleted", async (_n, extra) => {
+    const uuid = await reviewUuidFor("scr1");
+    const scr = { ...screening, ...extra };
+    fakeServer([{ ...completedReview, ID: uuid, Voided: true, ...extra }], [scr]);
+    expect(await takeCase({ kind: "screening", screening: scr } as unknown as QueueRow, "dr.a", t0)).toEqual({
+      refused: "completed",
+    });
+    expect(post).not.toHaveBeenCalled();
+    expect(patch).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
   });
 
   it("a POST that fails and leaves the derived review still cancelled is rethrown, not refused as gone", async () => {

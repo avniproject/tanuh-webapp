@@ -264,9 +264,10 @@ async function hasOwnReview(screening: EncounterApiResponse, derivedUuid: string
 }
 
 /**
- * Creates the derived review on the web save (D1), or plans it again when it was cancelled or deleted since (#18), and
- * gives it as read back. The POST can fail after it, or another clinician's take, made the review; the review is then
- * read again and given when it is there and not cancelled or deleted (FW7). Otherwise the failure is thrown.
+ * Creates the derived review on the web save (D1), or plans a standalone one again when it was cancelled or deleted
+ * since and never completed (#18), and gives it as read back. The POST can fail after it, or another clinician's take,
+ * made the review; the review is then read again and given when it is there and not cancelled or deleted (FW7).
+ * Otherwise the failure is thrown.
  */
 async function createReview(screening: EncounterApiResponse, uuid: string, now: Date): Promise<EncounterApiResponse> {
   const { url, body } = createReviewVisit(screening, uuid, now);
@@ -313,8 +314,9 @@ async function screeningGone(id: string): Promise<boolean> {
  * Takes a case for `viewer`: writes the hold on the case's review, creating the review first when a completed
  * screening has none, and keeps the case only when the review read back afterwards carries that hold. Nothing is
  * written when a booked review is completed, cancelled, deleted or held by someone else, or when the case's screening
- * has been deleted or is no longer there. A review an earlier take made that was cancelled or deleted since is planned
- * again under the same id, as a cancelled booked review leaves its screening waiting (#18).
+ * has been deleted or is no longer there. A review an earlier take made that was cancelled or deleted since, and never
+ * completed, is planned again under the same id, as a cancelled booked review leaves its screening waiting (#18): by
+ * the web save for a standalone review, by the hold write for a programme one.
  */
 export async function takeCase(row: QueueRow, viewer: string, now: Date = serverNow()): Promise<TakeResult> {
   const hold: Hold = { by: viewer, since: now.toISOString() };
@@ -333,14 +335,19 @@ export async function takeCase(row: QueueRow, viewer: string, now: Date = server
   const stamp = { [REVIEWED_ORAL_SCREENING_CONCEPT.name]: screening.ID };
   const uuid = await reviewUuidFor(screening.ID);
   let current = await readReview(uuid);
-  if (current && !isGone(current)) {
+  // The server will not plan a visit over a completed one, so a completed review is refused even when deleted.
+  if (current && (isCompleted(current) || !isGone(current))) {
     const verdict = decideTake(current, viewer, now);
     if (verdict !== "take") return { refused: verdict };
   } else {
     if (await hasOwnReview(screening, uuid)) return { refused: "reviewed" };
-    current = await createReview(screening, uuid, now);
-    const verdict = decideTake(current, viewer, now);
-    if (verdict !== "take") return { refused: verdict };
+    // A programme review's hold write is a whole-visit PUT, which plans it again; the programme web save would leave
+    // a deleted one deleted.
+    if (!current || !isProgramEncounter(current)) {
+      current = await createReview(screening, uuid, now);
+      const verdict = decideTake(current, viewer, now);
+      if (verdict !== "take") return { refused: verdict };
+    }
   }
   return holdAndConfirm(current, hold, stamp, viewer, now);
 }
