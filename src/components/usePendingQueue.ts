@@ -347,9 +347,10 @@ export async function openPendingQueue(viewer: string, show: (queue: PendingQueu
 }
 
 /**
- * Review next case on a press's queue (`takeNextCase`). When it gives nothing and a full read is running behind it,
- * waits for that read and tries its cases, less those already refused or failed, so a press never says nothing is
- * waiting while the recent queue only lacks the newest cases. The keys refused or failed go into `passedOver`.
+ * Review next case on a press's queue (`takeNextCase`). When it gives nothing, or a take from it failed, and a full read
+ * is running behind it, waits for that read and tries its cases, less those already refused or failed, so a press never
+ * says nothing is waiting while the recent queue only lacks the newest cases. A full read that fails leaves the first
+ * answer standing: nothing waiting, or the failed take (#18). The keys refused or failed go into `passedOver`.
  */
 export async function takeFromQueue(
   press: PressQueue,
@@ -358,12 +359,27 @@ export async function takeFromQueue(
   passedOver: Set<string> = new Set(),
 ): Promise<string | null> {
   const { queue, full } = press;
-  const taken = await takeNextCase(queue.rows, queue.reviewed, viewer, queue.now, take, queue.held, passedOver);
-  if (taken || !full) return taken;
-  const fuller = await full;
+  let failedTake: unknown;
+  try {
+    const taken = await takeNextCase(queue.rows, queue.reviewed, viewer, queue.now, take, queue.held, passedOver);
+    if (taken || !full) return taken;
+  } catch (err) {
+    if (!full) throw err;
+    failedTake = err;
+  }
+  let fuller: PendingQueue;
+  try {
+    fuller = await full;
+  } catch {
+    // queueForPress has logged it.
+    if (failedTake) throw failedTake;
+    return null;
+  }
   const left = fuller.rows.filter((r) => !passedOver.has(queueRowKey(r)));
   const held = fuller.held && !passedOver.has(queueRowKey(fuller.held)) ? fuller.held : undefined;
-  return takeNextCase(left, fuller.reviewed, viewer, fuller.now, take, held, passedOver);
+  const taken = await takeNextCase(left, fuller.reviewed, viewer, fuller.now, take, held, passedOver);
+  if (!taken && failedTake) throw failedTake;
+  return taken;
 }
 
 /**

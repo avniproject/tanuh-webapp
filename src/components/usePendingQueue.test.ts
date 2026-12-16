@@ -460,9 +460,10 @@ describe("queueForPress", () => {
       reviewOf("dB", "pB", 29, takenBy("sB", "dr.b", 21), true),
     ]);
     const take = vi.fn();
-    const failed = expect(takeFromQueue(await queueForPress("dr.a"), "dr.a", take)).rejects.toThrow("did not answer");
+    // #18: the recent queue had nothing waiting, so the press says so rather than failing on the read that gave up.
+    const nothing = expect(takeFromQueue(await queueForPress("dr.a"), "dr.a", take)).resolves.toBeNull();
     await vi.advanceTimersByTimeAsync(PRESS_BACKGROUND_TIMEOUT_MS);
-    await failed;
+    await nothing;
     expect(take).not.toHaveBeenCalled();
     // The next press starts a new full read instead of joining the one that never ended.
     const oralReads = () => m.getCachedEncounters.mock.calls.filter(([type]) => type === "Oral Screening").length;
@@ -515,6 +516,48 @@ describe("takeFromQueue", () => {
     expect(await takeFromQueue(await queueForPress("dr.a"), "dr.a", take, passed)).toBe("r-new");
     expect(tried(take)).toEqual(["sA", "sB", "sNew"]);
     expect([...passed].sort()).toEqual(["sA", "sB"]);
+  });
+
+  // #18: a failed background read, or a failed take, no longer stands in for the honest answer.
+  it("says nothing is waiting, rather than failing, when the recent queue has nothing and the full read fails", async () => {
+    world();
+    await loadPendingQueue("dr.a");
+    store(later, [
+      reviewOf("dA", "pA", 20, takenBy("sA", "dr.b", 10), true),
+      reviewOf("dB", "pB", 21, takenBy("sB", "dr.b", 11), true),
+    ]);
+    m.getAll.mockRejectedValue(new Error("booked unreadable"));
+    const take = vi.fn();
+    expect(await takeFromQueue(await queueForPress("dr.a"), "dr.a", take)).toBeNull();
+    expect(take).not.toHaveBeenCalled();
+  });
+
+  it("tries the full read when a take from the recent queue failed, and takes from it", async () => {
+    world();
+    await loadPendingQueue("dr.a");
+    store(later);
+    const take = vi.fn((row: QueueRow) =>
+      queueRowKey(row) === "sNew" ? Promise.resolve({ reviewUuid: "r-new" }) : Promise.reject(new Error("network")),
+    );
+    const passed = new Set<string>();
+    expect(await takeFromQueue(await queueForPress("dr.a"), "dr.a", take, passed)).toBe("r-new");
+    expect(tried(take)).toEqual(["sA", "sB", "sNew"]);
+  });
+
+  it("still fails the press when a take failed and the full read has nothing more to take", async () => {
+    world();
+    await loadPendingQueue("dr.a");
+    const take = vi.fn().mockRejectedValue(new Error("network"));
+    await expect(takeFromQueue(await queueForPress("dr.a"), "dr.a", take)).rejects.toThrow("Could not take 2 cases");
+    expect(tried(take)).toEqual(["sA", "sB"]);
+  });
+
+  it("fails the press with the failed take when the full read fails too", async () => {
+    world();
+    await loadPendingQueue("dr.a");
+    m.getAll.mockRejectedValue(new Error("booked unreadable"));
+    const take = vi.fn().mockRejectedValue(new Error("network"));
+    await expect(takeFromQueue(await queueForPress("dr.a"), "dr.a", take)).rejects.toThrow("Could not take 2 cases");
   });
 });
 
