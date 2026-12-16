@@ -146,7 +146,7 @@ describe("a waiting case that Review next case does not give out", () => {
 
   // Adam, 23 Nov: a case the OCSHR model will never score does not read as waiting for its result.
   const neverScored = {
-    "QC fail": { "Egde AI Final Verdict": "Suspicious", "QC status": "QC Fail" },
+    "QC fail": { "Egde AI Final Verdict": "Suspicious", "QC status": "QC Fail", "OCSHR Call Made": "No" },
     "Call Made No": { "Egde AI Final Verdict": "Suspicious", "OCSHR Call Made": "No" },
     REJECTED: { "Egde AI Final Verdict": "Suspicious", "OCSHR Model Status": "REJECTED" },
     FAILED: { "Egde AI Final Verdict": "Suspicious", "OCSHR Model Status": "FAILED", "OCSHR Model Error": "Bad image" },
@@ -166,8 +166,13 @@ describe("a waiting case that Review next case does not give out", () => {
     });
   });
 
-  it("keeps the pending text for a case sent to the model and not yet scored", () => {
+  it("keeps the pending text for a case sent to the model and not yet scored, QC fail or not (PE-375)", () => {
     const sent = screeningWith({ "Egde AI Final Verdict": "Suspicious", "OCSHR Call Made": "Yes" });
+    const qcSent = screeningWith({ "Egde AI Final Verdict": "Suspicious", "QC status": "QC Fail", "OCSHR Call Made": "Yes" });
+    expect(decideCaseAccess(true, { review: booked, screening: qcSent }, "dr.a", t0).notice).toEqual({
+      kind: "waiting",
+      reason: "ocshr-pending",
+    });
     const access = decideCaseAccess(true, { review: booked, screening: sent }, "dr.a", t0);
     expect(access.notice).toEqual({ kind: "waiting", reason: "ocshr-pending" });
     expect(caseNoticeText(access.notice!)).toBe("Not handed out yet: this case's OCSHR result is pending.");

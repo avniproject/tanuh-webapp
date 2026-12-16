@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { signalDetailsOf } from "./signalDetails";
 
 const D = (observations: Record<string, unknown>) => signalDetailsOf({ observations }).ocshr;
+const Q = (observations: Record<string, unknown>) => signalDetailsOf({ observations }).qcFailed;
 const when = (iso: string) => format(parseISO(iso), "dd MMM yyyy, h:mm a");
 const T = "2026-11-17T11:22:00Z";
 
@@ -21,12 +22,33 @@ describe("OCSHR status line, one per row", () => {
     }));
   it("scored row, not high risk", () =>
     expect(D({ "OCSHR Model Result": "Not High Risk" })).toMatchObject({ resultText: "High Risk: No", statusLine: "Scored" }));
-  it("QC fail row", () =>
+  it("QC fail row, sent: follows Call Made Yes (PE-375)", () =>
     expect(D({ "QC status": "QC Fail", "OCSHR Call Made": "Yes" })).toMatchObject({
-      state: "unavailable",
-      resultText: "Not available",
-      statusLine: "Not sent: failed the quality check",
+      state: "pending",
+      resultText: "Pending",
+      statusLine: "Sent, not yet scored",
     }));
+  it("QC fail row, sent: qcFailed", () => expect(Q({ "QC status": "QC Fail", "OCSHR Call Made": "Yes" })).toBe(true));
+  it("QC fail row, not sent: follows Call Made No", () =>
+    expect(D({ "QC status": "QC Fail", "OCSHR Call Made": "No" })).toMatchObject({
+      state: "unavailable",
+      statusLine: "Not sent to the model",
+    }));
+  it("QC fail row, not sent: qcFailed", () => expect(Q({ "QC status": "QC Fail", "OCSHR Call Made": "No" })).toBe(true));
+  it("QC fail row, no Call Made: Not sent yet", () =>
+    expect(D({ "QC status": "QC Fail" })).toMatchObject({ state: "pending", statusLine: "Not sent yet" }));
+  it("QC fail row, no Call Made: qcFailed", () => expect(Q({ "QC status": "QC Fail" })).toBe(true));
+  it("QC fail with an OCSHR result is scored", () =>
+    expect(D({ "QC status": "QC Fail", "OCSHR Model Result": "Not High Risk" })).toMatchObject({
+      state: "scored",
+      statusLine: "Scored",
+    }));
+  it("QC fail with an OCSHR result: qcFailed", () =>
+    expect(Q({ "QC status": "QC Fail", "OCSHR Model Result": "Not High Risk" })).toBe(true));
+  it("QC pass and no QC status are not qcFailed", () => {
+    expect(Q({ "QC status": "QC Pass" })).toBe(false);
+    expect(Q({})).toBe(false);
+  });
   it("call made No row", () =>
     expect(D({ "OCSHR Call Made": "No" })).toMatchObject({
       state: "unavailable",
@@ -57,7 +79,7 @@ describe("OCSHR rules", () => {
   it("status is trimmed and case-insensitive", () =>
     expect(D({ "OCSHR Model Status": " failed " }).statusLine).toBe("Not scored"));
   it("QC status is trimmed and case-insensitive", () =>
-    expect(D({ "QC status": "qc fail" }).statusLine).toBe("Not sent: failed the quality check"));
+    expect(Q({ "QC status": " qc fail " })).toBe(true));
   it("unknown status with a result gives the scored row", () =>
     expect(D({ "OCSHR Model Status": "QUEUED", "OCSHR Model Result": "Not High Risk" }).statusLine).toBe("Scored"));
   it("unknown status without a result falls to Call Made rows", () => {
@@ -73,7 +95,7 @@ describe("OCSHR rules", () => {
       statusLine: "Not scored",
     });
     expect(D({ "OCSHR Model Error": ["Boom"] }).statusLine).toBe("Not scored: Boom");
-    expect(D({ "QC status": ["QC Fail"] }).statusLine).toBe("Not sent: failed the quality check");
+    expect(Q({ "QC status": ["QC Fail"] })).toBe(true);
   });
   it("an unreadable processed time reads Scored", () =>
     expect(D({ "OCSHR Model Result": "High Risk", "OCSHR Model Processed Time": "garbage" }).statusLine).toBe("Scored"));

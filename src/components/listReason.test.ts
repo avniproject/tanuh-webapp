@@ -16,13 +16,14 @@ describe("listReason, the pending list's Reason and Status words", () => {
   });
 
   it("keeps OCSHR pending, waiting for the result, while the model may still score the case", () => {
-    for (const obs of [{}, { "OCSHR Call Made": "Yes" }, { "OCSHR Model Status": "QUEUED" }])
+    // A failed quality check does not change it (Adam, 15 Dec 2026, PE-375): the case follows the send alone.
+    for (const obs of [{}, { "OCSHR Call Made": "Yes" }, { "OCSHR Model Status": "QUEUED" }, { "QC status": "QC Fail" }, { "QC status": "QC Fail", "OCSHR Call Made": "Yes" }])
       expect(listReason("OCSHR pending", screening(obs))).toEqual({ reason: "OCSHR pending", waitingFor: "ocshr" });
   });
 
   it("reads OCSHR not scored, with No OCSHR result, when the model will never score the case", () => {
     const never = [
-      { "QC status": "QC Fail" },
+      { "QC status": "QC Fail", "OCSHR Call Made": "No" },
       { "OCSHR Call Made": "No" },
       { "OCSHR Model Status": "REJECTED" },
       { "OCSHR Model Status": "FAILED" },
@@ -47,7 +48,8 @@ describe("listReason, the pending list's Reason and Status words", () => {
         observations: { "Egde AI Final Verdict": "Suspicious", ...obs },
       } as unknown as EncounterApiResponse);
     expect(listReason("OCSHR pending", stored({ "OCSHR Call Made": "No" })).reason).toBe("OCSHR not scored");
-    expect(listReason("OCSHR pending", stored({ "QC status": "QC Fail" })).reason).toBe("OCSHR not scored");
+    expect(listReason("OCSHR pending", stored({ "QC status": "QC Fail", "OCSHR Call Made": "No" })).reason).toBe("OCSHR not scored");
+    expect(listReason("OCSHR pending", stored({ "QC status": "QC Fail", "OCSHR Call Made": "Yes" })).reason).toBe("OCSHR pending");
     expect(listReason("OCSHR pending", stored({ "OCSHR Model Status": "FAILED" })).reason).toBe("OCSHR not scored");
     expect(listReason("OCSHR pending", stored({ "OCSHR Model Error": "Bad image" })).reason).toBe("OCSHR not scored");
     expect(listReason("OCSHR pending", stored({ "OCSHR Call Made": "Yes" })).reason).toBe("OCSHR pending");

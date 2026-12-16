@@ -52,7 +52,7 @@ function SignalCard({
 // PE-250: the three screening signals side by side, the OCSHR status on its own line, the safety label and the AI
 // disclaimer. Shown only where the review queue is on (see ReviewForm).
 export function ScreeningSignals({ screening }: { screening: EncounterApiResponse }) {
-  const { flw, edge, ocshr, safetySample } = signalDetailsOf(screening);
+  const { flw, edge, ocshr, qcFailed, safetySample } = signalDetailsOf(screening);
   const dash = "—";
   const ocshrColor = ocshr.state === "scored" ? (ocshr.highRisk ? "error.main" : undefined) : "text.secondary";
   const safety = QUEUE_GROUP_COLOURS["Safety sample"];
@@ -82,6 +82,11 @@ export function ScreeningSignals({ screening }: { screening: EncounterApiRespons
           <Grid size={{ xs: 12, md: 4 }}>
             <SignalCard title="OCSHR model result" value={ocshr.resultText} valueColor={ocshrColor} testId="signal-ocshr">
               <Row label="Status" value={ocshr.statusLine} testId="ocshr-status" />
+              {qcFailed && (
+                <Typography variant="body2" sx={{ mt: 0.5, color: "error.main" }} data-testid="qc-failed">
+                  Failed the quality check
+                </Typography>
+              )}
             </SignalCard>
           </Grid>
         </Grid>

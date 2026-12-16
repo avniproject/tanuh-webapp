@@ -13,8 +13,9 @@ export const OCSHR_REASON_BADGE: Record<OcshrReason, { testId: string; icon: "ho
 };
 
 // The pending list's Reason and Status words for a queue row. rowReason calls every case with no OCSHR result "OCSHR
-// pending"; one the OCSHR model will never score (not sent, failed the quality check, or failed scoring) reads "OCSHR
-// not scored" in Reason and "No OCSHR result" in Status instead (Adam, 23 Nov). Only the words change: sorting,
+// pending"; one the OCSHR model will never score (not sent, or failed scoring) reads "OCSHR
+// not scored" in Reason and "No OCSHR result" in Status instead (Adam, 23 Nov). A failed quality check alone is no reason: a screening that failed the check is still sent, so it
+// follows the send like any other (Adam, 15 Dec 2026, PE-375). Only the words change: sorting,
 // filtering and Review next case still go by rowReason.
 export function listReason(
   reason: QueueGroup | "OCSHR pending" | undefined,

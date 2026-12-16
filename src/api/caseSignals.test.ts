@@ -67,6 +67,13 @@ describe("deriveEdgeVerdict", () => {
   it("no rows is undefined", () => expect(deriveEdgeVerdict({})).toBeUndefined());
 });
 
+describe("classify, QC status (PE-375)", () => {
+  it("a failed quality check changes nothing about the group", () => {
+    const obs = { "Egde AI Final Verdict": "Suspicious", "OCSHR Model Result": "Not High Risk" };
+    expect(classify(signalsOf({ observations: { ...obs, "QC status": "QC Fail" } }))).toEqual(classify(signalsOf({ observations: obs })));
+  });
+});
+
 describe("signalsOf", () => {
   it("reads Random Sample ID from a number and from a string", () => {
     expect(signalsOf({ observations: { "Random Sample ID": 0.03 } }).randomSampleId).toBe(0.03);

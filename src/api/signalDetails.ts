@@ -32,6 +32,9 @@ export interface SignalDetails {
     statusLine: string;
     highRisk: boolean;
   };
+  // QC status is QC Fail. The case page says so whatever the send state; the OCSHR status follows Call Made alone
+  // (Adam, 15 Dec 2026, PE-375).
+  qcFailed: boolean;
   safetySample: boolean; // group is Safety sample and ocshr.state is "scored"
 }
 
@@ -67,7 +70,6 @@ function ocshrOf(obs: Record<string, unknown>, hasResult: boolean, resultValue?:
   const error = codedText(readObs(obs, OCSHR_ERROR_CONCEPT));
   const code = text(readObs(obs, OCSHR_ERROR_CODE_CONCEPT));
   const failed = (OCSHR_FAILED_STATUSES as readonly string[]).includes(status ?? "") || error !== undefined;
-  const qcFail = codedText(readObs(obs, QC_STATUS_CONCEPT))?.toLowerCase() === QC_STATUS_VALUES.fail.toLowerCase();
   const callMade = codedAnswerName(readObs(obs, OCSHR_CALL_MADE_CONCEPT));
 
   const row = (state: OcshrState, resultText: string, statusLine: string, highRisk = false): SignalDetails["ocshr"] => ({
@@ -86,10 +88,13 @@ function ocshrOf(obs: Record<string, unknown>, hasResult: boolean, resultValue?:
     const yes = resultValue === OCSHR_RESULT_VALUES.highRisk;
     return row("scored", yes ? "High Risk: Yes" : "High Risk: No", at ? `Scored · ${at}` : "Scored", yes);
   }
-  if (qcFail) return row("unavailable", "Not available", "Not sent: failed the quality check");
   if (callMade === "No") return row("unavailable", "Not available", "Not sent to the model");
   if (callMade === "Yes") return row("pending", "Pending", "Sent, not yet scored");
   return row("pending", "Pending", "Not sent yet");
+}
+
+function qcFailedOf(obs: Record<string, unknown>): boolean {
+  return codedText(readObs(obs, QC_STATUS_CONCEPT))?.toLowerCase() === QC_STATUS_VALUES.fail.toLowerCase();
 }
 
 export function signalDetailsOf(screening: { observations?: Record<string, unknown> }): SignalDetails {
@@ -106,6 +111,7 @@ export function signalDetailsOf(screening: { observations?: Record<string, unkno
     },
     edge: { verdict: edgeVerdict, ...(flagged && { flagged }) },
     ocshr,
+    qcFailed: qcFailedOf(obs),
     safetySample: ocshr.state === "scored" && classify(signals).group === "Safety sample",
   };
 }

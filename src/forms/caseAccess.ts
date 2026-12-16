@@ -9,8 +9,8 @@ import { IN_REVIEW_BY_CONCEPT, IN_REVIEW_SINCE_CONCEPT } from "@/constants/tanuh
 
 // PE-249: what a case page says about who has the case, and whether the "In review by" hold lets the viewer edit it.
 // A waiting case's `reason` says why Review next case does not give it out (FW8): its OCSHR result is pending, the OCSHR
-// model will never score it (no result, and the screening shows it was not sent, failed the quality check, or failed
-// scoring), or it is in no review group.
+// model will never score it (no result, and the screening shows it was not sent, or failed scoring; a failed quality
+// check alone is no reason, as such a screening is still sent: Adam, 15 Dec 2026, PE-375), or it is in no review group.
 export type CaseNotice =
   | { kind: "mine"; since: string }
   | { kind: "other"; by: string }
