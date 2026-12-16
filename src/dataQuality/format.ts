@@ -77,6 +77,9 @@ export function dimensionName(id: string): string {
   return last.charAt(0).toUpperCase() + last.slice(1);
 }
 
+// A rule id without its tenant prefix: "samvit:ORAL-006" is shown as "ORAL-006".
+export const shortId = (id: string) => id.replace(/^[a-z]+:/, "");
+
 export type StatusKey = "low" | "high" | "slip" | "flat" | "early" | "ins";
 export const STATUS_KEY: Record<Status, StatusKey> = {
   consistently_low: "low",

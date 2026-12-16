@@ -31,8 +31,7 @@ import CloseIcon from "@mui/icons-material/Close";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import { useEffect, useState } from "react";
 import { dqsApi } from "../api/client";
-import { ruleTitle } from "../days";
-import { dayMonth, int, periodLabel } from "../format";
+import { dayMonth, int, periodLabel, shortId } from "../format";
 import { useDashboard, useLoad } from "../state";
 import { DQ } from "../tokens";
 import { Pending, TABLE_SX } from "./ui";
@@ -85,13 +84,13 @@ function Body({ target, onClose, onRule }: {
     [grain, start, target.ruleId, target.workerId, target.group, page],
     !!span,
   );
-  const title = ruleTitle(target.ruleId, rules, context);
+  const title = rules[target.ruleId]?.title || target.ruleId;
   return (
     <>
       <DialogTitle id="failed-records-title" sx={{ pr: 6 }}>
         <Typography component="span" sx={{ display: "block", fontSize: 20, fontWeight: 400 }}>{title}</Typography>
         <Typography component="span" variant="caption" sx={{ color: DQ.textMuted }}>
-          {target.workerName} · {span ? periodLabel(grain, span) : ""}
+          {target.workerName} · {span ? periodLabel(grain, span) : ""} · {shortId(target.ruleId)}
         </Typography>
         <IconButton aria-label="Close" onClick={onClose} sx={{ position: "absolute", right: 8, top: 8 }}>
           <CloseIcon />

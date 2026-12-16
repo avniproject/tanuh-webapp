@@ -59,6 +59,7 @@ import {
   pct,
   periodLabel,
   place,
+  shortId,
   suspicionText,
 } from "../format";
 import type { GateGroup } from "../format";
@@ -318,7 +319,7 @@ function RuleWorkers({ rule, unit }: { rule: RuleFailures; unit: UnitRow }) {
     () => dqsApi.allRuleWorkers(grain, start, rule.rule_id, { unitId: unit.unit_id, recordType: visit }),
     [grain, start, rule.rule_id, unit.unit_id, visit],
   );
-  const title = ruleTitle(rule.rule_id, infos, context, rule.title);
+  const title = rule.title || infos[rule.rule_id]?.title || rule.rule_id;
   const taluk = unit.name || unit.unit_id;
   // A rule scored on a measurement shows each worker's measurement beside their failures.
   const measured = rule.scores_on === "statistic";
@@ -330,7 +331,7 @@ function RuleWorkers({ rule, unit }: { rule: RuleFailures; unit: UnitRow }) {
     <>
       <Typography variant="body2" sx={{ color: DQ.danger }}>
         {title}{" "}
-        <Box component="span" sx={{ color: DQ.textSubtle, fontSize: 12 }}>· {taluk}</Box>
+        <Box component="span" sx={{ color: DQ.textSubtle, fontSize: 12 }}>· {shortId(rule.rule_id)} · {taluk}</Box>
       </Typography>
       {infos[rule.rule_id]?.kind !== "batch" && <RuleDays rule={rule} unit={unit} noun={noun} />}
       <Pending loaded={found} reserve={{ minHeight: 360 }}>
