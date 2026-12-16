@@ -21,7 +21,7 @@ import ArrowDropUpIcon from "@mui/icons-material/ArrowDropUp";
 import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
 import { DqsError } from "../api/client";
 import type { GateScore, Settings } from "../api/types";
-import { STATUS_LABEL, capitalised, f2, int } from "../format";
+import { STATUS_LABEL, capitalised, f2, int, shortId } from "../format";
 import type { StatusKey } from "../format";
 import type { Loaded } from "../state";
 import { DQ } from "../tokens";
@@ -150,8 +150,9 @@ export const Muted = ({ children }: { children: ReactNode }) => (
 );
 
 // One rule's failures on a card: its title and dimension, how many records it checked, its
-// failure rate, and the failures counted out in the tooltip.
+// failure rate, and its id with the failures counted out in the tooltip.
 export function ReasonCard({
+  ruleId,
   title,
   group,
   records,
@@ -160,6 +161,7 @@ export function ReasonCard({
   rate,
   onClick,
 }: {
+  ruleId: string;
   title: string;
   group: string;
   records: number;
@@ -171,7 +173,7 @@ export function ReasonCard({
 }) {
   return (
     <ButtonBase
-      title={`${int(failures)} of ${int(records)} ${noun} failed`}
+      title={`${shortId(ruleId)}: ${int(failures)} of ${int(records)} ${noun} failed`}
       onClick={onClick}
       sx={{
         display: "grid",
