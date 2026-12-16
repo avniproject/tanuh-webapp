@@ -264,9 +264,9 @@ async function hasOwnReview(screening: EncounterApiResponse, derivedUuid: string
 }
 
 /**
- * Creates the derived review on the web save (D1) and gives it as read back. The POST can fail after it, or another
- * clinician's take, made the review; the review is then read again and given when it is there (FW7). With none
- * there, the failure is thrown.
+ * Creates the derived review on the web save (D1), or plans it again when it was cancelled or deleted since (#18), and
+ * gives it as read back. The POST can fail after it, or another clinician's take, made the review; the review is then
+ * read again and given when it is there and not cancelled or deleted (FW7). Otherwise the failure is thrown.
  */
 async function createReview(screening: EncounterApiResponse, uuid: string, now: Date): Promise<EncounterApiResponse> {
   const { url, body } = createReviewVisit(screening, uuid, now);
@@ -277,7 +277,7 @@ async function createReview(screening: EncounterApiResponse, uuid: string, now: 
     }
   } catch (err) {
     const after = await readReview(uuid).catch(() => null);
-    if (after) return after;
+    if (after && !isGone(after)) return after;
     throw err;
   }
   return getEncounter(uuid);
@@ -312,8 +312,9 @@ async function screeningGone(id: string): Promise<boolean> {
 /**
  * Takes a case for `viewer`: writes the hold on the case's review, creating the review first when a completed
  * screening has none, and keeps the case only when the review read back afterwards carries that hold. Nothing is
- * written when the review is completed, cancelled, deleted or held by someone else, or when the case's screening has
- * been deleted or is no longer there.
+ * written when a booked review is completed, cancelled, deleted or held by someone else, or when the case's screening
+ * has been deleted or is no longer there. A review an earlier take made that was cancelled or deleted since is planned
+ * again under the same id, as a cancelled booked review leaves its screening waiting (#18).
  */
 export async function takeCase(row: QueueRow, viewer: string, now: Date = serverNow()): Promise<TakeResult> {
   const hold: Hold = { by: viewer, since: now.toISOString() };
@@ -332,7 +333,7 @@ export async function takeCase(row: QueueRow, viewer: string, now: Date = server
   const stamp = { [REVIEWED_ORAL_SCREENING_CONCEPT.name]: screening.ID };
   const uuid = await reviewUuidFor(screening.ID);
   let current = await readReview(uuid);
-  if (current) {
+  if (current && !isGone(current)) {
     const verdict = decideTake(current, viewer, now);
     if (verdict !== "take") return { refused: verdict };
   } else {

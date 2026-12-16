@@ -459,6 +459,34 @@ describe("takeCase and releaseCase", () => {
     expect(post).not.toHaveBeenCalled();
   });
 
+  // #18: the review a take made, cancelled on the phone or deleted since. The case is still waiting, as it is when a
+  // phone-booked review is cancelled, so the take plans the same review again rather than refusing it as gone forever.
+  it.each([
+    ["cancelled", { "Cancel date time": "2026-11-23T09:00:00Z" }],
+    ["deleted", { Voided: true }],
+  ])("an unbooked take whose derived review was %s since plans it again under the same id, then holds it", async (_n, extra) => {
+    const uuid = await reviewUuidFor("scr1");
+    const { store } = fakeServer([bookedWith({ "Reviewed Oral Screening": "scr1" }, { ID: uuid, ...extra })], [screening]);
+    expect(await takeCase(screeningRow, "dr.a", t0)).toEqual({ reviewUuid: uuid });
+    const expected = createReviewVisit(screening, uuid, t0);
+    expect(post.mock.calls).toEqual([[expected.url, expected.body]]);
+    expect(patch).toHaveBeenCalledTimes(1);
+    expect(patch.mock.calls[0][1].observations).toEqual({ ...stamp, "Reviewed Oral Screening": "scr1" });
+    expect(store.get(uuid)).toMatchObject({
+      "Cancel date time": null,
+      Voided: false,
+      observations: { ...stamp, "Reviewed Oral Screening": "scr1" },
+    });
+  });
+
+  it("a POST that fails and leaves the derived review still cancelled is rethrown, not refused as gone", async () => {
+    const uuid = await reviewUuidFor("scr1");
+    fakeServer([bookedWith({}, { ID: uuid, "Cancel date time": "2026-11-23T09:00:00Z" })], [screening]);
+    post.mockRejectedValue(serverError());
+    await expect(takeCase(screeningRow, "dr.a", t0)).rejects.toThrow("boom");
+    expect(patch).not.toHaveBeenCalled();
+  });
+
   it("a web POST answering success false throws and writes nothing", async () => {
     fakeServer([], [screening]);
     post.mockResolvedValue({ data: { success: false, errorMessage: "outside catchment" } });
@@ -582,6 +610,20 @@ describe("takeCase and releaseCase", () => {
       expect(post).not.toHaveBeenCalled();
       expect(patch).not.toHaveBeenCalled();
       expect(get.mock.calls.some(([u, c]) => u === "/api/encounters" && c?.params?.subjectId === "sub1")).toBe(true);
+    });
+
+    // #18: a derived review cancelled since is planned again only when the screening has no live review of its own.
+    it.each([
+      ["a planned review the screening booked", bookedFor("rB")],
+      ["a completed review stamped with the screening", bookedFor("rC", { "Encounter date time": at(30), observations: { "Reviewed Oral Screening": "scr1" } })],
+    ])("refuses with no POST a derived review cancelled since, when the patient has %s", async (_n, review) => {
+      const uuid = await reviewUuidFor("scr1");
+      fakeServer([bookedFor(uuid, { "Cancel date time": at(5), observations: { "Reviewed Oral Screening": "scr1" } })], [scr, review]);
+      expect(await takeCase({ kind: "screening", screening: scr } as unknown as QueueRow, "dr.a", t0)).toEqual({
+        refused: "reviewed",
+      });
+      expect(post).not.toHaveBeenCalled();
+      expect(patch).not.toHaveBeenCalled();
     });
 
     it.each([
