@@ -1,6 +1,8 @@
 import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { http } from "./httpClient";
+import { bindIdp, http } from "./httpClient";
+import type { IdpClient } from "./IdpClient";
+import { SignInEnded } from "./signInEnded";
 import { resetServerClock, serverNow } from "./serverClock";
 
 // FW2: every API answer, a refusal included, sets the server clock from its Date header.
@@ -52,5 +54,25 @@ describe("http's server clock", () => {
     });
     await http.get("/api/anything");
     expect(serverNow().getTime()).toBe(SERVER + 500 - SLOW);
+  });
+});
+
+// The request step attaches the sign-in token. Only "there is no token to be had" means the sign-in
+// ended; anything else (a refresh that failed offline, say) is passed on as it is.
+describe("http's sign-in step", () => {
+  const idpThrowing = (err: Error) => ({ attachAuthHeader: async () => Promise.reject(err) }) as unknown as IdpClient;
+  afterEach(() => bindIdp({ attachAuthHeader: async () => undefined } as unknown as IdpClient));
+
+  it("says the sign-in ended when the sign-in client has no token to give", async () => {
+    for (const message of ["NO_ID_TOKEN", "NOT_SIGNED_IN"]) {
+      bindIdp(idpThrowing(new Error(message)));
+      await expect(http.get("/me")).rejects.toBeInstanceOf(SignInEnded);
+    }
+  });
+
+  it("passes any other failure on unchanged, so a lost connection is not called an ended sign-in", async () => {
+    const offline = new TypeError("Failed to fetch");
+    bindIdp(idpThrowing(offline));
+    await expect(http.get("/me")).rejects.toBe(offline);
   });
 });

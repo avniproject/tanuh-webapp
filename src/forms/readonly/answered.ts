@@ -7,6 +7,11 @@ import { childrenOf, isQuestionGroup } from "@/forms/engine/formDef";
 export function readable(element: ElementDef, value: FieldValue | undefined): string {
   if (isBlank(value)) return "";
   const { concept } = element;
+  // PE-317: a stored link is never shown as text; the screen lists the files (FormAnswers).
+  if (concept.dataType === "File") {
+    const count = Array.isArray(value) ? value.length : 0;
+    return count === 0 ? "" : count === 1 ? "1 file" : `${count} files`;
+  }
   if (concept.dataType === "Coded") {
     return (Array.isArray(value) ? value : [value])
       .map((u) => concept.answers.find((a) => a.uuid === u)?.name ?? "")

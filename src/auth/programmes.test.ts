@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MeResponse } from "./authContext";
-import { allocatedProgrammes, landingPath, movedOralPath, programmeOfPath } from "./programmes";
+import { allocatedProgrammes, landingPath, movedOralPath, programmeOfPath, showsSections } from "./programmes";
 
 const me = (...groups: Array<string | [string, boolean]>): MeResponse => ({
   userUUID: "u",
@@ -83,5 +83,16 @@ describe("movedOralPath", () => {
     expect(movedOralPath("/oral-cancer-screening/pending")).toBeNull();
     expect(movedOralPath("/breast-cancer-screening")).toBeNull();
     expect(movedOralPath("/pendingx")).toBeNull();
+  });
+});
+
+describe("showsSections", () => {
+  it("shows the header's module row for one module too when it carries a count", () => {
+    // A clinician with only the breast module must still see her open-case count (PE-317 review).
+    expect(showsSections([{ count: 5 }])).toBe(true);
+    expect(showsSections([{ count: 0 }])).toBe(true);
+    expect(showsSections([{ count: null }])).toBe(false);
+    expect(showsSections([{ count: null }, { count: null }])).toBe(true);
+    expect(showsSections([])).toBe(false);
   });
 });

@@ -18,6 +18,36 @@ export interface DraftScope {
 export interface Draft {
   answers: Answers;
   savedAt: string;
+  /**
+   * When the form was last saved to Avni as this copy was begun (its "Last modified at"), or null for
+   * a form never saved. Undefined in copies kept before this was recorded.
+   */
+  basedOn?: string | null;
+}
+
+const blankAnswer = (v: unknown): boolean => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
+
+/** Whether two sets of answers say the same thing: key order, and empty against missing, do not count. */
+export function sameAnswers(a: Answers, b: Answers): boolean {
+  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const x = blankAnswer(a[key]) ? null : a[key];
+    const y = blankAnswer(b[key]) ? null : b[key];
+    if (JSON.stringify(x) !== JSON.stringify(y)) return false;
+  }
+  return true;
+}
+
+/**
+ * The browser copy to show in place of the saved form, or null. A copy of a form never saved is
+ * always shown. A copy of a saved form is shown only when nobody has saved the form since the copy
+ * was begun: it holds this browser's latest changes and nothing newer exists. No clock is compared,
+ * so a computer with the wrong time cannot put an old copy over a colleague's save.
+ */
+export function restorableDraft(kept: Draft | null, savedLastModified: string | null | undefined): Draft | null {
+  if (!kept) return null;
+  // No saved form: a copy begun on none is shown; one begun on a saved form that is now gone is not.
+  if (!savedLastModified) return kept.basedOn ? null : kept;
+  return kept.basedOn === savedLastModified ? kept : null;
 }
 
 const scopePrefix = (scope: DraftScope): string => `${PREFIX}${scope.orgId ?? "org"}|${scope.userUuid}|`;
@@ -39,6 +69,7 @@ export function saveDraft(
   screeningUuid: string,
   form: ClinicianFormKey,
   answers: Answers,
+  basedOn: string | null = null,
 ): boolean {
   const k = key(scope, screeningUuid, form);
   try {
@@ -46,7 +77,7 @@ export function saveDraft(
       storage.removeItem(k);
       return false;
     }
-    const draft: Draft = { answers, savedAt: new Date().toISOString() };
+    const draft: Draft = { answers, savedAt: new Date().toISOString(), basedOn };
     storage.setItem(k, JSON.stringify(draft));
     return true;
   } catch {

@@ -8,8 +8,8 @@ import { ConceptRegistry, answersFromApi, type ReadAnswers } from "@/forms/engin
 import { allElements, type ElementDef, type FormDef } from "@/forms/engine/formDef";
 import type { EarlierVisit, Subject } from "@/forms/engine/ruleRunner";
 import type { PlaceOption } from "@/forms/screen/fields";
-import { BREAST_VISITS, type ClinicianFormKey } from "./breastConcepts";
-import { formVisitFor } from "./breastList";
+import { BREAST_VISITS, CLINICIAN_FORM_KEYS, type ClinicianFormKey } from "./breastConcepts";
+import { formVisitFor, mayOpenCase, referredInArea } from "./breastList";
 import { placesFor, type AddressLevelType } from "./places";
 
 type VisitKey = "screening" | ClinicianFormKey;
@@ -19,7 +19,7 @@ export interface WomanCase {
   subject: SubjectApiResponse;
   forms: Record<VisitKey, FormDef>;
   visits: Record<VisitKey, EncounterApiResponse[]>;
-  /** The submitted visit of each clinician form that answers this screening, if there is one. */
+  /** The saved visit of each clinician form that answers this screening, a draft or a submitted one, if there is one. */
   submitted: Record<ClinicianFormKey, EncounterApiResponse | null>;
   /** A visit of each clinician form that is booked and still open. */
   booked: Record<ClinicianFormKey, EncounterApiResponse | null>;
@@ -31,7 +31,7 @@ export interface WomanCase {
   placesFailed: boolean;
 }
 
-const KEYS: VisitKey[] = ["screening", "assessment", "clinician"];
+const KEYS: VisitKey[] = ["screening", ...CLINICIAN_FORM_KEYS];
 
 interface PlaceData {
   nodes: CatchmentLocationNode[];
@@ -51,11 +51,22 @@ async function placeData(): Promise<PlaceData | null> {
   }
 }
 
+/** The case is referred to a hospital outside the user's area (or to none): it is not hers to open. */
+export class OutsideArea extends Error {}
+
 export async function loadWomanCase(screeningUuid: string): Promise<WomanCase> {
-  const screening = await getEncounter(screeningUuid);
+  // Her area is read with the screening and before anything else of the woman's. If it cannot be
+  // read the load fails, as the list's does, so that nothing outside it is shown by mistake.
+  const [screening, catchment] = await Promise.all([getEncounter(screeningUuid), getCatchmentLocations()]);
   if (screening["Encounter type"] !== BREAST_VISITS.screening.name) {
     throw new Error("This is not a Breast Cancer Screening.");
   }
+  if (!referredInArea(screening.observations, catchment.nodes)) throw new OutsideArea();
+  // Her screenings are read next, and nothing else of hers until the check passes: a woman screened
+  // again and referred elsewhere is the other hospital's case now (mayOpenCase).
+  const hers = await listEncounters({ encounterType: BREAST_VISITS.screening.name, subjectId: screening["Subject ID"], size: 100 });
+  const screenings = hers.content.filter((e) => e["Encounter type"] === BREAST_VISITS.screening.name);
+  if (!mayOpenCase(screening, screenings, catchment.nodes)) throw new OutsideArea();
   const subjectUuid = screening["Subject ID"];
   const [subject, places, ...rest] = await Promise.all([
     getSubject(subjectUuid),
@@ -64,27 +75,40 @@ export async function loadWomanCase(screeningUuid: string): Promise<WomanCase> {
     // size must exceed any real per-woman count: the API pages by last change, not by date.
     ...KEYS.map((k) => listEncounters({ encounterType: BREAST_VISITS[k].name, subjectId: subjectUuid, size: 100 })),
   ]);
-  const defs = rest.slice(0, 3) as FormDef[];
-  const lists = (rest.slice(3) as Array<{ content: EncounterApiResponse[] }>).map((p) => p.content.filter((e) => !e.Voided));
-  const forms = { screening: defs[0], assessment: defs[1], clinician: defs[2] };
-  const visits = { screening: lists[0], assessment: lists[1], clinician: lists[2] };
+  const defs = rest.slice(0, KEYS.length) as FormDef[];
+  const lists = (rest.slice(KEYS.length) as Array<{ content: EncounterApiResponse[] }>).map((p, i) =>
+    // Avni answers a visit type it cannot resolve with visits of every type, so each list is checked.
+    p.content.filter((e) => !e.Voided && e["Encounter type"] === BREAST_VISITS[KEYS[i]].name),
+  );
+  const byKey = <T,>(values: T[]) => Object.fromEntries(KEYS.map((k, i) => [k, values[i]])) as Record<VisitKey, T>;
+  const forms = byKey(defs);
+  const visits = byKey(lists);
+  const each = <T,>(of: (k: ClinicianFormKey) => T) =>
+    Object.fromEntries(CLINICIAN_FORM_KEYS.map((k) => [k, of(k)])) as Record<ClinicianFormKey, T>;
   const open = (list: EncounterApiResponse[]) => list.find(isScheduled) ?? null;
   return {
     screening,
     subject,
     forms,
     visits,
-    submitted: {
-      assessment: formVisitFor(screening, visits.assessment),
-      clinician: formVisitFor(screening, visits.clinician),
-    },
-    booked: { assessment: open(visits.assessment), clinician: open(visits.clinician) },
+    submitted: each((k) => formVisitFor(screening, visits[k])),
+    booked: each((k) => open(visits[k])),
     newerScreening: visits.screening.some(
       (s) => s["Encounter date time"] != null && s["Encounter date time"] > screening["Encounter date time"]!,
     ),
     placesOf: (element) => (places ? placesFor(element.concept, places.nodes, places.types) : []),
     placesFailed: places === null,
   };
+}
+
+/**
+ * Whether any of the three saved forms differs from what a page holds: saved again, newly there, or gone.
+ * Mark case complete checks this on a fresh read, so a colleague's later save (a biopsy marked as
+ * advised, say) is never completed over.
+ */
+export function changedSince(opened: Pick<WomanCase, "submitted">, now: Pick<WomanCase, "submitted">): boolean {
+  const version = (v: EncounterApiResponse | null) => (v ? `${v.ID}|${v.audit?.["Last modified at"] ?? ""}` : "");
+  return CLINICIAN_FORM_KEYS.some((k) => version(opened.submitted[k]) !== version(now.submitted[k]));
 }
 
 export function registryOf(woman: WomanCase): ConceptRegistry {

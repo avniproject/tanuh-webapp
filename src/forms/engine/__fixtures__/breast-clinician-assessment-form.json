@@ -9,7 +9,7 @@
       "displayOrder": 1.0,
       "formElements": [
         {
-          "name": "Clinician's Risk Classification",
+          "name": "Clinician's risk classification",
           "uuid": "b72402b9-9d32-5393-b8eb-8fd6a3d9ba76",
           "keyValues": [],
           "concept": {
@@ -17,6 +17,24 @@
             "uuid": "8cad7ff5-099e-5072-b4da-49a899f0284b",
             "dataType": "Coded",
             "answers": [
+              {
+                "name": "High Risk",
+                "uuid": "885284e7-6d5a-4e05-8e59-a87a8a103b7e",
+                "dataType": "NA",
+                "answers": [],
+                "order": 3.0,
+                "active": true,
+                "media": []
+              },
+              {
+                "name": "Baseline Risk",
+                "uuid": "85c0b891-ff32-5ec3-ba7c-4e012582f556",
+                "dataType": "NA",
+                "answers": [],
+                "order": 0.0,
+                "active": true,
+                "media": []
+              },
               {
                 "name": "Evident Risk",
                 "uuid": "29d42920-12db-5659-9716-e9284394366d",
@@ -34,24 +52,6 @@
                 "order": 2.0,
                 "active": true,
                 "media": []
-              },
-              {
-                "name": "Baseline Risk",
-                "uuid": "85c0b891-ff32-5ec3-ba7c-4e012582f556",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "High Risk",
-                "uuid": "885284e7-6d5a-4e05-8e59-a87a8a103b7e",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
-                "active": true,
-                "media": []
               }
             ],
             "active": true,
@@ -63,7 +63,7 @@
           "mandatory": true
         },
         {
-          "name": "Case Notes (describe patient presentation, clinical observations, and overall impression)",
+          "name": "Case notes (describe patient presentation, clinical observations, and overall impression)",
           "uuid": "3c2897ba-32f3-5bbc-bda4-95424ce639a2",
           "keyValues": [],
           "concept": {
@@ -83,6 +83,218 @@
       "rule": "",
       "timed": false,
       "display": "Clinician's assessment"
+    },
+    {
+      "uuid": "d3e32ea1-c951-51e2-a161-bec5d633ca87",
+      "name": "Diagnosis",
+      "displayOrder": 2.0,
+      "formElements": [
+        {
+          "name": "Final diagnosis",
+          "uuid": "9d98b888-639c-58d7-ba98-19b55975ad9d",
+          "keyValues": [],
+          "concept": {
+            "name": "PS Final diagnosis",
+            "uuid": "058ed333-455d-53a9-80a0-106d021d7427",
+            "dataType": "Coded",
+            "answers": [
+              {
+                "name": "No abnormality",
+                "uuid": "aa5d433a-33c1-5a16-b8ec-fb7193465b70",
+                "dataType": "NA",
+                "answers": [],
+                "order": 0.0,
+                "active": true,
+                "media": []
+              },
+              {
+                "name": "Cancer confirmed",
+                "uuid": "b55dc336-f7f5-5d78-bafe-848a99920e01",
+                "dataType": "NA",
+                "answers": [],
+                "order": 4.0,
+                "active": true,
+                "media": []
+              },
+              {
+                "name": "Probably benign",
+                "uuid": "06872808-5c35-5740-b216-4fff67548a53",
+                "dataType": "NA",
+                "answers": [],
+                "order": 2.0,
+                "active": true,
+                "media": []
+              },
+              {
+                "name": "Incomplete – recall advised",
+                "uuid": "cfa6d54f-806c-5d57-b9a6-dba0f0dd11e7",
+                "dataType": "NA",
+                "answers": [],
+                "order": 5.0,
+                "active": true,
+                "media": []
+              },
+              {
+                "name": "Benign",
+                "uuid": "16c77b3c-905b-4419-9c26-e7a7a3845ee8",
+                "dataType": "NA",
+                "answers": [],
+                "order": 1.0,
+                "active": true,
+                "media": []
+              },
+              {
+                "name": "Suspicious – biopsy advised",
+                "uuid": "7d620bf0-7c68-5296-bcf8-53f939c6f126",
+                "dataType": "NA",
+                "answers": [],
+                "order": 3.0,
+                "active": true,
+                "media": []
+              }
+            ],
+            "active": true,
+            "media": []
+          },
+          "displayOrder": 1.0,
+          "type": "SingleSelect",
+          "rule": "",
+          "mandatory": true
+        },
+        {
+          "name": "Clinician form status",
+          "uuid": "8ae228af-3276-5622-9fe0-507d827f4e82",
+          "keyValues": [],
+          "concept": {
+            "name": "PS Clinician form status",
+            "uuid": "382f2738-3bca-55d1-a289-f726c1106009",
+            "dataType": "Coded",
+            "answers": [
+              {
+                "name": "Submitted",
+                "uuid": "250d16b6-fb4f-5e77-a1c4-e9a4e20f2064",
+                "dataType": "NA",
+                "answers": [],
+                "order": 1.0,
+                "active": true,
+                "media": []
+              },
+              {
+                "name": "Draft",
+                "uuid": "56aaded8-0219-542a-8eef-8d3a0e90835c",
+                "dataType": "NA",
+                "answers": [],
+                "order": 0.0,
+                "active": true,
+                "media": []
+              }
+            ],
+            "active": true,
+            "keyValues": [
+              {
+                "key": "hidden",
+                "value": true
+              }
+            ],
+            "media": []
+          },
+          "displayOrder": 2.0,
+          "type": "SingleSelect",
+          "rule": "",
+          "mandatory": false
+        },
+        {
+          "name": "Case status",
+          "uuid": "c18cb9f8-b81a-5486-afb4-571fd2e560fb",
+          "keyValues": [],
+          "concept": {
+            "name": "PS Case status",
+            "uuid": "0dde72c9-0799-5bab-8cf5-115220e16d0e",
+            "dataType": "Coded",
+            "answers": [
+              {
+                "name": "Completed",
+                "uuid": "18837f2b-0f65-5e93-98e1-5b0c1b565d9f",
+                "dataType": "NA",
+                "answers": [],
+                "order": 1.0,
+                "active": true,
+                "media": []
+              },
+              {
+                "name": "Open",
+                "uuid": "edff4a98-42b4-5777-9bda-a85ea113e602",
+                "dataType": "NA",
+                "answers": [],
+                "order": 0.0,
+                "active": true,
+                "media": []
+              }
+            ],
+            "active": true,
+            "keyValues": [
+              {
+                "key": "hidden",
+                "value": true
+              }
+            ],
+            "media": []
+          },
+          "displayOrder": 3.0,
+          "type": "SingleSelect",
+          "rule": "",
+          "mandatory": false
+        },
+        {
+          "name": "Case completed by",
+          "uuid": "79a0fab7-93e3-587b-8649-448b76c7ac37",
+          "keyValues": [],
+          "concept": {
+            "name": "PS Case completed by",
+            "uuid": "90cbc002-ca80-5b5f-a776-757d805f83a5",
+            "dataType": "Text",
+            "answers": [],
+            "active": true,
+            "keyValues": [
+              {
+                "key": "hidden",
+                "value": true
+              }
+            ],
+            "media": []
+          },
+          "displayOrder": 4.0,
+          "type": "SingleSelect",
+          "rule": "",
+          "mandatory": false
+        },
+        {
+          "name": "Case completed on",
+          "uuid": "06b7ea70-c0a6-5abb-8cfe-c6aa8623811f",
+          "keyValues": [],
+          "concept": {
+            "name": "PS Case completed on",
+            "uuid": "16b42547-7468-5820-ba7d-6ea0ec235ecd",
+            "dataType": "DateTime",
+            "answers": [],
+            "active": true,
+            "keyValues": [
+              {
+                "key": "hidden",
+                "value": true
+              }
+            ],
+            "media": []
+          },
+          "displayOrder": 5.0,
+          "type": "SingleSelect",
+          "rule": "",
+          "mandatory": false
+        }
+      ],
+      "rule": "",
+      "timed": false,
+      "display": "Diagnosis"
     }
   ],
   "decisionRule": "\"use strict\";\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const decisions = params.decisions;\n    const enrolmentDecisions = [];\n    const encounterDecisions = [];\n    const registrationDecisions = [];\n\n    const CONCEPT_ENCOUNTER_ID_UUID = \"503a1c90-a8e0-5914-b4ca-66da90b0a9d2\";\n    const CONCEPT_PATIENT_ID_UUID = \"de560361-145a-51fa-b0bb-944686b8087e\";\n\n    let encounterId = encounter.getObservationReadableValue(CONCEPT_ENCOUNTER_ID_UUID);\n    if (!encounterId) {\n        const patientId = encounter.individual.getObservationReadableValue(CONCEPT_PATIENT_ID_UUID);\n        if (patientId) {\n            const encounters = encounter.individual.getEncounters() || [];\n            const previousEncounters = encounters.filter(enc => enc.encounterType.name == \"Breast Clinician Assessment\" && enc.uuid != encounter.uuid && enc.encounterDateTime != null);\n            let sequence = previousEncounters.length;\n            previousEncounters.forEach(enc => {\n                const previousId = enc.getObservationReadableValue(CONCEPT_ENCOUNTER_ID_UUID);\n                if (previousId) {\n                    const match = previousId.match(/(\\d+)\\s*$/);\n                    if (match && parseInt(match[1], 10) > sequence) {\n                        sequence = parseInt(match[1], 10);\n                    }\n                }\n            });\n            encounterId = patientId + \"BCL\" + String(sequence + 1).padStart(3, \"0\");\n        }\n    }\n\n    if (encounterId) {\n        encounterDecisions.push({name: \"Encounter ID\", value: encounterId});\n    }\n\n    decisions.enrolmentDecisions.push(...enrolmentDecisions);\n    decisions.encounterDecisions.push(...encounterDecisions);\n    decisions.registrationDecisions.push(...registrationDecisions);\n    return decisions;\n};\n",

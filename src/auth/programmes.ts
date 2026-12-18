@@ -65,3 +65,10 @@ export function programmeOfPath(pathname: string): ProgrammeKey | null {
 export function movedOralPath(pathname: string): string | null {
   return OLD_ORAL_PATHS.some((p) => under(pathname, p)) ? `${ORAL_HOME}${pathname}` : null;
 }
+
+/**
+ * Whether the header shows its row of modules: when there is more than one to switch between, or when
+ * the only one carries a count the user should see (the breast module's open cases).
+ */
+export const showsSections = (sections: ReadonlyArray<{ count: number | null }>): boolean =>
+  sections.length > 1 || sections.some((s) => s.count !== null);
