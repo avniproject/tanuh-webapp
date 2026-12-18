@@ -20,7 +20,7 @@ import {
   SELF_EXAM_VIDEO_QUESTION,
   type ClinicianFormKey,
 } from "@/breast/breastConcepts";
-import { formVisitFor, placeName, riskClassOf, savedStatus, type FormStatus } from "@/breast/breastList";
+import { formVisitFor, placeName, referredForCare, riskClassOf, savedStatus, type FormStatus } from "@/breast/breastList";
 import { caseProgress, groundTruth, imagingRecorded, pendingItems, type ProgressState } from "@/breast/imaging";
 import { deleteDraft, loadDraft, restorableDraft, sameAnswers, saveDraft, type DraftScope } from "@/breast/drafts";
 import { prefillPlaces } from "@/breast/places";
@@ -74,7 +74,7 @@ function ModelPanel({ woman }: { woman: WomanCase }) {
       <Line label="Contributing factors" text={factors.length ? factors.join(", ") : "Not available from the model yet"} />
       {/* The stored value carries the model's settings after its name; the clinician needs only which model it was. */}
       <Line label="Risk model" text={typeof model === "string" && model.trim() ? model.split("|")[0] : "Not recorded"} />
-      <Line label="Referral decision" text={obs[BREAST_OBS.refer] === "Yes" ? "Referred" : "Not referred"} />
+      <Line label="Referral decision" text={referredForCare(obs) ? "Referred" : "Not referred"} />
       <Line label="Referred to" text={hospital || "Not recorded"} />
     </Box>
   );

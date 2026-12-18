@@ -85,6 +85,24 @@ describe("buildBreastCases", () => {
     expect(cases).toEqual([]);
   });
 
+  // PE-414 (18 Dec): the form's decision rule refers a woman by writing ["Yes"], as Avni stores every
+  // coded decision as a list; the health worker's own answer is "Yes". Both are a referral.
+  it("lists a woman the form referred automatically, whose referral comes back as a list", () => {
+    const auto = screening("w1", 5, referred({ "PS Refer for breast care": ["Yes"], "PS Any breast symptoms": ["Yes"] }));
+    const byHand = screening("w2", 4);
+    const listNo = screening("w3", 3, referred({ "PS Refer for breast care": ["No"] }));
+    const empty = screening("w4", 2, referred({ "PS Refer for breast care": [] }));
+    const cases = build([auto, byHand, listNo, empty]);
+    expect(cases.map((c) => c.subjectUuid).sort()).toEqual(["w1", "w2"]);
+    expect(cases.find((c) => c.subjectUuid === "w1")!.reason).toBe("Red-flag symptom");
+  });
+
+  it("takes an automatic referral as the woman's newest referring screening", () => {
+    const older = screening("w1", 9);
+    const newer = screening("w1", 2, referred({ "PS Refer for breast care": ["Yes"], "Encounter ID": "P4001BCS002" }));
+    expect(build([older, newer]).map((c) => c.caseId)).toEqual(["P4001BCS002"]);
+  });
+
   it("shows only the newest referring screening of a woman screened twice", () => {
     const old = screening("w1", 40);
     const recent = screening("w1", 3, referred({ "Encounter ID": "P4001BCS002", "PS Risk Class": "HIGH RISK" }));
@@ -285,6 +303,13 @@ describe("tabs, tiles, search and the facility limit", () => {
   describe("mayOpenCase: the case page's check, by the screening in its address", () => {
     const at = (subject: string, daysAgo: number, hospital: string, extra: Partial<EncounterApiResponse> = {}, obs: Record<string, unknown> = {}) =>
       visit("Breast Cancer Screening", subject, daysAgo, referred({ "PS Breast referral facility": { "Mammography Centre": hospital, District: "Mysuru" }, ...obs }), extra);
+
+    it("opens a case the form referred automatically, whose referral comes back as a list", () => {
+      const s = at("w", 3, "JSS Hospital", {}, { "PS Refer for breast care": ["Yes"] });
+      expect(mayOpenCase(s, [s], area)).toBe(true);
+      const elsewhere = at("w", 1, "KMCH", {}, { "PS Refer for breast care": ["Yes"] });
+      expect(mayOpenCase(s, [s, elsewhere], area)).toBe(false);
+    });
 
     it("opens a case referred to a hospital in her area", () => {
       const s = at("w", 3, "JSS Hospital");

@@ -26,7 +26,25 @@ function computed(element: ElementDef, value: unknown): FieldValue | undefined {
 
 const rowsOf = (answers: Answers, group: ElementDef): Row[] => (answers[group.concept.uuid] as Row[] | undefined) ?? [];
 
-/** The answers without those of questions that are not shown: at the top of the form and in each group row. */
+/**
+ * A coded answer without the choices its question's rule has taken away: undefined when nothing of it
+ * is left, and the same value when nothing was taken. Avni's own library does the same
+ * (openchs-models ObservationsHolder.removeNonApplicableAnswers).
+ */
+function withoutSkipped(element: ElementDef, statuses: Statuses, value: AnswerValue | undefined, row?: number): AnswerValue | undefined {
+  const skipped = statuses.get(statusKey(element.uuid, row))?.hiddenAnswers ?? [];
+  if (!skipped.length || element.concept.dataType !== "Coded") return value;
+  if (typeof value === "string") return skipped.includes(value) ? undefined : value;
+  if (!Array.isArray(value) || !value.every((v) => typeof v === "string")) return value;
+  const left = (value as string[]).filter((v) => !skipped.includes(v));
+  if (left.length === value.length) return value;
+  return left.length ? left : undefined;
+}
+
+/**
+ * The answers without those of questions that are not shown, and without the choices a shown
+ * question no longer offers: at the top of the form and in each group row.
+ */
 function withoutHidden(form: FormDef, statuses: Statuses, answers: Answers): { answers: Answers; changed: boolean } {
   const next: Answers = { ...answers };
   let changed = false;
@@ -39,15 +57,31 @@ function withoutHidden(form: FormDef, statuses: Statuses, answers: Answers): { a
       }
       continue;
     }
-    if (!isQuestionGroup(e)) continue;
+    if (!isQuestionGroup(e)) {
+      const had = next[e.concept.uuid];
+      const left = withoutSkipped(e, statuses, had);
+      if (left !== had) {
+        if (left === undefined) delete next[e.concept.uuid];
+        else next[e.concept.uuid] = left;
+        changed = true;
+      }
+      continue;
+    }
     const rows = rowsOf(next, e);
     const children = childrenOf(form, e);
     const kept = rows.map((row, i) => {
-      const hidden = children.filter((c) => !isVisible(statuses, c, i) && row[c.concept.uuid] !== undefined);
-      if (!hidden.length) return row;
+      let copy: Row | null = null;
+      for (const c of children) {
+        const had = row[c.concept.uuid];
+        if (had === undefined) continue;
+        const left = isVisible(statuses, c, i) ? (withoutSkipped(c, statuses, had as AnswerValue, i) as typeof had | undefined) : undefined;
+        if (left === had) continue;
+        copy ??= { ...row };
+        if (left === undefined) delete copy[c.concept.uuid];
+        else copy[c.concept.uuid] = left;
+      }
+      if (!copy) return row;
       changed = true;
-      const copy = { ...row };
-      for (const c of hidden) delete copy[c.concept.uuid];
       return copy;
     });
     if (kept.some((row, i) => row !== rows[i])) next[e.concept.uuid] = kept;

@@ -11,6 +11,7 @@ import {
   LOW_RISK,
   type ClinicianFormKey,
 } from "./breastConcepts";
+import { codedAnswerName } from "@/constants/tanuhConcepts";
 import { biopsyPending, caseProgress, imagingRecorded, nextPending, type ProgressItem } from "./imaging";
 
 export type FormStatus = "not_started" | "draft" | "submitted";
@@ -86,8 +87,15 @@ export function riskClassOf(obs: Record<string, unknown>): typeof HIGH_RISK | ty
   return value === HIGH_RISK || value === LOW_RISK ? value : null;
 }
 
+/**
+ * Whether a screening refers the woman for breast care. The health worker's own answer comes back as
+ * "Yes"; a referral the form's decision rule makes comes back as ["Yes"], as Avni stores every coded
+ * decision as a list. Both are read.
+ */
+export const referredForCare = (obs: Record<string, unknown> | undefined): boolean => codedAnswerName(obs?.[BREAST_OBS.refer]) === "Yes";
+
 function reasonOf(obs: Record<string, unknown>): ReferralReason {
-  if (obs[BREAST_OBS.anySymptoms] === "Yes") return "Red-flag symptom";
+  if (codedAnswerName(obs[BREAST_OBS.anySymptoms]) === "Yes") return "Red-flag symptom";
   if (riskClassOf(obs) === HIGH_RISK) return "AI high risk";
   return "FLW decision";
 }
@@ -142,7 +150,7 @@ export function buildBreastCases(
 ): BreastCase[] {
   const newest = new Map<string, EncounterApiResponse>();
   for (const s of screenings) {
-    if (!done(s) || s.observations?.[BREAST_OBS.refer] !== "Yes") continue;
+    if (!done(s) || !referredForCare(s.observations)) continue;
     const current = newest.get(s["Subject ID"]);
     if (!current || s["Encounter date time"]! > current["Encounter date time"]!) newest.set(s["Subject ID"], s);
   }
@@ -212,7 +220,7 @@ export function referredInArea(screeningObservations: Record<string, unknown> | 
 }
 
 /** A screening the list can show: completed, not voided, and a referral. */
-const refers = (s: EncounterApiResponse): boolean => done(s) && s.observations?.[BREAST_OBS.refer] === "Yes";
+const refers = (s: EncounterApiResponse): boolean => done(s) && referredForCare(s.observations);
 
 /**
  * Whether the case page may open for the screening in its address. The screening must be one the list

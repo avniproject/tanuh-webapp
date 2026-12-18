@@ -151,6 +151,56 @@ describe("an answer whose question is hidden", () => {
   });
 });
 
+describe("a choice the question no longer offers", () => {
+  // PE-414 (18 Dec): the ethnicity sub-category kept the earlier group's choice after the ethnicity
+  // changed, while the field showed "Select". Avni's own library drops a choice a rule takes away.
+  // Here two questions of the form are given a rule that takes a choice away once ethnicity is Other.
+  const ethnicity = byConcept("PS Ethnicity");
+  const other = ethnicity.concept.answers.find((a) => /other/i.test(a.name))!;
+  const notOther = ethnicity.concept.answers.find((a) => a.uuid !== other.uuid)!;
+  const takesAway = (answerUuid: string) =>
+    `'use strict'; ({params, imports}) => { const taken = new imports.rulesConfig.RuleCondition({encounter: params.entity, formElement: params.formElement}).when.valueInEncounter("${ethnicity.concept.uuid}").containsAnswerConceptName("${other.uuid}").matches(); return new imports.rulesConfig.FormElementStatus(params.formElement.uuid, true, null, taken ? [{concept: {uuid: "${answerUuid}"}}] : [], []); };`;
+  const single = byConcept("PS Lump size");
+  const multi = byConcept("PS Thyroid medications taken");
+  const [goneSingle, keptSingle] = single.concept.answers.map((a) => a.uuid);
+  const [goneMulti, keptMulti] = multi.concept.answers.map((a) => a.uuid);
+  const rules: Record<string, string> = { [single.uuid]: takesAway(goneSingle), [multi.uuid]: takesAway(goneMulti) };
+  const form = parseForm({
+    ...riskJson,
+    formElementGroups: riskJson.formElementGroups.map((g) => ({
+      ...g,
+      formElements: g.formElements.map((e) => (rules[e.uuid] ? { ...e, rule: rules[e.uuid] } : e)),
+    })),
+  });
+  const withEthnicity = (answerUuid: string, rest: Answers): Answers => ({ [ethnicity.concept.uuid]: answerUuid, ...rest });
+
+  it("is dropped from a single-choice answer, and from a multiple-choice one, leaving the rest", () => {
+    const chosen = { [single.concept.uuid]: goneSingle, [multi.concept.uuid]: [goneMulti, keptMulti] };
+    const before = evaluate(form, withEthnicity(notOther.uuid, chosen), woman(), draft);
+    expect(before.answers[single.concept.uuid]).toBe(goneSingle);
+    expect(before.answers[multi.concept.uuid]).toEqual([goneMulti, keptMulti]);
+
+    const after = evaluate(form, withEthnicity(other.uuid, chosen), woman(), draft);
+    expect(after.answers[single.concept.uuid]).toBeUndefined();
+    expect(after.answers[multi.concept.uuid]).toEqual([keptMulti]);
+  });
+
+  it("does not come back when the choice is offered again, once the screen keeps the settled answers", () => {
+    const chosen = { [single.concept.uuid]: goneSingle, [multi.concept.uuid]: [goneMulti, keptMulti] };
+    const taken = evaluate(form, withEthnicity(other.uuid, chosen), woman(), draft).answers;
+    const back = evaluate(form, { ...taken, [ethnicity.concept.uuid]: notOther.uuid }, woman(), draft);
+    expect(back.answers[single.concept.uuid]).toBeUndefined();
+    expect(back.answers[multi.concept.uuid]).toEqual([keptMulti]);
+  });
+
+  it("leaves a choice still offered alone, and empties a multiple-choice answer with nothing left", () => {
+    const chosen = { [single.concept.uuid]: keptSingle, [multi.concept.uuid]: [goneMulti] };
+    const after = evaluate(form, withEthnicity(other.uuid, chosen), woman(), draft);
+    expect(after.answers[single.concept.uuid]).toBe(keptSingle);
+    expect(after.answers[multi.concept.uuid]).toBeUndefined();
+  });
+});
+
 describe("misformedAnswers", () => {
   it("finds a number out of range in a question-group row, as well as at the top", () => {
     const strict = structuredClone(screening);

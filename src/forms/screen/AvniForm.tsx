@@ -145,17 +145,22 @@ export function AvniForm({
   }, [view.answers]);
 
   // A file question's change is applied to the answer as it stands then, not as it was drawn (fieldUpdate.ts).
+  // PE-414: what a change hides is dropped from the kept answers too, not only from what is shown and
+  // sent, so an answer or a choice taken away does not come back when its question or choice returns.
+  const settled = (next: Answers): Answers => evaluate(form, next, subject, draft).answers;
   const set = (conceptUuid: string, value: AnswerValue | undefined | FieldChange) => {
     touched.current = true;
-    setAnswers((a) => ({
-      ...a,
-      [conceptUuid]: typeof value === "function" ? applyUpdate(a[conceptUuid] as FieldValue | undefined, value) : value,
-    }));
+    setAnswers((a) =>
+      settled({
+        ...a,
+        [conceptUuid]: typeof value === "function" ? applyUpdate(a[conceptUuid] as FieldValue | undefined, value) : value,
+      }),
+    );
   };
   const rowsOf = (group: ElementDef): Row[] => (view.answers[group.concept.uuid] as Row[] | undefined) ?? [];
   const setRow = (group: ElementDef, index: number, conceptUuid: string, value: FieldUpdate) => {
     touched.current = true;
-    setAnswers((a) => withRowChange(a, group.concept.uuid, index, conceptUuid, value));
+    setAnswers((a) => settled(withRowChange(a, group.concept.uuid, index, conceptUuid, value)));
   };
 
   // PE-317: a file is on the form only once its upload has finished. Until then nothing may save the
