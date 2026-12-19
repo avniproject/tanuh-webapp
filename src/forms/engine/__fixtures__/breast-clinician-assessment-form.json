@@ -16,46 +16,29 @@
             "name": "PS Clinician risk classification",
             "uuid": "8cad7ff5-099e-5072-b4da-49a899f0284b",
             "dataType": "Coded",
+            "active": true,
             "answers": [
-              {
-                "name": "High Risk",
-                "uuid": "885284e7-6d5a-4e05-8e59-a87a8a103b7e",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
-                "active": true,
-                "media": []
-              },
               {
                 "name": "Baseline Risk",
                 "uuid": "85c0b891-ff32-5ec3-ba7c-4e012582f556",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 0.0
               },
               {
                 "name": "Evident Risk",
                 "uuid": "29d42920-12db-5659-9716-e9284394366d",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
               },
               {
                 "name": "Significant Risk",
                 "uuid": "5981d95d-a252-5676-ba87-5dfb4f357fa4",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
+                "order": 2.0
+              },
+              {
+                "name": "High Risk",
+                "uuid": "885284e7-6d5a-4e05-8e59-a87a8a103b7e",
+                "order": 3.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 1.0,
           "type": "SingleSelect",
@@ -70,9 +53,7 @@
             "name": "PS Clinician case notes",
             "uuid": "4a57c823-5c36-5b70-b8e8-cc9358f77d0d",
             "dataType": "Notes",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 2.0,
           "type": "SingleSelect",
@@ -97,64 +78,39 @@
             "name": "PS Final diagnosis",
             "uuid": "058ed333-455d-53a9-80a0-106d021d7427",
             "dataType": "Coded",
+            "active": true,
             "answers": [
               {
                 "name": "No abnormality",
                 "uuid": "aa5d433a-33c1-5a16-b8ec-fb7193465b70",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Cancer confirmed",
-                "uuid": "b55dc336-f7f5-5d78-bafe-848a99920e01",
-                "dataType": "NA",
-                "answers": [],
-                "order": 4.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Probably benign",
-                "uuid": "06872808-5c35-5740-b216-4fff67548a53",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Incomplete – recall advised",
-                "uuid": "cfa6d54f-806c-5d57-b9a6-dba0f0dd11e7",
-                "dataType": "NA",
-                "answers": [],
-                "order": 5.0,
-                "active": true,
-                "media": []
+                "order": 0.0
               },
               {
                 "name": "Benign",
                 "uuid": "16c77b3c-905b-4419-9c26-e7a7a3845ee8",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
+              },
+              {
+                "name": "Probably benign",
+                "uuid": "06872808-5c35-5740-b216-4fff67548a53",
+                "order": 2.0
               },
               {
                 "name": "Suspicious – biopsy advised",
                 "uuid": "7d620bf0-7c68-5296-bcf8-53f939c6f126",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
-                "active": true,
-                "media": []
+                "order": 3.0
+              },
+              {
+                "name": "Cancer confirmed",
+                "uuid": "b55dc336-f7f5-5d78-bafe-848a99920e01",
+                "order": 4.0
+              },
+              {
+                "name": "Incomplete – recall advised",
+                "uuid": "cfa6d54f-806c-5d57-b9a6-dba0f0dd11e7",
+                "order": 5.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 1.0,
           "type": "SingleSelect",
@@ -169,34 +125,25 @@
             "name": "PS Clinician form status",
             "uuid": "382f2738-3bca-55d1-a289-f726c1106009",
             "dataType": "Coded",
+            "active": true,
             "answers": [
-              {
-                "name": "Submitted",
-                "uuid": "250d16b6-fb4f-5e77-a1c4-e9a4e20f2064",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
-              },
               {
                 "name": "Draft",
                 "uuid": "56aaded8-0219-542a-8eef-8d3a0e90835c",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 0.0
+              },
+              {
+                "name": "Submitted",
+                "uuid": "250d16b6-fb4f-5e77-a1c4-e9a4e20f2064",
+                "order": 1.0
               }
             ],
-            "active": true,
             "keyValues": [
               {
                 "key": "hidden",
                 "value": true
               }
-            ],
-            "media": []
+            ]
           },
           "displayOrder": 2.0,
           "type": "SingleSelect",
@@ -211,34 +158,25 @@
             "name": "PS Case status",
             "uuid": "0dde72c9-0799-5bab-8cf5-115220e16d0e",
             "dataType": "Coded",
+            "active": true,
             "answers": [
-              {
-                "name": "Completed",
-                "uuid": "18837f2b-0f65-5e93-98e1-5b0c1b565d9f",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
-              },
               {
                 "name": "Open",
                 "uuid": "edff4a98-42b4-5777-9bda-a85ea113e602",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 0.0
+              },
+              {
+                "name": "Completed",
+                "uuid": "18837f2b-0f65-5e93-98e1-5b0c1b565d9f",
+                "order": 1.0
               }
             ],
-            "active": true,
             "keyValues": [
               {
                 "key": "hidden",
                 "value": true
               }
-            ],
-            "media": []
+            ]
           },
           "displayOrder": 3.0,
           "type": "SingleSelect",
@@ -253,15 +191,13 @@
             "name": "PS Case completed by",
             "uuid": "90cbc002-ca80-5b5f-a776-757d805f83a5",
             "dataType": "Text",
-            "answers": [],
             "active": true,
             "keyValues": [
               {
                 "key": "hidden",
                 "value": true
               }
-            ],
-            "media": []
+            ]
           },
           "displayOrder": 4.0,
           "type": "SingleSelect",
@@ -276,15 +212,13 @@
             "name": "PS Case completed on",
             "uuid": "16b42547-7468-5820-ba7d-6ea0ec235ecd",
             "dataType": "DateTime",
-            "answers": [],
             "active": true,
             "keyValues": [
               {
                 "key": "hidden",
                 "value": true
               }
-            ],
-            "media": []
+            ]
           },
           "displayOrder": 5.0,
           "type": "SingleSelect",
