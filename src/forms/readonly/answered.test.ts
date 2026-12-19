@@ -35,7 +35,7 @@ describe("answeredSections", () => {
 
   it("shows each answered question once, under its own section, in Avni's wording", () => {
     const symptoms = sections.find((s) => s.name === "Symptoms")!;
-    expect(symptoms.rows[0]).toMatchObject({ element: { name: "Any Breast related symptoms?" }, text: "Yes" });
+    expect(symptoms.rows[0]).toMatchObject({ element: { name: "Any breast-related symptoms?" }, text: "Yes" });
     const all = sections.flatMap((s) => s.rows.map((r) => r.element.uuid));
     expect(new Set(all).size).toBe(all.length);
   });

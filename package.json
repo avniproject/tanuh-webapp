@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "lint": "eslint . --report-unused-disable-directives --max-warnings 0",
     "test": "vitest run",
-    "typecheck": "tsc -b --noEmit"
+    "typecheck": "tsc -b --noEmit",
+    "contract": "UPDATE_AVNI_CONTRACT=1 vitest run src/avni/contract.test.ts"
   },
   "dependencies": {
     "@emotion/react": "^11.13.0",

@@ -44,6 +44,21 @@ CI (`.github/workflows/ci.yml`) runs lint, typecheck, tests and build on pull re
 pushes to `main` and every `X.Y` branch. `.github/workflows/deploy.yml` deploys the staging and
 UAT sites.
 
+## What the app needs from the Avni org
+
+`avni-contract.json` lists every encounter type, form, concept, answer, user group and location type this app reads or
+writes. It is written from `src/avni/contract.ts`, which builds it from the app's own constants. `npm test` fails when
+the file is stale, or when an exported constant names something in Avni that the contract leaves out. A reference the
+code guards until the org has it carries a `feature`, and is listed rather than failed.
+
+- **Changing a constant:** run `npm run contract` and commit the JSON with the change.
+- **Before deploying a branch:** from avni-implementation-ops, `python3 scripts/webapp_contract.py --org tanuh --env uat --webapp <this checkout> --ops`.
+  SYNCED means deploy. DRIFT names what the org lacks; `--ops` gives it as change-list ops for a round, and that round
+  is uploaded first.
+- **The other direction:** every round for the org is checked before staging (`round.py` step 4b) against this file at
+  the ref the env's site runs (`orgs/tanuh.toml` `[webapp_sync].refs`). A round that renames, removes or reshapes
+  something this app uses stops there.
+
 ## Releasing `X.Y.Z`
 
 1. On the release branch, set `"version": "X.Y.Z"` in `package.json`, run
