@@ -163,7 +163,7 @@ describe("loadPendingQueue", () => {
     const q = await loadPendingQueue("dr.a");
     expect(q.rows.map(queueRowKey)).toEqual(["sIn"]);
     expect(q.unread).toBe(0);
-    expect(q.waiting).toMatchObject({ "FLW marked": 1, total: 1 });
+    expect(q.waiting).toMatchObject({ "FLW flag": 1, total: 1 });
     expect([...q.subjects.keys()]).toEqual(["pIn"]);
     expect(m.find).toHaveBeenCalledWith("Oral Screening", "d1", expect.any(Array), expect.any(Set));
     // The patient outside the places is never read.
@@ -362,7 +362,7 @@ describe("queueForPress", () => {
     store(never(), [reviewOf("dA", "pA", 29, takenBy("sA", "dr.a", 20), true)]);
     const press = await queueForPress("dr.a");
     expect(keys(press.queue)).toEqual(["sB"]);
-    expect(press.queue.reviewed["FLW marked"]).toBe(1);
+    expect(press.queue.reviewed["FLW flag"]).toBe(1);
     expect(press.full).not.toBeNull();
   });
 
@@ -880,8 +880,8 @@ describe("refreshQueue", () => {
 
     const taken = refreshQueue(q, reviews, "dr.a", LOAD);
     expect(rowHoldStatus(rowOf(taken, "s1"), "dr.a", taken.now)).toEqual({ kind: "other", by: "dr.b" });
-    expect(taken.waiting).toMatchObject({ "FLW marked": 1, total: 1 });
-    expect(taken.next).toBe("FLW marked");
+    expect(taken.waiting).toMatchObject({ "FLW flag": 1, total: 1 });
+    expect(taken.next).toBe("FLW flag");
     expect(taken.now).toBe(LOAD);
 
     // Ten minutes after the take, judged by the clock at the refresh.
@@ -895,7 +895,7 @@ describe("refreshQueue", () => {
     const done = reviewOf("d1", "p1", 29, takenBy("s1", "dr.a", 20), true);
     const r = refreshQueue(q, [done], "dr.a", LOAD);
     expect(r.rows.map(queueRowKey)).toEqual(["s2"]);
-    expect(r.reviewed["FLW marked"]).toBe(1);
+    expect(r.reviewed["FLW flag"]).toBe(1);
     expect(r.waiting.total).toBe(1);
     expect(r.subjects).toBe(q.subjects);
     expect(r.catchment).toBe(q.catchment);

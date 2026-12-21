@@ -4,19 +4,28 @@ import { classify, deriveEdgeVerdict, deriveFlwPositive, isReady, signalsOf, typ
 const S = (o: Partial<CaseSignals>): CaseSignals => ({ flwPositive: false, ...o });
 
 describe("classify", () => {
-  it("worker suspicious goes to FLW marked whatever the models say", () => {
+  it("worker suspicious with both models clear goes to FLW flag", () => {
     expect(classify(S({ flwPositive: true, edge: "Non-Suspicious", ocshr: "Not High Risk" }))).toEqual({
-      group: "FLW marked",
+      group: "FLW flag",
       ocshrPending: false,
     });
   });
-  it("edge suspicious, worker not, goes to AI marked", () =>
-    expect(classify(S({ edge: "Suspicious", ocshr: "Not High Risk" })).group).toBe("AI marked"));
-  it("OCSHR High Risk alone goes to AI marked", () =>
-    expect(classify(S({ edge: "Non-Suspicious", ocshr: "High Risk" })).group).toBe("AI marked"));
-  it("all negative and RSI below 0.05 is a safety sample", () => {
+  // PE-391: a case the worker and either model flagged is its own group, ahead of the worker's alone.
+  it("worker suspicious and edge suspicious goes to FLW flag + AI flag", () =>
+    expect(classify(S({ flwPositive: true, edge: "Suspicious", ocshr: "Not High Risk" })).group).toBe("FLW flag + AI flag"));
+  it("worker suspicious and OCSHR High Risk goes to FLW flag + AI flag", () =>
+    expect(classify(S({ flwPositive: true, edge: "Non-Suspicious", ocshr: "High Risk" })).group).toBe("FLW flag + AI flag"));
+  it("worker suspicious with both models suspicious goes to FLW flag + AI flag", () =>
+    expect(classify(S({ flwPositive: true, edge: "Suspicious", ocshr: "High Risk" })).group).toBe("FLW flag + AI flag"));
+  it("worker suspicious with an unknown edge verdict and OCSHR clear stays FLW flag", () =>
+    expect(classify(S({ flwPositive: true, ocshr: "Not High Risk" })).group).toBe("FLW flag"));
+  it("edge suspicious, worker not, goes to AI flag", () =>
+    expect(classify(S({ edge: "Suspicious", ocshr: "Not High Risk" })).group).toBe("AI flag"));
+  it("OCSHR High Risk alone goes to AI flag", () =>
+    expect(classify(S({ edge: "Non-Suspicious", ocshr: "High Risk" })).group).toBe("AI flag"));
+  it("all negative and RSI below 0.05 is Non-suspicious", () => {
     for (const r of [0, 0.0499])
-      expect(classify(S({ edge: "Non-Suspicious", ocshr: "Not High Risk", randomSampleId: r })).group).toBe("Safety sample");
+      expect(classify(S({ edge: "Non-Suspicious", ocshr: "Not High Risk", randomSampleId: r })).group).toBe("Non-suspicious");
   });
   it("all negative at or above 0.05, or without RSI, is excluded", () => {
     for (const r of [0.05, 0.5, 1, undefined, -0.01])
@@ -25,9 +34,13 @@ describe("classify", () => {
   it("an unknown edge verdict never makes a safety sample", () =>
     expect(classify(S({ ocshr: "Not High Risk", randomSampleId: 0.01 })).group).toBeUndefined());
   it("a missing OCSHR result is pending, never Not High Risk", () => {
-    expect(classify(S({ flwPositive: true }))).toEqual({ group: "FLW marked", ocshrPending: true });
+    expect(classify(S({ flwPositive: true }))).toEqual({ group: "FLW flag", ocshrPending: true });
     expect(isReady(classify(S({ flwPositive: true })))).toBe(false);
     expect(classify(S({ edge: "Non-Suspicious", randomSampleId: 0.01 }))).toEqual({ group: undefined, ocshrPending: true });
+  });
+  it("a worker-and-edge case still waits for its OCSHR result", () => {
+    expect(classify(S({ flwPositive: true, edge: "Suspicious" }))).toEqual({ group: "FLW flag + AI flag", ocshrPending: true });
+    expect(isReady(classify(S({ flwPositive: true, edge: "Suspicious" })))).toBe(false);
   });
   it("a grouped case with OCSHR present is ready", () =>
     expect(isReady(classify(S({ edge: "Suspicious", ocshr: "Not High Risk" })))).toBe(true));

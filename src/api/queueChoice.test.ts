@@ -64,28 +64,28 @@ const row = (id: string, minute: number, flw: boolean, held?: { by: string; modi
 };
 
 describe("chooseGroup", () => {
-  const waiting = { "FLW marked": 5, "AI marked": 5, "Safety sample": 1 };
-  const none = { "FLW marked": 0, "AI marked": 0, "Safety sample": 0 };
+  const waiting = { "FLW flag + AI flag": 0, "FLW flag": 5, "AI flag": 5, "Non-suspicious": 1 };
+  const none = { "FLW flag + AI flag": 0, "FLW flag": 0, "AI flag": 0, "Non-suspicious": 0 };
   it("takes the group reviewed least", () => {
-    expect(chooseGroup({ "FLW marked": 2, "AI marked": 1, "Safety sample": 0 }, waiting, QUEUE_GROUPS)).toBe("Safety sample");
+    expect(chooseGroup({ "FLW flag + AI flag": 3, "FLW flag": 2, "AI flag": 1, "Non-suspicious": 0 }, waiting, QUEUE_GROUPS)).toBe("Non-suspicious");
   });
   it("moves on when that group has nothing waiting", () => {
-    expect(chooseGroup({ "FLW marked": 2, "AI marked": 1, "Safety sample": 0 }, { ...waiting, "Safety sample": 0 }, QUEUE_GROUPS)).toBe("AI marked");
+    expect(chooseGroup({ "FLW flag + AI flag": 3, "FLW flag": 2, "AI flag": 1, "Non-suspicious": 0 }, { ...waiting, "Non-suspicious": 0 }, QUEUE_GROUPS)).toBe("AI flag");
   });
   it("still takes the group reviewed least, whatever the order", () => {
-    expect(chooseGroup({ "FLW marked": 0, "AI marked": 1, "Safety sample": 1 }, waiting, ["Safety sample", "AI marked", "FLW marked"])).toBe("FLW marked");
+    expect(chooseGroup({ "FLW flag + AI flag": 1, "FLW flag": 0, "AI flag": 1, "Non-suspicious": 1 }, waiting, ["Non-suspicious", "AI flag", "FLW flag + AI flag", "FLW flag"])).toBe("FLW flag");
   });
   it("breaks a tie by the clinician's order, skipping a group with nothing waiting", () => {
-    const order = ["AI marked", "Safety sample", "FLW marked"] as const;
-    expect(chooseGroup(none, waiting, order)).toBe("AI marked");
-    expect(chooseGroup(none, { ...waiting, "AI marked": 0 }, order)).toBe("Safety sample");
+    const order = ["AI flag", "Non-suspicious", "FLW flag", "FLW flag + AI flag"] as const;
+    expect(chooseGroup(none, waiting, order)).toBe("AI flag");
+    expect(chooseGroup(none, { ...waiting, "AI flag": 0 }, order)).toBe("Non-suspicious");
   });
   it("is null when nothing waits", () => {
     expect(chooseGroup(none, none, QUEUE_GROUPS)).toBeNull();
   });
 });
 
-// PE-304: the dry run saw every clinician start on FLW marked, because ties always went that way. Each clinician's
+// PE-304: the dry run saw every clinician start on FLW flag, because ties always went that way. Each clinician's
 // tie order is now their own, and changes from day to day.
 describe("groupOrderFor", () => {
   it("gives every group once, and the same order all day", () => {
@@ -97,20 +97,21 @@ describe("groupOrderFor", () => {
   it("starts clinicians on different groups", () => {
     const day = new Date(2026, 10, 27, 9, 0);
     const firsts = new Set(Array.from({ length: 30 }, (_, i) => groupOrderFor(`clinician${i}`, day)[0]));
-    expect(firsts.size).toBe(3);
+    expect(firsts.size).toBe(4);
   });
   it("moves a clinician's first group from day to day", () => {
     const firsts = new Set(Array.from({ length: 30 }, (_, d) => groupOrderFor("physician1", new Date(2026, 10, 1 + d, 9))[0]));
-    expect(firsts.size).toBe(3);
+    expect(firsts.size).toBe(4);
   });
 });
 
 // FW13: "an" before a group that starts with a vowel.
 describe("nextCaseLine", () => {
   it("names the next group with the right article", () => {
-    expect(nextCaseLine("AI marked")).toBe("Next case will be an AI marked case.");
-    expect(nextCaseLine("FLW marked")).toBe("Next case will be a FLW marked case.");
-    expect(nextCaseLine("Safety sample")).toBe("Next case will be a Safety sample case.");
+    expect(nextCaseLine("AI flag")).toBe("Next case will be an AI flag case.");
+    expect(nextCaseLine("FLW flag")).toBe("Next case will be a FLW flag case.");
+    expect(nextCaseLine("Non-suspicious")).toBe("Next case will be a Non-suspicious case.");
+    expect(nextCaseLine("FLW flag + AI flag")).toBe("Next case will be a FLW flag + AI flag case.");
   });
   it("says when nothing is waiting", () => {
     expect(nextCaseLine(null)).toBe("No cases are waiting for review.");
@@ -120,14 +121,14 @@ describe("nextCaseLine", () => {
 describe("nextCaseIn", () => {
   it("returns the oldest and skips one held live by another clinician", () => {
     const rows = [row("a", 5, true), row("b", 1, true, { by: "dr.b", modifiedMinute: 25 }), row("c", 3, true)];
-    expect(nextCaseIn(rows, "FLW marked", "dr.a", NOW)?.screening?.ID).toBe("c");
+    expect(nextCaseIn(rows, "FLW flag", "dr.a", NOW)?.screening?.ID).toBe("c");
   });
   it("takes a row whose hold is 11 minutes old", () => {
     const rows = [row("a", 5, true), row("b", 1, true, { by: "dr.b", modifiedMinute: 19 })];
-    expect(nextCaseIn(rows, "FLW marked", "dr.a", NOW)?.screening?.ID).toBe("b");
+    expect(nextCaseIn(rows, "FLW flag", "dr.a", NOW)?.screening?.ID).toBe("b");
   });
   it("is undefined when the group has none", () => {
-    expect(nextCaseIn([row("a", 5, true)], "AI marked", "dr.a", NOW)).toBeUndefined();
+    expect(nextCaseIn([row("a", 5, true)], "AI flag", "dr.a", NOW)).toBeUndefined();
   });
 });
 
@@ -144,7 +145,7 @@ describe("waitingCounts", () => {
     const pending = row("p", 1, true);
     if (pending.cls) pending.cls = { ...pending.cls, ocshrPending: true };
     const rows = [row("a", 1, true), row("b", 2, false), row("c", 3, true, { by: "dr.b", modifiedMinute: 25 }), row("d", 4, true, { by: "dr.a", modifiedMinute: 25 }), pending];
-    expect(waitingCounts(rows, "dr.a", NOW)).toEqual({ "FLW marked": 1, "AI marked": 1, "Safety sample": 0, total: 2 });
+    expect(waitingCounts(rows, "dr.a", NOW)).toEqual({ "FLW flag + AI flag": 0, "FLW flag": 1, "AI flag": 1, "Non-suspicious": 0, total: 2 });
   });
 });
 
@@ -168,30 +169,30 @@ describe("reviewedToday", () => {
       review("r7", "dr.a", "nope"),
       review("r8", "dr.a", "s1", 7, true),
     ];
-    expect(reviewedToday(reviews, screenings, "dr.a", NOW)).toEqual({ "FLW marked": 1, "AI marked": 2, "Safety sample": 0 });
+    expect(reviewedToday(reviews, screenings, "dr.a", NOW)).toEqual({ "FLW flag + AI flag": 0, "FLW flag": 1, "AI flag": 2, "Non-suspicious": 0 });
   });
 });
 
 // The button's choice (PE-249): the group reviewed least today, its oldest waiting case; a refused case moves to the
 // next one in that group, then to the next group.
 describe("takeNextCase", () => {
-  const none = { "FLW marked": 0, "AI marked": 0, "Safety sample": 0 };
+  const none = { "FLW flag + AI flag": 0, "FLW flag": 0, "AI flag": 0, "Non-suspicious": 0 };
   const key = (r: QueueRow) => r.screening?.ID;
-  // Tests whose expected order rests on FLW marked coming first on a tie.
-  const flwFirst = viewerStartingWith("FLW marked", NOW);
+  // Tests whose expected order rests on FLW flag coming first on a tie.
+  const flwFirst = viewerStartingWith("FLW flag", NOW);
 
-  it("gives a clinician who starts on AI marked an AI case, as the panel says", async () => {
-    const viewer = viewerStartingWith("AI marked", NOW);
+  it("gives a clinician who starts on AI flag an AI case, as the panel says", async () => {
+    const viewer = viewerStartingWith("AI flag", NOW);
     const rows = [row("f1", 1, true), row("a1", 2, false)];
     const take = vi.fn(async (r: QueueRow) => ({ reviewUuid: "rev-" + key(r) }));
-    expect(nextAndHeld(rows, none, new Set(), viewer, NOW).next).toBe("AI marked");
+    expect(nextAndHeld(rows, none, new Set(), viewer, NOW).next).toBe("AI flag");
     await expect(takeNextCase(rows, none, viewer, NOW, take)).resolves.toBe("rev-a1");
   });
 
   it("takes the oldest waiting case of the group reviewed least", async () => {
     const rows = [row("f1", 3, true), row("a2", 5, false), row("a1", 2, false)];
     const take = vi.fn(async (r: QueueRow) => ({ reviewUuid: "rev-" + key(r) }));
-    await expect(takeNextCase(rows, { ...none, "FLW marked": 1 }, "dr.a", NOW, take)).resolves.toBe("rev-a1");
+    await expect(takeNextCase(rows, { ...none, "FLW flag": 1 }, "dr.a", NOW, take)).resolves.toBe("rev-a1");
     expect(take).toHaveBeenCalledTimes(1);
   });
 
@@ -200,7 +201,7 @@ describe("takeNextCase", () => {
     const take = vi.fn(async (r: QueueRow) =>
       key(r) === "a1" ? { refused: "held" as const } : { reviewUuid: "rev-" + key(r) },
     );
-    await expect(takeNextCase(rows, { ...none, "FLW marked": 1 }, "dr.a", NOW, take)).resolves.toBe("rev-a2");
+    await expect(takeNextCase(rows, { ...none, "FLW flag": 1 }, "dr.a", NOW, take)).resolves.toBe("rev-a2");
     expect(take.mock.calls.map(([r]) => key(r))).toEqual(["a1", "a2"]);
   });
 
@@ -209,7 +210,7 @@ describe("takeNextCase", () => {
     const take = vi.fn(async (r: QueueRow) =>
       key(r) === "a1" || key(r) === "f1" ? { refused: "completed" as const } : { reviewUuid: "rev-" + key(r) },
     );
-    await expect(takeNextCase(rows, { ...none, "FLW marked": 1 }, "dr.a", NOW, take)).resolves.toBe("rev-f2");
+    await expect(takeNextCase(rows, { ...none, "FLW flag": 1 }, "dr.a", NOW, take)).resolves.toBe("rev-f2");
     expect(take.mock.calls.map(([r]) => key(r))).toEqual(["a1", "f1", "f2"]);
   });
 
@@ -332,20 +333,67 @@ describe("nextCaseButtonLabel", () => {
 // After a press, the cases it passed over are left out of the next-case line and Continue case until the next press
 // reads the queue again: a light refresh still lists them, and a press would only be refused on them again.
 describe("nextAndHeld", () => {
-  const none = { "FLW marked": 0, "AI marked": 0, "Safety sample": 0 };
-  const viewer = viewerStartingWith("FLW marked", NOW);
+  const none = { "FLW flag + AI flag": 0, "FLW flag": 0, "AI flag": 0, "Non-suspicious": 0 };
+  const viewer = viewerStartingWith("FLW flag", NOW);
   const held = row("m1", 0, true, { by: viewer, modifiedMinute: 25 });
   const rows = [held, row("f1", 1, true), row("a1", 2, false)];
 
   it("is the queue's own next group and held case when no case was passed over", () => {
     const shown = nextAndHeld(rows, none, new Set(), viewer, NOW);
     expect(shown.next).toBe(chooseGroup(none, waitingCounts(rows, viewer, NOW), groupOrderFor(viewer, NOW)));
-    expect(shown.next).toBe("FLW marked");
+    expect(shown.next).toBe("FLW flag");
     expect(shown.held && queueRowKey(shown.held)).toBe("r-m1");
   });
 
   it("leaves out the cases the last press passed over", () => {
-    expect(nextAndHeld(rows, none, new Set(["f1", "r-m1"]), viewer, NOW)).toEqual({ next: "AI marked", held: undefined });
+    expect(nextAndHeld(rows, none, new Set(["f1", "r-m1"]), viewer, NOW)).toEqual({ next: "AI flag", held: undefined });
     expect(nextAndHeld(rows, none, new Set(["f1", "a1"]), viewer, NOW).next).toBeNull();
+  });
+});
+
+// PE-391: a case the worker and the AI both flagged is its own group, with its own count and its own turn.
+describe("the FLW flag + AI flag group", () => {
+  const none = { "FLW flag + AI flag": 0, "FLW flag": 0, "AI flag": 0, "Non-suspicious": 0 };
+  const both = (id: string, minute: number): QueueRow => {
+    const s = screening(id, minute, true, "Suspicious");
+    return { kind: "screening", screening: s, cls: classify(signalsOf(s)) };
+  };
+
+  it("is counted on its own, not as FLW flag", () => {
+    const rows = [both("b1", 1), both("b2", 2), row("f1", 3, true), row("a1", 4, false)];
+    expect(waitingCounts(rows, "dr.a", NOW)).toEqual({ "FLW flag + AI flag": 2, "FLW flag": 1, "AI flag": 1, "Non-suspicious": 0, total: 4 });
+  });
+
+  it("is the next case for a clinician who has reviewed every other group today", async () => {
+    const rows = [row("f1", 1, true), row("a1", 2, false), both("b1", 3)];
+    const reviewed = { ...none, "FLW flag": 1, "AI flag": 1 };
+    const take = vi.fn(async (r: QueueRow) => ({ reviewUuid: "rev-" + r.screening?.ID }));
+    expect(nextAndHeld(rows, reviewed, new Set(), "dr.a", NOW).next).toBe("FLW flag + AI flag");
+    await expect(takeNextCase(rows, reviewed, "dr.a", NOW, take)).resolves.toBe("rev-b1");
+  });
+
+  it("is passed over once a clinician has reviewed more of it than of the others", async () => {
+    const rows = [both("b1", 1), row("f1", 2, true)];
+    const take = vi.fn(async (r: QueueRow) => ({ reviewUuid: "rev-" + r.screening?.ID }));
+    await expect(takeNextCase(rows, { ...none, "FLW flag + AI flag": 1 }, "dr.a", NOW, take)).resolves.toBe("rev-f1");
+  });
+
+  it("takes the oldest case of the group", () => {
+    expect(nextCaseIn([both("b2", 5), both("b1", 2), row("f1", 1, true)], "FLW flag + AI flag", "dr.a", NOW)?.screening?.ID).toBe("b1");
+  });
+
+  it("counts a review of a both-flagged screening under it", () => {
+    const review = {
+      ID: "r1",
+      Voided: false,
+      "Encounter date time": at(20),
+      observations: { [IN_REVIEW_BY_CONCEPT.name]: "dr.a", [REVIEWED_ORAL_SCREENING_CONCEPT.name]: "s1" },
+    } as unknown as CachedEncounter;
+    expect(reviewedToday([review], [screening("s1", 1, true, "Suspicious")], "dr.a", NOW)).toEqual({ ...none, "FLW flag + AI flag": 1 });
+  });
+
+  it("starts some clinicians' day on it", () => {
+    const day = new Date(2026, 10, 27, 9, 0);
+    expect(Array.from({ length: 30 }, (_, i) => groupOrderFor(`clinician${i}`, day)[0])).toContain("FLW flag + AI flag");
   });
 });

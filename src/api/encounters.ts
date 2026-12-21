@@ -3,6 +3,7 @@ import { http } from "@/auth/httpClient";
 import {
   EDGE_AI_VERDICT_CONCEPT,
   ENCOUNTER_ID_CONCEPT,
+  ENCOUNTER_TYPE,
   IN_REVIEW_BY_CONCEPT,
   IN_REVIEW_SINCE_CONCEPT,
   OCSHR_CALL_MADE_CONCEPT,
@@ -17,6 +18,7 @@ import {
   MODEL_VERSION_CONCEPT,
   PLACE_OF_REFERRAL_CONCEPT,
   REVIEW_CATEGORY_CONCEPT,
+  REVIEW_CONCEPTS,
   REVIEWED_ORAL_SCREENING_CONCEPT,
   deriveWorkerOpinion,
   readModelResult,
@@ -403,11 +405,16 @@ export function sweepProgramEncounters(encounterType: string): Promise<Encounter
 // before the photo groups go. 5 = + OCSHR Call Made, OCSHR Model Status, OCSHR Model Error and QC status (PE-250), so
 // the list can tell a case the OCSHR model will never score from one still pending. 6 = same fields: 23,097 bulk test
 // visits were deleted from Tanuh UAT on 30 Nov 2026 (data-fixes Tanuh/uat_delete_bulk_oral_screening_visits_25-27nov.sql),
-// and a stored copy never learns of a deleted row, so every browser reads again. A mismatch below discards the
+// and a stored copy never learns of a deleted row, so every browser reads again. 7, the reviews' copy alone
+// (REVIEW_CACHE_SCHEMA) = + a review's Provisional diagnosis and its sub-type, for the Completed tab's Clinician's
+// conclusion (PE-391); the screenings' copy, the long read, stays at 6. A mismatch below discards the
 // persisted rows and the watermark, so the next load is one cold full sweep — the
 // intended migration.
 // ---------------------------------------------------------------------------
 export const CACHE_SCHEMA = 6;
+export const REVIEW_CACHE_SCHEMA = 7;
+export const cacheSchemaFor = (encounterType: string): number =>
+  encounterType === ENCOUNTER_TYPE.clinicianReviewForm.name ? REVIEW_CACHE_SCHEMA : CACHE_SCHEMA;
 const CACHED_OBS_REFS = [
   ENCOUNTER_ID_CONCEPT,
   REVIEWED_ORAL_SCREENING_CONCEPT,
@@ -426,6 +433,8 @@ const CACHED_OBS_REFS = [
   OCSHR_STATUS_CONCEPT,
   OCSHR_ERROR_CONCEPT,
   QC_STATUS_CONCEPT,
+  REVIEW_CONCEPTS.provisionalDiagnosis,
+  REVIEW_CONCEPTS.provisionalSubType,
 ] as const;
 const CACHE_OVERLAP_MS = 5 * 60 * 1000;
 // A long read hands over what it has read every this many requests, so it is saved as it goes (PE-304).
@@ -642,8 +651,9 @@ async function cachedFromSource(source: EncounterSource, encounterType: string):
   const typeKey = source === "program" ? `program:${encounterType}` : encounterType;
   const key = cacheScope ? `${CACHE_KEY_PREFIX}:${cacheScope}:${typeKey}` : null;
   let cached = key ? await idbGet<CachedEncounters>(key) : undefined;
-  if (!cached || cached.schema !== CACHE_SCHEMA) {
-    cached = { schema: CACHE_SCHEMA, watermark: EPOCH, records: [] };
+  const schema = cacheSchemaFor(encounterType);
+  if (!cached || cached.schema !== schema) {
+    cached = { schema, watermark: EPOCH, records: [] };
     // first scoped load in this browser: retire the unscoped v1 store
     if (key && source === "standalone") void idbDel(`${LEGACY_CACHE_KEY_PREFIX}:${encounterType}`);
   }
@@ -676,7 +686,7 @@ function mergeStored(cached: CachedEncounters, fresh: EncounterApiResponse[], wa
     if (!Number.isNaN(lm) && lm > maxLm) maxLm = lm;
   }
   return {
-    schema: CACHE_SCHEMA,
+    schema: cached.schema,
     watermark: watermark ?? (Number.isNaN(maxLm) ? EPOCH : new Date(maxLm).toISOString()),
     records: [...byId.values()],
   };

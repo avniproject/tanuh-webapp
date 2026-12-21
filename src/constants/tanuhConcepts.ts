@@ -421,6 +421,17 @@ export function readReviewCategory(obs: Record<string, unknown>): string | undef
   return codedAnswerName(readObs(obs, REVIEW_CATEGORY_CONCEPT));
 }
 
+// The Completed tab's Clinician's conclusion (PE-391): the Provisional diagnosis a review recorded, with its sub-type
+// when there is one. A review from before the 2.0 form has no Provisional diagnosis, so none.
+export type ReviewConclusion = { diagnosis?: string; label?: string };
+
+export function readReviewConclusion(obs: Record<string, unknown>): ReviewConclusion {
+  const diagnosis = codedAnswerName(readObs(obs, REVIEW_CONCEPTS.provisionalDiagnosis));
+  if (!diagnosis) return {};
+  const subType = codedAnswerName(readObs(obs, REVIEW_CONCEPTS.provisionalSubType));
+  return { diagnosis, label: subType ? `${diagnosis} – ${subType}` : diagnosis };
+}
+
 export const WORKER_OPINION = { suspicious: "Suspicious", notSuspicious: "Not suspicious" } as const;
 export type WorkerOpinion = (typeof WORKER_OPINION)[keyof typeof WORKER_OPINION];
 
@@ -468,6 +479,35 @@ export const QC_STATUS_CONCEPT = { name: "QC status", uuid: "" } as const;
 export const QC_STATUS_VALUES = { pass: "QC Pass", fail: "QC Fail" } as const;
 export const OCSHR_FAILED_STATUSES = ["REJECTED", "FAILED"] as const;
 
-// Display order of the queue's groups: worker first, then AI, then the safety sample.
-export const QUEUE_GROUPS = ["FLW marked", "AI marked", "Safety sample"] as const;
+// Display order of the queue's groups: worker and AI together, then the worker, then AI, then the safety sample
+// (PE-391). The values are the words the list shows; nothing stores them.
+export const QUEUE_GROUPS = ["FLW flag + AI flag", "FLW flag", "AI flag", "Non-suspicious"] as const;
 export type QueueGroup = (typeof QUEUE_GROUPS)[number];
+
+// The conclusion cell: "…" until the review is read (still loading, or not in the stored copy yet), "—" for a review
+// recorded with no diagnosis (before 2.0).
+export const conclusionText = (c: ReviewConclusion | undefined): string => (c === undefined ? "…" : (c.label ?? "—"));
+
+// The completed rows with the chosen conclusion, or null until the conclusions are read: an unfiltered list must never
+// pass for a filtered one.
+export function withConclusion<T extends { encounterUuid: string }>(
+  rows: T[],
+  conclusions: Map<string, ReviewConclusion> | null | undefined,
+  chosen: string | null,
+): T[] | null {
+  if (!chosen) return rows;
+  if (!conclusions) return null;
+  return rows.filter((e) => conclusions.get(e.encounterUuid)?.diagnosis === chosen);
+}
+
+// The High Risk filter, by the same rule: null while it is on and the risk read is outstanding or failed, so an
+// unfiltered list never shows under "High Risk". Before PE-391 it showed every review until the read came back.
+export function withHighRisk<T extends { encounterUuid: string }>(
+  rows: T[],
+  highRisk: Set<string> | null | undefined,
+  on: boolean,
+): T[] | null {
+  if (!on) return rows;
+  if (!highRisk) return null;
+  return rows.filter((e) => highRisk.has(e.encounterUuid));
+}

@@ -1,3 +1,4 @@
+import axios from "axios";
 import { http } from "@/auth/httpClient";
 import { createLimiter } from "./limiter";
 import type { PagedResponse } from "./types";
@@ -67,6 +68,45 @@ export function getCatchmentLocations(): Promise<CatchmentLocationsResponse> {
 
 export function clearCatchmentCache(): void {
   catchmentCache = null;
+}
+
+// PE-391: the names of health workers, by login, for the lists' Health worker column. The server answers only for
+// users of the signed-in user's own organisation, at most 100 logins a call. Each login asked about is kept for the
+// session, a login with no name as null, so it is not asked again. A server without the read (404) is asked again only
+// after ten minutes, so a tab opened before the server gains it picks the names up without a reload. Never throws: on a
+// failure the lists show logins, as before.
+const USER_NAMES_BATCH = 50;
+const MISSING_READ_RETRY_MS = 10 * 60 * 1000;
+const userNames = new Map<string, string | null>();
+let userNamesMissingUntil = 0;
+
+export function clearUserNameCache(): void {
+  userNames.clear();
+  userNamesMissingUntil = 0;
+}
+
+export async function getUserNames(usernames: readonly string[]): Promise<Map<string, string>> {
+  const wanted = [...new Set(usernames.filter((u) => u !== ""))];
+  const unknown = wanted.filter((u) => !userNames.has(u));
+  for (let i = 0; i < unknown.length && Date.now() >= userNamesMissingUntil; i += USER_NAMES_BATCH) {
+    const batch = unknown.slice(i, i + USER_NAMES_BATCH);
+    try {
+      const res = await http.get<Record<string, string>>("/api/impl/userNames", {
+        params: new URLSearchParams(batch.map((u) => ["usernames", u])),
+      });
+      for (const u of batch) {
+        const name = res.data?.[u];
+        userNames.set(u, typeof name === "string" && name.trim() !== "" ? name.trim() : null);
+      }
+    } catch (err) {
+      if (axios.isAxiosError(err) && err.response?.status === 404) {
+        userNamesMissingUntil = Date.now() + MISSING_READ_RETRY_MS;
+        console.info("This Avni server does not give health workers' names yet; their logins are shown. Asking again in ten minutes.");
+      } else console.error("Could not read health workers' names; their logins are shown", err);
+      break;
+    }
+  }
+  return new Map(wanted.flatMap((u) => (userNames.get(u) ? [[u, userNames.get(u) as string]] : [])));
 }
 
 // The server caps page size at 200; MAX_PAGES is a runaway guard. Fetching

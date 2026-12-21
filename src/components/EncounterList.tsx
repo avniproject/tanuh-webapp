@@ -5,6 +5,7 @@ import {
   Button,
   IconButton,
   InputAdornment,
+  MenuItem,
   Paper,
   Skeleton,
   Stack,
@@ -28,10 +29,10 @@ import ClearIcon from "@mui/icons-material/Clear";
 import { useLocation, useNavigate } from "react-router-dom";
 import { oralCasePath, oralReviewPath } from "@/auth/programmes";
 import { endOfDay, format, parseISO } from "date-fns";
-import type { EncounterWithLocation } from "@/api/impl";
+import { getUserNames, type EncounterWithLocation } from "@/api/impl";
 import { readSubjects } from "@/api/programList";
 import { getCatchment } from "@/api/catchment";
-import { holdDetail, takeCase, type HoldStatus } from "@/api/caseHold";
+import { takeCase } from "@/api/caseHold";
 import { nextAndHeld } from "@/api/queueChoice";
 import {
   filterQueueRows,
@@ -77,6 +78,11 @@ import {
   REVIEW_CONCEPTS,
   readModelResult,
   readObs,
+  conclusionText,
+  readReviewConclusion,
+  withConclusion,
+  withHighRisk,
+  type ReviewConclusion,
 } from "@/constants/tanuhConcepts";
 import { RISK } from "@/forms/diagnosisMapping";
 import { useAsync } from "@/hooks/useAsync";
@@ -85,9 +91,9 @@ import { shortUsername } from "@/auth/username";
 import { LocationFilter } from "./LocationFilter";
 import { FacilityFilter } from "./FacilityFilter";
 import { NextCasePanel } from "./NextCasePanel";
-import type { WaitingFor } from "./holdPill";
 import { listReason, type ListReason } from "./listReason";
-import { CategoryBadge, HoldStatusBadge, ModelResultBadge, OcshrPendingBadge, QueueGroupBadge } from "./StatusBadge";
+import { CategoryBadge, ListReasonBadge, ModelResultBadge, QueueGroupBadge } from "./StatusBadge";
+import { queueGroupSlug } from "./queueGroupColours";
 import {
   chosenPlace,
   placeScreenings,
@@ -143,12 +149,13 @@ const GROUP_FILTERS: { value: GroupFilter; label: string }[] = [
   { value: "safety-sample", label: "Safety sample" },
   { value: "not-scored", label: "Not scored" },
 ];
-// PE-249: the queue's group filter, where the organisation has the review queue.
+// PE-249: the queue's group filter, where the organisation has the review queue; PE-391's words and fourth group.
 const QUEUE_GROUP_FILTERS: { value: QueueGroupFilter; label: string }[] = [
   { value: "all", label: "All" },
-  { value: "flw", label: "FLW marked" },
-  { value: "ai", label: "AI marked" },
-  { value: "safety", label: "Safety sample" },
+  { value: "both", label: "FLW flag + AI flag" },
+  { value: "flw", label: "FLW flag" },
+  { value: "ai", label: "AI flag" },
+  { value: "safety", label: "Non-suspicious" },
 ];
 const SORTS: { value: PendingSort; label: string }[] = [
   { value: "group", label: "By group" },
@@ -170,14 +177,17 @@ interface RowView {
   group?: string;
   reviewedOn?: string | null;
   reviewedBy?: string | null;
-  // PE-249: why the case is in the queue, and who is working on it. `waitingFor` gives the Status pill's words when
-  // nobody has the case.
+  // PE-249: why the case is in the queue, shown as its Category (PE-391).
   reason?: ListReason;
-  waitingFor?: WaitingFor;
-  hold?: HoldStatus;
+  // PE-391: the Completed tab's Clinician's conclusion, and the diagnosis its filter goes by.
+  conclusion?: ReviewConclusion;
 }
 
-function reviewRowView(e: EncounterWithLocation, info: LatestScreeningInfo | undefined): RowView {
+function reviewRowView(
+  e: EncounterWithLocation,
+  info: LatestScreeningInfo | undefined,
+  conclusion?: RowView["conclusion"],
+): RowView {
   return {
     key: e.encounterUuid,
     href: oralReviewPath(e.encounterUuid),
@@ -191,6 +201,7 @@ function reviewRowView(e: EncounterWithLocation, info: LatestScreeningInfo | und
     group: info?.reviewCategory,
     reviewedOn: e.encounterDateTime,
     reviewedBy: e.lastModifiedBy,
+    conclusion,
   };
 }
 
@@ -227,7 +238,7 @@ function pendingRowView(row: PendingRow, subject: SubjectApiResponse | null | un
 
 // PE-249: a queue row. A screening row opens the case page and a booked review its review, as before; the case page
 // decides what may be done there. `subject` is the patient of a screening row, read to place it.
-function queueRowView(row: QueueRow, subject: SubjectApiResponse | undefined, viewer: string, now: Date): RowView {
+function queueRowView(row: QueueRow, subject: SubjectApiResponse | undefined): RowView {
   const screening = row.screening;
   const obs = screening?.observations ?? {};
   const fromScreening = {
@@ -237,9 +248,8 @@ function queueRowView(row: QueueRow, subject: SubjectApiResponse | undefined, vi
     healthWorker: screening?.audit?.["Created by"],
     opinion: screening?.workerOpinion,
     modelResult: screening ? readModelResult(obs) : undefined,
-    ...listReason(rowReason(row), screening),
-    // As rowHoldStatus, with when another clinician took the case for the pill's tooltip.
-    hold: holdDetail(row.stored, viewer, now),
+    // PE-391: the Status column is hidden, so only the Category words are taken.
+    reason: listReason(rowReason(row), screening).reason,
   };
   if (row.kind === "screening") {
     return {
@@ -260,8 +270,7 @@ function queueRowView(row: QueueRow, subject: SubjectApiResponse | undefined, vi
 
 function ReasonCell({ reason }: { reason: RowView["reason"] }) {
   if (!reason) return <Typography component="span" color="text.secondary">—</Typography>;
-  if (reason === "OCSHR pending" || reason === "OCSHR not scored") return <OcshrPendingBadge label={reason} />;
-  return <QueueGroupBadge value={reason} />;
+  return <ListReasonBadge reason={reason} />;
 }
 
 export function EncounterList({ mode }: Props) {
@@ -283,6 +292,7 @@ export function EncounterList({ mode }: Props) {
   const referralUuid = state.referral;
   const patientLocationUuid = state.loc;
   const riskOnly = mode === "completed" && state.riskOnly;
+  const conclusionFilter = mode === "completed" ? state.conclusion : null;
   const pageIndex = Math.max(0, state.page);
   const { from, to, search } = state;
 
@@ -497,8 +507,9 @@ export function EncounterList({ mode }: Props) {
   // observations, so this is resolved from /api/encounters — filtered
   // server-side via the stock `concepts` observation filter and cached.
   // null while loading (or on failure): the toggle stays disabled and the
-  // count shows "…" instead of silently rendering unfiltered rows.
-  const { data: highRiskUuids } = useAsync<Set<string> | null>(
+  // count shows "…" instead of silently rendering unfiltered rows. With High
+  // Risk already on (kept from before), the list waits for it and a failure shows.
+  const { data: highRiskUuids, error: highRiskError } = useAsync<Set<string> | null>(
     () =>
       mode === "completed"
         ? findCompletedEncounterUuidsWithCodedValue(
@@ -507,6 +518,22 @@ export function EncounterList({ mode }: Props) {
             RISK.high,
           )
         : Promise.resolve(null),
+    [mode],
+  );
+
+  // PE-391: each completed review's Clinician's conclusion, from the stored copy of the reviews the pairing reads too.
+  // null while loading: the column shows "…" and the conclusion filter waits for it. A review read with no diagnosis
+  // (recorded before 2.0) maps to {} and shows "—"; one not in the stored copy yet has no entry and shows "…".
+  const { data: conclusions, error: conclusionsError } = useAsync<Map<string, ReviewConclusion> | null>(
+    async () =>
+      mode === "completed"
+        ? new Map(
+            (await getCachedEncounters(ENCOUNTER_TYPE.clinicianReviewForm.name)).map((r) => [
+              r.ID,
+              readReviewConclusion(r.observations ?? {}),
+            ]),
+          )
+        : null,
     [mode],
   );
 
@@ -542,7 +569,7 @@ export function EncounterList({ mode }: Props) {
     if (queueMode) {
       if (!queueListed || !queueData) return null;
       return filterQueueRows(sortQueueRows(queueListed, sort), state.queueGroup)
-        .map((row) => queueRowView(row, queueData.subjects.get(queueRowSubjectId(row)), viewer, queueData.now))
+        .map((row) => queueRowView(row, queueData.subjects.get(queueRowSubjectId(row))))
         .filter(matchesSearch);
     }
     if (pendingFromScreenings) {
@@ -561,10 +588,10 @@ export function EncounterList({ mode }: Props) {
         .map((e) => reviewRowView(e, infoFor(e)))
         .filter(matchesSearch);
     }
-    let rows = pageData.content;
-    if (riskOnly && highRiskUuids) {
-      rows = rows.filter((e) => highRiskUuids.has(e.encounterUuid));
-    }
+    const highRiskRows = withHighRisk(pageData.content, highRiskUuids, riskOnly);
+    if (!highRiskRows) return null;
+    const rows = withConclusion(highRiskRows, conclusions, conclusionFilter);
+    if (!rows) return null;
     const fromDate = from ? parseISO(from) : null;
     // Inclusive of the To day: a bare date parses to midnight, which would
     // silently drop everything reviewed ON that day.
@@ -578,7 +605,7 @@ export function EncounterList({ mode }: Props) {
         if (toDate && d > toDate) return false;
         return true;
       })
-      .map((e) => reviewRowView(e, infoFor(e)))
+      .map((e) => reviewRowView(e, infoFor(e), conclusions?.get(e.encounterUuid)))
       .filter(matchesSearch);
   }, [
     modelOn,
@@ -586,7 +613,6 @@ export function EncounterList({ mode }: Props) {
     queueMode,
     queueListed,
     queueData,
-    viewer,
     sort,
     state.queueGroup,
     pendingFromScreenings,
@@ -602,6 +628,8 @@ export function EncounterList({ mode }: Props) {
     infoFor,
     riskOnly,
     highRiskUuids,
+    conclusionFilter,
+    conclusions,
   ]);
 
   // Both tabs paginate client-side over the (sorted, filtered) full fetch.
@@ -628,8 +656,49 @@ export function EncounterList({ mode }: Props) {
     };
   }, [unreadKey]);
 
+  // PE-391: the health workers' names for the rows on screen, kept for the page's life. A login whose name cannot be
+  // read shows as before.
+  const [workerNames, setWorkerNames] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const loginsKey = [...new Set(visibleRows.flatMap((v) => (v.healthWorker ? [v.healthWorker] : [])))]
+    .filter((u) => !workerNames.has(u))
+    .sort()
+    .join("\n");
+  useEffect(() => {
+    if (!loginsKey) return;
+    let cancelled = false;
+    void getUserNames(loginsKey.split("\n")).then((read) => {
+      if (!cancelled && read.size > 0) setWorkerNames((known) => new Map([...known, ...read]));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [loginsKey]);
+
+  // The diagnoses the conclusion filter offers: those recorded on the tab's reviews, and the one chosen.
+  const conclusionOptions =
+    mode === "completed" && pageData && conclusions
+      ? [
+          ...new Set([
+            ...pageData.content.flatMap((e) => {
+              const d = conclusions.get(e.encounterUuid)?.diagnosis;
+              return d ? [d] : [];
+            }),
+            ...(conclusionFilter ? [conclusionFilter] : []),
+          ]),
+        ].sort((a, b) => a.localeCompare(b))
+      : [];
+
   const loadError =
-    error ?? pairingError ?? screeningError ?? modelError ?? rowsError ?? queueProbeError ?? queue.error ?? referralError;
+    error ??
+    pairingError ??
+    screeningError ??
+    modelError ??
+    rowsError ??
+    queueProbeError ??
+    queue.error ??
+    referralError ??
+    conclusionsError ??
+    (riskOnly ? highRiskError : null);
   if (loadError) return <Box sx={{ p: 3, color: "error.main" }}>Failed to load: {loadError}</Box>;
   if (!pageData || !views)
     return (
@@ -652,7 +721,7 @@ export function EncounterList({ mode }: Props) {
     queueMode && queueData ? nextAndHeld(queueData.rows, queueData.reviewed, passedOver, viewer, queueData.now) : null;
   const held = shown?.held;
   const heldView =
-    held && queueData ? queueRowView(held, queueData.subjects.get(queueRowSubjectId(held)), viewer, queueData.now) : null;
+    held && queueData ? queueRowView(held, queueData.subjects.get(queueRowSubjectId(held))) : null;
   // The listed rows whose location, within the clinician's places, could not be checked against the chosen patient
   // location, counted where they are still listed: after the referral filter, and without a deleted patient's rows.
   const uncheckedCount =
@@ -673,12 +742,15 @@ export function EncounterList({ mode }: Props) {
       : null;
 
   // The model's three columns show wherever the org has the model; without it the v1.12.2 columns apply unchanged.
-  // PE-249: in the queue the old Group column gives way to Reason and Status, and the row button only views.
+  // PE-249: in the queue the old Group column gives way to Category (Reason before PE-391), and the row button only views.
   const showModel = modelOn === true;
   const showGroup = showModel && !queueMode;
   const viewOnly = mode === "completed" || queueMode;
   // PE-249: the queue and the completed list name a health worker without the organisation's suffix.
   const shortHealthWorker = queueMode || mode === "completed";
+  // PE-391: the worker's name where it could be read, else the login as before.
+  const workerLabel = (login: string | null | undefined): string =>
+    !login ? "—" : (workerNames.get(login) ?? (shortHealthWorker ? shortUsername(login, usernameSuffix) : login));
 
   const handleRiskOnlyChange = (checked: boolean) => update({ riskOnly: checked, page: 0 });
   const handleReferralChange = (uuid: string | null) => update({ referral: uuid, page: 0 });
@@ -713,7 +785,7 @@ export function EncounterList({ mode }: Props) {
               {QUEUE_GROUPS.map((group) => (
                 <StatTile
                   key={group}
-                  testId={`stat-${group.toLowerCase().replace(/\s+/g, "-")}`}
+                  testId={`stat-${queueGroupSlug(group)}`}
                   label={<QueueGroupBadge value={group} />}
                   value={queueData.waiting[group]}
                 />
@@ -926,6 +998,36 @@ export function EncounterList({ mode }: Props) {
                 variant="body1"
                 sx={{ minWidth: { xs: 0, sm: 140 }, fontWeight: 600, color: "text.primary" }}
               >
+                Clinician's conclusion
+              </Typography>
+              <TextField
+                select
+                size="small"
+                value={conclusionFilter ?? ""}
+                // Disabled until the conclusions are read, like the Risk filter.
+                disabled={!conclusions}
+                onChange={(e) => update({ conclusion: e.target.value || null, page: 0 })}
+                SelectProps={{ displayEmpty: true, SelectDisplayProps: { "data-testid": "conclusion-filter" } as object }}
+                inputProps={{ "aria-label": "Clinician's conclusion" }}
+                sx={{ minWidth: { xs: 0, sm: 280 } }}
+              >
+                <MenuItem value="">All conclusions</MenuItem>
+                {conclusionOptions.map((d) => (
+                  <MenuItem key={d} value={d}>
+                    {d}
+                  </MenuItem>
+                ))}
+              </TextField>
+            </Stack>
+            <Stack
+              direction={{ xs: "column", sm: "row" }}
+              alignItems={{ xs: "stretch", sm: "center" }}
+              spacing={{ xs: 1, sm: 2 }}
+            >
+              <Typography
+                variant="body1"
+                sx={{ minWidth: { xs: 0, sm: 140 }, fontWeight: 600, color: "text.primary" }}
+              >
                 Reviewed between
               </Typography>
               <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", rowGap: 1 }}>
@@ -979,6 +1081,7 @@ export function EncounterList({ mode }: Props) {
             <>
               No {riskOnly ? "High Risk " : ""}
               {mode === "pending" ? "pending" : "completed"} reviews
+              {conclusionFilter ? ` with the conclusion ${conclusionFilter}` : ""}
               {referralUuid ? " for the selected referral facility." : "."}
             </>
           )}
@@ -1039,7 +1142,7 @@ export function EncounterList({ mode }: Props) {
                         <Box component="span" sx={{ color: "text.secondary", fontWeight: 500 }}>
                           Health worker:{" "}
                         </Box>
-                        {v.healthWorker || "—"}
+                        {v.healthWorker ? (workerNames.get(v.healthWorker) ?? v.healthWorker) : "—"}
                       </Typography>
                       {showModel && (
                         <Typography variant="body2" sx={{ color: "text.primary" }}>
@@ -1069,23 +1172,11 @@ export function EncounterList({ mode }: Props) {
                       {queueMode && (
                         <Stack direction="row" alignItems="center" spacing={0.75}>
                           <Typography variant="body2" sx={{ color: "text.secondary", fontWeight: 500 }}>
-                            Reason:
+                            Category:
                           </Typography>
                           <Typography component="span" variant="body2" sx={{ color: "text.primary" }}>
                             <ReasonCell reason={v.reason} />
                           </Typography>
-                        </Stack>
-                      )}
-                      {queueMode && v.hold && (
-                        <Stack direction="row" alignItems="center" spacing={0.75}>
-                          <Typography variant="body2" sx={{ color: "text.secondary", fontWeight: 500 }}>
-                            Status:
-                          </Typography>
-                          <HoldStatusBadge
-                            status={v.hold}
-                            usernameSuffix={usernameSuffix}
-                            waitingFor={v.waitingFor}
-                          />
                         </Stack>
                       )}
                       {mode === "completed" && (
@@ -1102,6 +1193,14 @@ export function EncounterList({ mode }: Props) {
                             Reviewed by:{" "}
                           </Box>
                           {v.reviewedBy || "—"}
+                        </Typography>
+                      )}
+                      {mode === "completed" && (
+                        <Typography variant="body2" sx={{ color: "text.primary" }}>
+                          <Box component="span" sx={{ color: "text.secondary", fontWeight: 500 }}>
+                            Clinician's conclusion:{" "}
+                          </Box>
+                          {conclusionText(v.conclusion)}
                         </Typography>
                       )}
                     </Stack>
@@ -1134,10 +1233,10 @@ export function EncounterList({ mode }: Props) {
                     {showModel && <TableCell>Worker's opinion</TableCell>}
                     {showModel && <TableCell>Model</TableCell>}
                     {showGroup && <TableCell>Group</TableCell>}
-                    {queueMode && <TableCell>Reason</TableCell>}
-                    {queueMode && <TableCell>Status</TableCell>}
+                    {queueMode && <TableCell>Category</TableCell>}
                     {mode === "completed" && <TableCell>Reviewed on</TableCell>}
                     {mode === "completed" && <TableCell>Reviewed by</TableCell>}
+                    {mode === "completed" && <TableCell>Clinician's conclusion</TableCell>}
                     <TableCell aria-hidden />
                   </TableRow>
                 </TableHead>
@@ -1161,13 +1260,9 @@ export function EncounterList({ mode }: Props) {
                         </TableCell>
                         <TableCell
                           sx={{ color: "text.primary", whiteSpace: "nowrap" }}
-                          title={shortHealthWorker && v.healthWorker ? v.healthWorker : undefined}
+                          title={v.healthWorker && workerLabel(v.healthWorker) !== v.healthWorker ? v.healthWorker : undefined}
                         >
-                          {v.healthWorker
-                            ? shortHealthWorker
-                              ? shortUsername(v.healthWorker, usernameSuffix)
-                              : v.healthWorker
-                            : "—"}
+                          {workerLabel(v.healthWorker)}
                         </TableCell>
                         {showModel && <TableCell sx={{ color: "text.primary" }}>{v.opinion || "—"}</TableCell>}
                         {showModel && (
@@ -1185,17 +1280,6 @@ export function EncounterList({ mode }: Props) {
                             <ReasonCell reason={v.reason} />
                           </TableCell>
                         )}
-                        {queueMode && (
-                          <TableCell sx={{ whiteSpace: "nowrap" }}>
-                            {v.hold && (
-                              <HoldStatusBadge
-                                status={v.hold}
-                                usernameSuffix={usernameSuffix}
-                                waitingFor={v.waitingFor}
-                              />
-                            )}
-                          </TableCell>
-                        )}
                         {mode === "completed" && (
                           <TableCell sx={{ color: "text.primary" }}>
                             {v.reviewedOn ? format(parseISO(v.reviewedOn), "dd MMM yyyy") : "—"}
@@ -1203,6 +1287,11 @@ export function EncounterList({ mode }: Props) {
                         )}
                         {mode === "completed" && (
                           <TableCell sx={{ color: "text.primary" }}>{v.reviewedBy || "—"}</TableCell>
+                        )}
+                        {mode === "completed" && (
+                          <TableCell sx={{ color: "text.primary" }} data-testid="clinician-conclusion">
+                            {conclusionText(v.conclusion)}
+                          </TableCell>
                         )}
                         <TableCell>
                           <Button

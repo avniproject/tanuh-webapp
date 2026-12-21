@@ -104,12 +104,15 @@ export interface CaseClass {
   ocshrPending: boolean;
 }
 
-// Worker first, then either model; a safety sample needs every signal negative and a low Random Sample ID.
+// The worker and either model together, then the worker, then either model (PE-391); a safety sample needs every
+// signal negative and a low Random Sample ID.
 export function classify(s: CaseSignals): CaseClass {
   const ocshrPending = s.ocshr === undefined;
+  const aiFlag = s.edge === VERDICT_VALUES.suspicious || s.ocshr === OCSHR_RESULT_VALUES.highRisk;
   let group: QueueGroup | undefined;
-  if (s.flwPositive) group = "FLW marked";
-  else if (s.edge === VERDICT_VALUES.suspicious || s.ocshr === OCSHR_RESULT_VALUES.highRisk) group = "AI marked";
+  if (s.flwPositive && aiFlag) group = "FLW flag + AI flag";
+  else if (s.flwPositive) group = "FLW flag";
+  else if (aiFlag) group = "AI flag";
   else if (
     s.edge === VERDICT_VALUES.nonSuspicious &&
     s.ocshr === OCSHR_RESULT_VALUES.notHighRisk &&
@@ -117,7 +120,7 @@ export function classify(s: CaseSignals): CaseClass {
     s.randomSampleId >= 0 &&
     s.randomSampleId < SAFETY_SAMPLE_BELOW
   )
-    group = "Safety sample";
+    group = "Non-suspicious";
   return { group, ocshrPending };
 }
 

@@ -13,7 +13,7 @@ import { queueRowDate, queueRowKey, rowHoldStatus, rowReason, type QueueRow } fr
 
 export type GroupCounts = Record<QueueGroup, number>;
 
-const zeroCounts = (): GroupCounts => ({ "FLW marked": 0, "AI marked": 0, "Safety sample": 0 });
+const zeroCounts = (): GroupCounts => Object.fromEntries(QUEUE_GROUPS.map((g) => [g, 0])) as GroupCounts;
 
 const isReadyRow = (row: QueueRow): boolean => !!row.cls && isReady(row.cls);
 
@@ -58,9 +58,9 @@ export function reviewedToday(
 
 /**
  * The clinician's own tie order for the day (PE-304): the groups rotated by a hash of the username and the local date,
- * so clinicians' first groups are spread over the three (two can still share one on a given day), and each one's first
+ * so clinicians' first groups are spread over the four (two can still share one on a given day), and each one's first
  * group changes from day to day. Before,
- * ties always went FLW marked first, and every clinician's first case of the day was an FLW marked one.
+ * ties always went to the worker's group first, and every clinician's first case of the day was one of those.
  */
 export function groupOrderFor(viewer: string, now: Date): QueueGroup[] {
   let hash = 0x811c9dc5;

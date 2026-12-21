@@ -31,7 +31,7 @@ export type QueueRow =
     }
   | { kind: "screening"; screening: CachedEncounter; cls: CaseClass; stored?: CachedEncounter };
 
-export type QueueGroupFilter = "all" | "flw" | "ai" | "safety";
+export type QueueGroupFilter = "all" | "both" | "flw" | "ai" | "safety";
 export type QueueSort = "group" | "date" | "opinion";
 
 export const QUEUE_GROUP_ORDER: Record<QueueGroup, number> = Object.fromEntries(
@@ -39,9 +39,10 @@ export const QUEUE_GROUP_ORDER: Record<QueueGroup, number> = Object.fromEntries(
 ) as Record<QueueGroup, number>;
 
 const GROUP_OF_FILTER: Record<Exclude<QueueGroupFilter, "all">, QueueGroup> = {
-  flw: "FLW marked",
-  ai: "AI marked",
-  safety: "Safety sample",
+  both: "FLW flag + AI flag",
+  flw: "FLW flag",
+  ai: "AI flag",
+  safety: "Non-suspicious",
 };
 
 // The screenings a completed review covers, by the rule the list already uses, worked out one patient-and-enrolment

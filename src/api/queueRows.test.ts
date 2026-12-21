@@ -175,15 +175,23 @@ describe("row helpers", () => {
 });
 
 describe("sort and filter", () => {
-  const flw = ready("flw", "a", 3, { flw: true, opinion: "Not suspicious" });
+  // The worker's flag alone: the phone's AI and OCSHR both clear.
+  const flw = ready("flw", "a", 3, { flw: true, edge: "Non-Suspicious", opinion: "Not suspicious" });
   const ai = ready("ai", "b", 1, { opinion: "Suspicious" });
   const safety = screening("safety", "c", 2, { edge: "Non-Suspicious", ocshr: "Not High Risk", sample: 0.01 });
-  const flwOld = ready("flwOld", "d", 0, { flw: true });
+  const flwOld = ready("flwOld", "d", 0, { flw: true, edge: "Non-Suspicious" });
+  // PE-391: the worker and the phone's AI, and the worker and OCSHR.
+  const both = ready("both", "f", 4, { flw: true, opinion: "Suspicious" });
+  const bothOcshr = screening("bothOcshr", "g", 5, { flw: true, edge: "Non-Suspicious", ocshr: "High Risk" });
   const pendingBooked = selectQueueRows([bookedRow("pb", "e")], [screening("pbs", "e", 9, { flw: true })], [planned("pb", "e", 9)])[0];
   const all = selectQueueRows([], [flw, ai, safety, flwOld], []);
   const withPending = [pendingBooked, ...all];
-  it("sorts by group FLW, AI, Safety, then the rest, oldest first within", () => {
+  const withBoth = [...withPending, ...selectQueueRows([], [both, bothOcshr], [])];
+  it("sorts by group FLW, AI, Non-suspicious, then the rest, oldest first within", () => {
     expect(keys(sortQueueRows(withPending, "group"))).toEqual(["flwOld", "flw", "ai", "safety", "pb"]);
+  });
+  it("sorts FLW flag + AI flag ahead of every other group", () => {
+    expect(keys(sortQueueRows(withBoth, "group"))).toEqual(["both", "bothOcshr", "flwOld", "flw", "ai", "safety", "pb"]);
   });
   it("sorts by date, newest first", () => {
     expect(keys(sortQueueRows(all, "date"))).toEqual(["flw", "safety", "ai", "flwOld"]);
@@ -201,6 +209,15 @@ describe("sort and filter", () => {
     expect(keys(filterQueueRows(withPending, "flw")).sort()).toEqual(["flw", "flwOld"]);
     expect(keys(filterQueueRows(withPending, "ai"))).toEqual(["ai"]);
     expect(keys(filterQueueRows(withPending, "safety"))).toEqual(["safety"]);
+  });
+  it("lists a both-flagged case under its own filter only", () => {
+    expect(filterQueueRows(withBoth, "all")).toHaveLength(7);
+    expect(keys(filterQueueRows(withBoth, "both")).sort()).toEqual(["both", "bothOcshr"]);
+    expect(keys(filterQueueRows(withBoth, "flw")).sort()).toEqual(["flw", "flwOld"]);
+    expect(keys(filterQueueRows(withBoth, "ai"))).toEqual(["ai"]);
+  });
+  it("gives a both-flagged case its group as the row's reason", () => {
+    expect(rowReason(selectQueueRows([], [both], [])[0])).toBe("FLW flag + AI flag");
   });
 });
 

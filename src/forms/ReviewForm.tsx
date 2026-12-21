@@ -37,7 +37,6 @@ import {
 } from "@/api/encounters";
 import { getSubject } from "@/api/subjects";
 import { holdStatus, releaseCase } from "@/api/caseHold";
-import { classify, signalsOf } from "@/api/caseSignals";
 import { decideCaseRoute } from "@/api/caseRoute";
 import { getCatchment } from "@/api/catchment";
 import { getConcept, hasHighRiskModel, hasReviewQueue, type ConceptAnswer } from "@/api/concepts";
@@ -68,7 +67,8 @@ import {
   readObs,
   readReviewCategory,
 } from "@/constants/tanuhConcepts";
-import { CategoryBadge, HoldStatusBadge, ModelResultBadge, QueueGroupBadge } from "@/components/StatusBadge";
+import { CategoryBadge, HoldStatusBadge, ListReasonBadge, ModelResultBadge } from "@/components/StatusBadge";
+import { caseReason } from "@/components/listReason";
 import { computeAgreement } from "./agreement";
 import { caseNoticeText, decideCaseAccess, decideSubmit, formToShow, noticeWaitingFor, showsReviewForm } from "./caseAccess";
 import { caseHeading } from "./caseHeading";
@@ -335,8 +335,9 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
   const notice = saved === null ? access.notice : null;
   // PE-305: a case the viewer does not hold shows the patient, the signals and the photos, without the review form.
   const caseOnly = !showsReviewForm(loaded.queueOn, notice, !!loaded.unavailable);
-  // PE-250: the header's review group, with the queue on. Completed and unavailable pages show it too.
-  const group = loaded.queueOn ? classify(signalsOf(loaded.screening)).group : undefined;
+  // PE-250: the header's review group, with the queue on. Completed and unavailable pages show it too. PE-391: in the
+  // list's words, so a case still waiting for OCSHR reads OCSHR pending here as it does there.
+  const reason = loaded.queueOn ? caseReason(loaded.screening) : undefined;
   const usernameSuffix = auth.status === "ready" ? auth.user.usernameSuffix : undefined;
   // A page the hold locks never shows the viewer's own unsent draft, which stays stored. With the queue on such a page
   // shows no form at all (showsReviewForm), so the empty form here is only a guard.
@@ -647,7 +648,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
             {onBack && <BackButton onBack={onBack} />}
             {caseTitle}
           </Stack>
-          {group && <QueueGroupBadge value={group} />}
+          {reason && <ListReasonBadge reason={reason} />}
           {notice && (
             <HoldStatusBadge
               status={holdStatus(loaded.review, viewer, loaded.loadedAt)}
