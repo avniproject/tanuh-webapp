@@ -116,6 +116,7 @@ import {
   fetchEncountersSince,
   getCachedEncounters,
   invalidateCachedEncounters,
+  keepAnswers,
   keepNewerStored,
   refreshStoredEncounters,
   type CachedEncounters,
@@ -471,5 +472,38 @@ describe("the stored copy's format, per encounter type", () => {
     expect(await getCachedEncounters(reviews)).toEqual([]);
     expect((idb.get(`${scope}:${reviews}`) as CachedEncounters).schema).toBe(REVIEW_CACHE_SCHEMA);
     expect(CACHE_SCHEMA).toBe(6);
+  });
+
+  // The breast list keeps its own answers in its own format (breastStore.ts).
+  it("keeps a type read with its own shape in that shape, and then asks only for what changed", async () => {
+    const type = "Breast Cancer Screening";
+    const shape = { schema: 1, trim: (e: EncounterApiResponse) => keepAnswers(e, ["Encounter ID"]) };
+    const row = {
+      ID: "new",
+      "Encounter type": type,
+      observations: { "Encounter ID": "P1BCS001", "PS Breast photo": "https://s3/1.jpg" },
+      audit: { "Last modified at": at(6) },
+    };
+    const page = (content: unknown[]) => ({ data: { content, totalElements: content.length, totalPages: 1, pageSize: 100 } });
+    let answered = false;
+    get.mockImplementation(async (url: string) => {
+      if (url !== "/api/encounters" || answered) return page([]);
+      answered = true;
+      return page([row]);
+    });
+    const standaloneSince = () =>
+      get.mock.calls.filter(([url]) => url === "/api/encounters").map(([, options]) => options.params.lastModifiedDateTime);
+
+    idb.set(`${scope}:${type}`, stored(6)); // a copy of another format is read again from the start
+    expect((await getCachedEncounters(type, shape)).map((r) => [r.ID, r.observations])).toEqual([
+      ["new", { "Encounter ID": "P1BCS001" }],
+    ]);
+    expect(standaloneSince()).toEqual(["2000-01-01T00:00:00.000Z"]);
+    const kept = idb.get(`${scope}:${type}`) as CachedEncounters;
+    expect([kept.schema, kept.watermark, kept.records.map((r) => r.ID)]).toEqual([1, at(6), ["new"]]);
+
+    invalidateCachedEncounters();
+    expect((await getCachedEncounters(type, shape)).map((r) => r.ID)).toEqual(["new"]);
+    expect(standaloneSince()[1]).toBe(new Date(Date.parse(at(6)) - 5 * 60 * 1000).toISOString());
   });
 });

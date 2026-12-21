@@ -1,20 +1,21 @@
-import { sweepEncounters } from "@/api/encounters";
 import { getCatchmentLocations } from "@/api/impl";
 import { BREAST_VISITS } from "./breastConcepts";
 import { buildBreastCases, inFacilities, type BreastCase } from "./breastList";
+import { readBreastVisits } from "./breastStore";
 import { draftMarks, type DraftScope } from "./drafts";
 
 /**
- * The breast worklist of the signed-in user, read visit by visit from Avni and joined here. The four reads are the
- * portal's cached org-wide sweeps, so they stop at 3,000 visits of a type (encounters.ts).
+ * The breast worklist of the signed-in user, read visit by visit from Avni and joined here. Each visit type is read
+ * from the copy this browser keeps, topped up with what changed since it was saved (breastStore.ts); a save on the
+ * case page marks the copy stale, so the list reads the change on its next load.
  */
 export async function loadBreastCases(scope: DraftScope): Promise<BreastCase[]> {
   const [catchment, screenings, riskAssessments, clinicianAssessments, imagingVisits] = await Promise.all([
     getCatchmentLocations(),
-    sweepEncounters(BREAST_VISITS.screening.name),
-    sweepEncounters(BREAST_VISITS.assessment.name),
-    sweepEncounters(BREAST_VISITS.clinician.name),
-    sweepEncounters(BREAST_VISITS.imaging.name),
+    readBreastVisits(BREAST_VISITS.screening.name),
+    readBreastVisits(BREAST_VISITS.assessment.name),
+    readBreastVisits(BREAST_VISITS.clinician.name),
+    readBreastVisits(BREAST_VISITS.imaging.name),
   ]);
   const cases = buildBreastCases(
     screenings,
