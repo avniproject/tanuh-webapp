@@ -1,3 +1,4 @@
+import CheckIcon from "@mui/icons-material/Check";
 import { Alert, Box, ButtonBase, CircularProgress, Stack, Tooltip, Typography } from "@mui/material";
 import { format } from "date-fns";
 import { clearCatchmentCache } from "@/api/impl";
@@ -14,13 +15,12 @@ import {
   CASE_COMPLETED,
   CASE_OBS,
   CLINICIAN_FORMS,
-  CLINICIAN_FORM_KEYS,
-  FORM_STATUS_OBS,
   SCREENING_VIEW_SKIP,
   SELF_EXAM_VIDEO_QUESTION,
   type ClinicianFormKey,
 } from "@/breast/breastConcepts";
-import { formVisitFor, placeName, referredForCare, riskClassOf, savedStatus, type FormStatus } from "@/breast/breastList";
+import { formVisitFor, placeName, referredForCare, riskClassOf, type FormStatus } from "@/breast/breastList";
+import { formStatuses, openingStep, stepDone, submitShown, unsavedFormOf, type CaseStep } from "@/breast/caseSteps";
 import { auditEntries } from "@/breast/audit";
 import { AuditLog } from "@/breast/AuditLog";
 import { CompleteDialog } from "@/breast/CompleteDialog";
@@ -39,12 +39,12 @@ import { FormAnswers, Line } from "@/forms/readonly/FormAnswers";
 import { AvniForm } from "@/forms/screen/AvniForm";
 import { CR, crText } from "@/theme/tokens";
 
-type Step = "responses" | ClinicianFormKey;
+type Step = CaseStep;
 
 /** The first step: the field worker's screening, which the clinician only reads. */
 const SCREENING_STEP = "Initial screening";
-/** Where the screening answers come from, and that the clinician only reads them. */
-const SCREENING_SOURCE = "Read only · from the TANUH SAMVIT app";
+/** The screening answers come from the field worker's app; the clinician only reads them. */
+const SCREENING_SOURCE = "Read only";
 // The oral case page's words for a case outside the user's area (ReviewForm.tsx).
 const NOT_AUTHORISED = "You are not authorised to view this case.";
 
@@ -101,11 +101,15 @@ export function BreastWomanPage() {
   const [woman, setWoman] = useState<WomanCase | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [step, setStep] = useState<Step>("responses");
+  // The case the opening step was chosen for: a reload after a save keeps the step it was on.
+  const openedOn = useRef<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNoticeState] = useState<{ text: string; tone: "success" | "warning" } | null>(null);
   const setNotice = (text: string | null, tone: "success" | "warning" = "success") => setNoticeState(text ? { text, tone } : null);
   const [draftSaved, setDraftSaved] = useState<Record<string, string>>({});
+  // Forms whose answers now differ from what was submitted, whether or not this browser could keep them.
+  const [changed, setChanged] = useState<Partial<Record<ClinicianFormKey, boolean>>>({});
   const [reload, setReload] = useState(0);
   // Files still uploading on the open form: until they are in, the step, the page and the case stay put.
   const [uploading, setUploading] = useState(0);
@@ -126,7 +130,16 @@ export function BreastWomanPage() {
     let cancelled = false;
     setLoadError(null);
     loadWomanCase(screeningUuid)
-      .then((w) => !cancelled && setWoman(w))
+      .then((w) => {
+        if (cancelled) return;
+        setWoman(w);
+        // A case opens where its work stands (caseSteps.ts, openingStep), once per case.
+        if (openedOn.current === screeningUuid) return;
+        openedOn.current = screeningUuid;
+        const copyOf = (k: ClinicianFormKey) => loadDraft(window.localStorage, scope, screeningUuid, k);
+        const statuses = formStatuses(w.submitted, (k) => !!copyOf(k));
+        setStep(openingStep(statuses, w.submitted.imaging?.observations ?? {}, unsavedFormOf(w.submitted, copyOf)));
+      })
       .catch(
         (e: unknown) =>
           !cancelled &&
@@ -141,7 +154,7 @@ export function BreastWomanPage() {
     return () => {
       cancelled = true;
     };
-  }, [screeningUuid, reload]);
+  }, [screeningUuid, reload, scope]);
 
   const registry = useMemo(() => (woman ? registryOf(woman) : null), [woman]);
   const subject = useMemo(() => (woman && registry ? ruleSubject(woman, registry) : null), [woman, registry]);
@@ -156,7 +169,9 @@ export function BreastWomanPage() {
   // Mark case complete and no "restored" note follows.
   const keepDraft = useCallback(
     (formKey: ClinicianFormKey, answers: Answers, basedOn: string | null, saved: Answers | null) => {
-      if (saved && sameAnswers(answers, saved)) {
+      const same = !!saved && sameAnswers(answers, saved);
+      setChanged((c) => (c[formKey] === !same ? c : { ...c, [formKey]: !same }));
+      if (same) {
         deleteDraft(window.localStorage, scope, screeningUuid, formKey);
         setDraftSaved((d) => (d[formKey] ? { ...d, [formKey]: "" } : d));
         return;
@@ -200,19 +215,12 @@ export function BreastWomanPage() {
   const caseId = encounterId || null;
   // Unsaved changes on any of the three forms (a file added to a submitted Imaging & reports form
   // included): marking the case complete would close it without them, so it waits for a save first.
-  const unsavedForm =
-    CLINICIAN_FORM_KEYS.find(
-      (k) => restorableDraft(loadDraft(window.localStorage, scope, screeningUuid, k), woman.submitted[k]?.audit?.["Last modified at"]) !== null,
-    ) ?? null;
+  const unsavedForm = unsavedFormOf(woman.submitted, (k) => loadDraft(window.localStorage, scope, screeningUuid, k));
   const hospital = placeName(obs[BREAST_OBS.facility]) ?? (obs[BREAST_OBS.otherFacility] as string | undefined) ?? null;
   const screenedOn = format(new Date(woman.screening["Encounter date time"]!), "d MMM yyyy");
 
-  // A form saved to Avni says itself whether it is a draft. Before the first save, a draft is what this browser holds.
-  const statusOf = (formKey: ClinicianFormKey): FormStatus => {
-    const saved = woman.submitted[formKey];
-    if (saved) return savedStatus(saved, FORM_STATUS_OBS[formKey]);
-    return draftSaved[formKey] || loadDraft(window.localStorage, scope, screeningUuid, formKey) ? "draft" : "not_started";
-  };
+  const statuses = formStatuses(woman.submitted, (k) => !!draftSaved[k] || !!loadDraft(window.localStorage, scope, screeningUuid, k));
+  const statusOf = (formKey: ClinicianFormKey): FormStatus => statuses[formKey];
   const imagingObs = woman.submitted.imaging?.observations ?? {};
   const imagingIn = imagingRecorded(imagingObs);
   // Who saved what, and when, is in the audit log at the foot of the page; a step says only where it stands.
@@ -243,6 +251,7 @@ export function BreastWomanPage() {
     drafts.current = {};
     // Copies are read afresh from storage; the next edit marks its form again, and redraws the page.
     setDraftSaved({});
+    setChanged({});
     setWoman(null);
     setReload((n) => n + 1);
   };
@@ -417,6 +426,8 @@ export function BreastWomanPage() {
                 : null
         }
         // No draft button: every change is kept in this browser as it is made (keepDraft).
+        // A submitted form offers Update once an answer differs from it, here or in a copy brought back.
+        submitHidden={!submitShown(status, kept !== null || !!changed[formKey])}
         submitBlocked={
           formKey === "clinician" && !imagingIn && status !== "submitted"
             ? "This can be submitted once imaging results are recorded in Imaging & reports, or imaging is marked not performed. Your answers are kept in this browser until then."
@@ -530,6 +541,8 @@ export function BreastWomanPage() {
       <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} role="tablist" aria-label="Steps" sx={{ mb: 2.5 }}>
         {steps.map((s, i) => {
           const on = step === s.key;
+          // Green once done; the blue border still marks the step that is open.
+          const done = stepDone(s.key, statuses, imagingObs);
           return (
             <ButtonBase
               key={s.key}
@@ -544,9 +557,9 @@ export function BreastWomanPage() {
                 p: 2,
                 textAlign: "left",
                 borderRadius: CR.radius.card,
-                bgcolor: on ? CR.selected : CR.surface,
-                border: `1.5px solid ${on ? CR.brand : CR.border}`,
-                "&:hover": { bgcolor: on ? CR.selected : CR.navHover },
+                bgcolor: done ? CR.doneSubtle : on ? CR.selected : CR.surface,
+                border: `1.5px solid ${on ? CR.brand : done ? CR.doneBorder : CR.border}`,
+                "&:hover": { bgcolor: done ? CR.doneHover : on ? CR.selected : CR.navHover },
                 "&:focus-visible": { outline: `2px solid ${CR.brand}`, outlineOffset: 2 },
               }}
             >
@@ -559,14 +572,14 @@ export function BreastWomanPage() {
                   flexShrink: 0,
                   display: "grid",
                   placeItems: "center",
-                  bgcolor: on ? CR.brand : CR.divider,
-                  color: on ? "#fff" : CR.textSecondary,
+                  bgcolor: done ? CR.done : on ? CR.brand : CR.divider,
+                  color: done || on ? "#fff" : CR.textSecondary,
                   fontFamily: CR.font,
                   fontSize: 13,
                   fontWeight: 600,
                 }}
               >
-                {i + 1}
+                {done ? <CheckIcon sx={{ fontSize: 18 }} /> : i + 1}
               </Box>
               <Box sx={{ minWidth: 0 }}>
                 <Typography sx={{ fontFamily: CR.font, fontSize: 15, fontWeight: 600, color: on ? CR.brandPressed : CR.text }}>{s.title}</Typography>

@@ -1,4 +1,5 @@
-import { Box, ButtonBase, LinearProgress, Stack, Typography } from "@mui/material";
+import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
+import { Box, ButtonBase, ClickAwayListener, IconButton, LinearProgress, Stack, Tooltip, Typography } from "@mui/material";
 import { lazy, Suspense, useRef, useState } from "react";
 import { getSignedMediaUrl, evictSignedMediaUrl } from "@/api/media";
 import { UPLOAD_HINT, extensionOf, fetchStoredFile, uploadErrorMessage, uploadFile, uploadRefusal } from "@/api/mediaUpload";
@@ -6,7 +7,7 @@ import type { FieldValue } from "@/forms/engine/answers";
 import type { ElementDef } from "@/forms/engine/formDef";
 import { uploadKindOf } from "@/forms/screen/uploadKind";
 import { describeRemoved } from "@/breast/dicomClean";
-import { failureLine, sizeText, zoneNote } from "@/forms/screen/uploadNotes";
+import { failureLine, noteInline, sizeText, zoneNote } from "@/forms/screen/uploadNotes";
 import { withFile, withoutFile, type FieldUpdate } from "@/forms/screen/fieldUpdate";
 import { CR } from "@/theme/tokens";
 import { signInEnded } from "@/auth/signInEnded";
@@ -16,6 +17,62 @@ import { signInEnded } from "@/auth/signInEnded";
 
 // The viewer is fetched only when a mammogram is opened: most visits to the form never need it.
 const DicomViewer = lazy(() => import("@/breast/DicomViewer").then((m) => ({ default: m.DicomViewer })));
+
+/**
+ * A zone's note behind an (i) button: shown on hover or focus, and held open by a click or a tap until
+ * a click elsewhere, Escape, or a second click. A mouse hovers before it clicks, so a click that only
+ * toggled the note would close the note the hover had just opened.
+ */
+function NoteButton({ lines }: { lines: readonly string[] }) {
+  const [open, setOpen] = useState(false);
+  const [held, setHeld] = useState(false);
+  const close = () => {
+    setHeld(false);
+    setOpen(false);
+  };
+  return (
+    <ClickAwayListener onClickAway={close}>
+      <span>
+        <Tooltip
+          title={
+            <>
+              {lines.map((line) => (
+                <Box key={line} component="span" sx={{ display: "block" }}>
+                  {line}
+                </Box>
+              ))}
+            </>
+          }
+          describeChild
+          open={open}
+          onOpen={() => setOpen(true)}
+          onClose={(e) => {
+            // A held note stays when the mouse leaves; Escape still closes it.
+            if (!held || e.type === "keydown") close();
+          }}
+          enterTouchDelay={0}
+          slotProps={{ tooltip: { sx: { maxWidth: 440, fontSize: 13, lineHeight: 1.5 } } }}
+        >
+          <IconButton
+            size="small"
+            aria-label="What happens to a file at upload"
+            onClick={() => {
+              if (held) {
+                close();
+                return;
+              }
+              setHeld(true);
+              setOpen(true);
+            }}
+            sx={{ p: 0.25, color: CR.textSecondary }}
+          >
+            <InfoOutlinedIcon sx={{ fontSize: 18 }} />
+          </IconButton>
+        </Tooltip>
+      </span>
+    </ClickAwayListener>
+  );
+}
 
 interface Sending {
   key: number;
@@ -134,7 +191,10 @@ export function FileField({ element, value, onChange, disabled, id, onUploading 
         >
           <Box sx={{ flex: 1 }}>
             <Typography sx={{ fontFamily: CR.font, fontSize: 14, fontWeight: 600, color: CR.text }}>Drop files here</Typography>
-            <Typography sx={{ fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>{UPLOAD_HINT[kind]}</Typography>
+            <Stack direction="row" alignItems="center" spacing={0.5}>
+              <Typography sx={{ fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>{UPLOAD_HINT[kind]}</Typography>
+              {!noteInline(kind) && <NoteButton lines={zoneNote(kind)} />}
+            </Stack>
           </Box>
           <ButtonBase
             onClick={() => input.current?.click()}
@@ -262,8 +322,8 @@ export function FileField({ element, value, onChange, disabled, id, onUploading 
         <Typography sx={{ fontFamily: CR.font, fontSize: 14, color: CR.textSecondary }}>No file added</Typography>
       )}
       {/* Only where files can be added: it describes what happens at upload, not what happened to files already stored. */}
-      {!disabled && (
-        <Typography sx={{ mt: 0.75, fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>{zoneNote(kind)}</Typography>
+      {!disabled && noteInline(kind) && (
+        <Typography sx={{ mt: 0.75, fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>{zoneNote(kind).join(" ")}</Typography>
       )}
     </Box>
   );

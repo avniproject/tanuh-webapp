@@ -29,6 +29,11 @@ export const CR = {
   avatarText: "#0f3b40",
   error: "#d32f2f",
   errorSubtle: "#fdeded",
+  // A step that is done (breast case page): MUI's success green, and its alert background.
+  done: "#2e7d32",
+  doneSubtle: "#edf7ed",
+  doneHover: "#e2f1e2",
+  doneBorder: "rgba(46,125,50,0.5)",
   shadow: "0 4px 16px rgba(0,0,0,.12)",
   radius: { card: "6px", panel: "6px", input: "6px", pill: "999px" },
 } as const;

@@ -5,18 +5,36 @@ import type { UploadKind } from "@/api/mediaUpload";
 // Profile); every other file goes up byte for byte (src/api/mediaUpload.ts). A compressed main image
 // is kept byte for byte (dicomParse.ts fragments), so text stored inside it is not removed.
 
-const DICOM =
-  "Before upload, the patient's name and identifiers, dates, the hospital, staff and device details, descriptions and the manufacturer's private data are blanked in each DICOM file. Technical identifiers (UIDs) for the study, series, image and device are replaced with new ones; the device's make, model and software version remain. Check that no name or ID is printed on the image itself. Text stored inside a compressed image is not removed.";
-const SCAN_PICTURES = "JPG and PNG files are uploaded as they are: remove any name or ID shown on the image before uploading.";
-const DOCUMENTS =
-  "PDF, JPG and PNG files are uploaded as they are. Upload only files from which the patient's name and hospital ID have been removed.";
+// Workbook row 28 asked for these to be read at a glance: three short lines at most, each one a line
+// of the (i) button's note. Nothing here claims more than the cleaner does; it leaves out some of
+// what it also removes (descriptions, private data) and that study and image IDs are replaced.
+const DICOM = [
+  "Names, IDs, dates and hospital details are removed before upload.",
+  "Text on or inside the image itself is not removed.",
+  "Check the image for a name or ID before uploading.",
+];
+const SCAN = [
+  "DICOM files: names, IDs, dates and hospital details are removed.",
+  "JPG and PNG files are uploaded as they are.",
+  "Text on or inside any image is not removed: check before uploading.",
+];
+const DOCUMENTS = [
+  "PDF, JPG and PNG files are uploaded as they are. Upload only files from which the patient's name and hospital ID have been removed.",
+];
 
-/** The note under a zone, by what the zone takes. */
-export function zoneNote(kind: UploadKind): string {
+/** The note for a zone, by what the zone takes, one entry per line. */
+export function zoneNote(kind: UploadKind): readonly string[] {
   if (kind === "dicom") return DICOM;
-  if (kind === "scan") return `${DICOM} ${SCAN_PICTURES}`;
+  if (kind === "scan") return SCAN;
   return DOCUMENTS;
 }
+
+/**
+ * Whether a zone's note is printed under it. The DICOM and ultrasound notes are long and were
+ * repeated under every zone of the form, so they sit behind an (i) button by the zone's hint
+ * (workbook row 28); a report zone's one line stays where it is.
+ */
+export const noteInline = (kind: UploadKind): boolean => kind === "document";
 
 /** A file's size in the unit that reads sensibly: a 409-byte report is not "0.0 MB". */
 export const sizeText = (bytes: number): string =>
