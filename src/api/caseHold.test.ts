@@ -233,11 +233,21 @@ const copy = <T,>(v: T): T => structuredClone(v);
 // what the last write left; a PATCH merges observations (null removes one), a PUT replaces them, the window, the cancel
 // time and the deleted flag, a web POST plans a review. As on avni-server 18.4, a POST over a completed review fails, and
 // the programme POST leaves a deleted review deleted. `stamped` is the server time each write sets as "Last modified at".
-function fakeServer(reviews: EncounterApiResponse[], visits: EncounterApiResponse[] = []) {
+// `patients` says which patients are deleted or missing; every other patient is live.
+function fakeServer(
+  reviews: EncounterApiResponse[],
+  visits: EncounterApiResponse[] = [],
+  patients: { deleted?: string[]; missing?: string[] } = {},
+) {
   const store = new Map(reviews.map((r) => [r.ID, copy(r)]));
   const stamped = "2026-11-23T10:00:01.000Z";
   const touch = (r: EncounterApiResponse) => ({ ...r, audit: { ...r.audit, "Last modified at": stamped } });
   get.mockImplementation((url: string, config?: { params?: { encounterType?: string } }) => {
+    const subject = /^\/api\/subject\/(.+)$/.exec(url);
+    if (subject) {
+      if (patients.missing?.includes(subject[1])) return Promise.reject(notFound());
+      return reply({ ID: subject[1], Voided: !!patients.deleted?.includes(subject[1]) });
+    }
     const one = /^\/api\/(encounter|programEncounter)\/(.+)$/.exec(url);
     if (one) {
       const r = store.get(one[2]) ?? visits.find((v) => v.ID === one[2]);
@@ -305,7 +315,7 @@ describe("takeCase and releaseCase", () => {
     patch.mockReset();
   });
 
-  const bookedRow = { kind: "booked", review: { encounterUuid: "r1" } } as unknown as QueueRow;
+  const bookedRow = { kind: "booked", review: { encounterUuid: "r1", subject: { uuid: "sub1" } } } as unknown as QueueRow;
   const screening = { ...booked, ID: "scr1", "Subject ID": "sub1", "Encounter type": "Oral Screening", "Encounter date time": "2026-11-20T00:00:00Z" };
   const screeningRow = { kind: "screening", screening } as unknown as QueueRow;
   const programReview = (extra: Partial<EncounterApiResponse> = {}) => bookedWith({ Other: "x" }, { "Enrolment ID": "enr1", ...extra });
@@ -318,7 +328,7 @@ describe("takeCase and releaseCase", () => {
     const [url, body] = patch.mock.calls[0];
     expect(url).toBe("/api/encounter/r1");
     expect(body).toEqual({ "Encounter type": "Clinician Review Form", observations: stamp });
-    expect(get.mock.calls.map(([u]) => u)).toEqual(["/api/encounter/r1", "/api/encounter/r1"]);
+    expect(get.mock.calls.map(([u]) => u)).toEqual(["/api/subject/sub1", "/api/encounter/r1", "/api/encounter/r1"]);
     expect(store.get("r1")?.observations).toEqual({ Other: "x", ...stamp });
   });
 
@@ -392,9 +402,35 @@ describe("takeCase and releaseCase", () => {
     expect(put).not.toHaveBeenCalled();
   });
 
+  // PE-412: until avni-server 19.0 is in production the queue keeps a deleted patient's booked review.
+  it("refuses, and writes nothing, a booked case whose patient was deleted since the queue was read", async () => {
+    fakeServer([bookedWith({ Other: "x" })], [], { deleted: ["sub1"] });
+    expect(await takeCase(bookedRow, "dr.a", t0)).toEqual({ refused: "gone" });
+    expect(patch).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("refuses, and writes nothing, a screening whose patient was deleted since the queue was read", async () => {
+    fakeServer([], [screening], { deleted: ["sub1"] });
+    expect(await takeCase(screeningRow, "dr.a", t0)).toEqual({ refused: "gone" });
+    expect(post).not.toHaveBeenCalled();
+    expect(patch).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("refuses a case whose patient is no longer there", async () => {
+    fakeServer([bookedWith({ Other: "x" })], [screening], { missing: ["sub1"] });
+    expect(await takeCase(bookedRow, "dr.a", t0)).toEqual({ refused: "gone" });
+    expect(await takeCase(screeningRow, "dr.a", t0)).toEqual({ refused: "gone" });
+    expect(post).not.toHaveBeenCalled();
+    expect(patch).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+  });
+
   it("takes a booked case whose screening is still there", async () => {
     fakeServer([bookedWith({ Other: "x" })], [screening]);
-    const row = { kind: "booked", review: { encounterUuid: "r1" }, screening } as unknown as QueueRow;
+    const row = { kind: "booked", review: { encounterUuid: "r1", subject: { uuid: "sub1" } }, screening } as unknown as QueueRow;
     expect(await takeCase(row, "dr.a", t0)).toEqual({ reviewUuid: "r1" });
   });
 
