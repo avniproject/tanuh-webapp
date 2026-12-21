@@ -14,7 +14,7 @@ import {
   type EncounterListParams,
   type EncounterWithLocation,
 } from "@/api/impl";
-import { getProgramEncountersWithLocation, readSubjects } from "@/api/programList";
+import { forgetSubjectReads, getProgramEncountersWithLocation, readSubjects } from "@/api/programList";
 import { takeCase, type TakeResult } from "@/api/caseHold";
 import {
   chooseGroup,
@@ -159,6 +159,7 @@ export async function readReviewsByPlace(
   places: readonly string[],
   params: Omit<EncounterListParams, "page" | "size" | "locationUuid">,
 ): Promise<ReviewsByPlace> {
+  forgetSubjectReads(); // every full read of the lists starts here (PE-412)
   const reads = await Promise.all(
     places.map(async (locationUuid) => {
       const [standalone, program] = await Promise.all([

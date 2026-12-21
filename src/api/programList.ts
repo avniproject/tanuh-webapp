@@ -22,19 +22,28 @@ import type { SubjectApiResponse } from "./types";
 // return them server-side instead (CPG-2170 territory).
 // ---------------------------------------------------------------------------
 
-// One request per patient, kept for the page's life: a subject's Case ID and
-// address do not change under a review, and subject uuids are unique across
-// orgs, so a sign-in change cannot serve another org's row from here. At most ten
-// are in flight at once, from every caller together (tanuh-webapp#4 review).
+// One request per patient per full read, not per page: a patient deleted on the phone changes nothing else the lists
+// read, so a memo kept for the page's life would never show the deletion (PE-412). Subject uuids are unique across
+// orgs, so a sign-in change cannot serve another org's row from here. At most ten are in flight at once, from every
+// caller together (tanuh-webapp#4 review).
 const subjectMemo = new Map<string, Promise<SubjectApiResponse>>();
 const subjectReads = createLimiter(10);
+
+// Every full read of the lists calls this first, so the next read sees patients afresh (PE-412).
+export function forgetSubjectReads(): void {
+  subjectMemo.clear();
+}
 
 export function subjectOnce(uuid: string): Promise<SubjectApiResponse> {
   let cached = subjectMemo.get(uuid);
   if (!cached) {
     cached = subjectReads(() => getSubject(uuid));
     subjectMemo.set(uuid, cached);
-    cached.catch(() => subjectMemo.delete(uuid));
+    // Only its own entry: a newer read may have taken the slot since the reads were forgotten.
+    const own = cached;
+    own.catch(() => {
+      if (subjectMemo.get(uuid) === own) subjectMemo.delete(uuid);
+    });
   }
   return cached;
 }

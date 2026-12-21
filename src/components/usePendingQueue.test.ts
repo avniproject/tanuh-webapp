@@ -22,6 +22,7 @@ const m = vi.hoisted(() => ({
   readSubjects: vi.fn(),
   find: vi.fn(),
   invalidate: vi.fn(),
+  forget: vi.fn(),
 }));
 vi.mock("@/api/catchment", () => ({ getCatchment: () => m.getCatchment() }));
 vi.mock("@/api/encounters", async (importOriginal) => ({
@@ -39,6 +40,7 @@ vi.mock("@/api/impl", async (importOriginal) => ({
 vi.mock("@/api/programList", () => ({
   getProgramEncountersWithLocation: (p: unknown) => m.getProgram(p),
   readSubjects: (ids: string[]) => m.readSubjects(ids),
+  forgetSubjectReads: () => m.forget(),
 }));
 
 import {
@@ -227,6 +229,20 @@ describe("loadPendingQueue", () => {
     const q = await loadPendingQueue("dr.a");
     expect(q.rows).toEqual([]);
     expect(q.unread).toBe(0);
+  });
+
+  // PE-412: once the server leaves out a deleted patient's booked review, its screening comes back as a screening row.
+  it("drops silently a screening whose booked review the server left out because its patient is deleted", async () => {
+    given({
+      reviews: [reviewOf("rBooked", "pGone", 1, {})],
+      screenings: [screening("sGone", "pGone", 1)],
+      patients: new Map([["pGone", patient("pGone", "v1", true)]]),
+      inPlaces: ["sGone"],
+    });
+    const q = await loadPendingQueue("dr.a");
+    expect(q.rows).toEqual([]);
+    expect(q.unread).toBe(0);
+    expect(q.waiting.total).toBe(0);
   });
 
   it("places a programme screening by its patient's place, which the lookup cannot see", async () => {
@@ -758,6 +774,17 @@ describe("readReviewsByPlace", () => {
     expect(m.getProgram.mock.calls.map(([p]) => (p as { locationUuid: string }).locationUuid)).toEqual(["d1", "d2"]);
   });
 
+  // PE-412: every full read of the lists starts here, so a patient deleted since the last read is seen.
+  it("forgets the patient reads before reading the reviews", async () => {
+    m.getAll.mockResolvedValue(standalone([]));
+    m.getProgram.mockResolvedValue(program([]));
+    await readReviewsByPlace(["a"], { encounterType: "Clinician Review Form", status: "scheduled" });
+    expect(m.forget).toHaveBeenCalledTimes(1);
+    const forgot = m.forget.mock.invocationCallOrder[0];
+    expect(forgot).toBeLessThan(m.getAll.mock.invocationCallOrder[0]);
+    expect(forgot).toBeLessThan(m.getProgram.mock.invocationCallOrder[0]);
+  });
+
   it("reads nothing for no places", async () => {
     const read = await readReviewsByPlace([], { encounterType: "Clinician Review Form", status: "scheduled" });
     expect(read.content).toEqual([]);
@@ -1086,7 +1113,7 @@ describe("refreshPendingQueue", () => {
     expect(m.invalidate).toHaveBeenCalledTimes(1);
     expect(m.getCachedEncounters.mock.calls).toEqual([["Clinician Review Form"]]);
     expect(m.invalidate.mock.invocationCallOrder[0]).toBeLessThan(m.getCachedEncounters.mock.invocationCallOrder[0]);
-    for (const read of [m.getCatchment, m.getAll, m.getProgram, m.find, m.readSubjects]) expect(read).not.toHaveBeenCalled();
+    for (const read of [m.getCatchment, m.getAll, m.getProgram, m.find, m.readSubjects, m.forget]) expect(read).not.toHaveBeenCalled();
     expect(r.rows.map(queueRowKey).sort()).toEqual(["rA", "s1"]);
   });
 
