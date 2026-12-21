@@ -8,7 +8,7 @@ vi.mock("./encounters", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./encounters")>()),
   sweepProgramEncounters: (...args: unknown[]) => sweep(...args),
 }));
-import { forgetSubjectReads, getProgramEncountersWithLocation, readSubjects } from "./programList";
+import { forgetSubjectReads, getProgramEncountersWithLocation, readSubjects, subjectOnce } from "./programList";
 
 const patient = (Voided: boolean) => ({ ID: "p1", Voided }) as unknown as SubjectApiResponse;
 const deferred = () => {
@@ -45,18 +45,26 @@ describe("readSubjects", () => {
     expect((await readSubjects(["p1"])).get("p1")?.Voided).toBe(false);
   });
 
-  it("an older read that fails after the reads are forgotten does not drop the newer one", async () => {
-    const r1 = deferred();
-    const r2 = deferred();
-    getSubject.mockReturnValueOnce(r1.promise).mockReturnValueOnce(r2.promise);
+  it("a read still in flight when the reads are forgotten is shared by the next full read", async () => {
+    const r = deferred();
+    getSubject.mockReturnValueOnce(r.promise);
+    const first = subjectOnce("p1");
+    forgetSubjectReads();
+    const second = subjectOnce("p1");
+    await vi.waitFor(() => expect(getSubject).toHaveBeenCalled());
+    r.resolve(patient(true));
+    expect(await first).toBe(await second);
+    expect(getSubject).toHaveBeenCalledTimes(1);
+  });
+
+  it("a read in flight when forgotten that then fails is dropped, and the next read asks again", async () => {
+    const r = deferred();
+    getSubject.mockReturnValueOnce(r.promise);
     const first = readSubjects(["p1"]);
     forgetSubjectReads();
-    const second = readSubjects(["p1"]);
-    await vi.waitFor(() => expect(getSubject).toHaveBeenCalledTimes(2));
-    r2.resolve(patient(true));
-    r1.reject(new Error("cut short"));
+    r.reject(new Error("cut short"));
     expect((await first).get("p1")).toBeNull();
-    expect((await second).get("p1")?.Voided).toBe(true);
+    getSubject.mockResolvedValueOnce(patient(true));
     expect((await readSubjects(["p1"])).get("p1")?.Voided).toBe(true);
     expect(getSubject).toHaveBeenCalledTimes(2);
   });

@@ -13,25 +13,28 @@ import type { SubjectApiResponse } from "./types";
 // The tabs normally come from /api/impl/encountersWithLocation, which reads
 // only the standalone encounter table. For program encounters the same
 // EncounterWithLocation rows are built here from the stock program API: the
-// encounters of the type, each subject fetched once for its Case ID and
+// encounters of the type, each subject fetched once per full read for its Case ID and
 // address, and the location / referral-facility filters applied by address
 // chain in the browser (the impl endpoint does those in SQL).
 //
-// Scale: one subject request per patient with a program review. Fine for the
+// Scale: one subject request per patient with a program review, per full read. Fine for the
 // staging org; an org with many program visits needs encountersWithLocation to
 // return them server-side instead (CPG-2170 territory).
 // ---------------------------------------------------------------------------
 
 // One request per patient per full read, not per page: a patient deleted on the phone changes nothing else the lists
-// read, so a memo kept for the page's life would never show the deletion (PE-412). Subject uuids are unique across
-// orgs, so a sign-in change cannot serve another org's row from here. At most ten are in flight at once, from every
-// caller together (tanuh-webapp#4 review).
+// read, so a memo kept for the page's life would never show the deletion (PE-412). A read still in flight survives
+// the forget and is shared by an overlapping full read, so a patient is never requested twice at once. Subject uuids
+// are unique across orgs, so a sign-in change cannot serve another org's row from here. At most ten are in flight at
+// once, from every caller together (tanuh-webapp#4 review).
 const subjectMemo = new Map<string, Promise<SubjectApiResponse>>();
+const subjectsInFlight = new Set<string>();
 const subjectReads = createLimiter(10);
 
-// Every full read of the lists calls this first, so the next read sees patients afresh (PE-412).
+// Every full read of the lists calls this first, so the next read sees patients afresh (PE-412). Reads that have
+// settled are dropped; a read in flight is kept.
 export function forgetSubjectReads(): void {
-  subjectMemo.clear();
+  for (const uuid of subjectMemo.keys()) if (!subjectsInFlight.has(uuid)) subjectMemo.delete(uuid);
 }
 
 export function subjectOnce(uuid: string): Promise<SubjectApiResponse> {
@@ -39,11 +42,15 @@ export function subjectOnce(uuid: string): Promise<SubjectApiResponse> {
   if (!cached) {
     cached = subjectReads(() => getSubject(uuid));
     subjectMemo.set(uuid, cached);
-    // Only its own entry: a newer read may have taken the slot since the reads were forgotten.
-    const own = cached;
-    own.catch(() => {
-      if (subjectMemo.get(uuid) === own) subjectMemo.delete(uuid);
-    });
+    subjectsInFlight.add(uuid);
+    // A failed read is dropped at once, so the next caller asks again.
+    cached.then(
+      () => subjectsInFlight.delete(uuid),
+      () => {
+        subjectsInFlight.delete(uuid);
+        subjectMemo.delete(uuid);
+      },
+    );
   }
   return cached;
 }
