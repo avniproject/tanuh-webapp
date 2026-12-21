@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SubjectApiResponse } from "./types";
+import { STORE_REQUEST_TIMEOUT_MS } from "./encounters";
 
 const { getSubject } = vi.hoisted(() => ({ getSubject: vi.fn() }));
 vi.mock("./subjects", () => ({ getSubject: (...args: unknown[]) => getSubject(...args) }));
@@ -31,6 +32,23 @@ describe("readSubjects", () => {
     await readSubjects(["p1"]);
     await readSubjects(["p1"]);
     expect(getSubject).toHaveBeenCalledTimes(1);
+  });
+
+  // A read kept in flight across full reads must not hang every later one (PE-412 review).
+  it("gives up on a patient read the server never answers, so the next read asks again", async () => {
+    vi.useFakeTimers();
+    try {
+      getSubject.mockReturnValueOnce(new Promise(() => {}));
+      subjectOnce("p1").catch(() => {});
+      await vi.advanceTimersByTimeAsync(STORE_REQUEST_TIMEOUT_MS);
+      getSubject.mockResolvedValueOnce(patient(true));
+      const again = subjectOnce("p1");
+      await vi.advanceTimersByTimeAsync(0); // the limiter starts a read a tick later
+      expect(getSubject).toHaveBeenCalledTimes(2);
+      expect((await again).Voided).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reads a patient again after forgetSubjectReads, and sees them deleted", async () => {

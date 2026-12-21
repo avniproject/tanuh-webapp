@@ -476,7 +476,7 @@ export function EncounterList({ mode }: Props) {
     return { rows, unchecked, unplaced: where.unplaced.size };
   }, [pendingFromScreenings, pageData]);
 
-  // The patients of the rows on screen, read as those rows show and kept until the next full read; none for the rest of
+  // The patients of the rows on screen, read as those rows show and kept while the list is open; none for the rest of
   // the list. The pending tab used to read every pending patient before showing 50 (tanuh-webapp#4 review). A deleted
   // patient's rows leave the list once read; a failed read keeps its row, without the patient's details.
   const [subjects, setSubjects] = useState<ReadonlyMap<string, SubjectApiResponse | null>>(() => new Map());

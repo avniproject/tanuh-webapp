@@ -327,8 +327,8 @@ async function patientGone(uuid: string): Promise<boolean> {
  * screening has none, and keeps the case only when the review read back afterwards carries that hold. Nothing is
  * written when a booked review is completed, cancelled, deleted or held by someone else, or when the case's screening
  * or patient has been deleted or is no longer there. A review an earlier take made that was cancelled or deleted
- * since, and never completed, is planned again under the same id, as a cancelled booked review leaves its screening waiting (#18): by
- * the web save for a standalone review, by the hold write for a programme one.
+ * since, and never completed, is planned again under the same id, as a cancelled booked review leaves its screening
+ * waiting (#18): by the web save for a standalone review, by the hold write for a programme one.
  */
 export async function takeCase(row: QueueRow, viewer: string, now: Date = serverNow()): Promise<TakeResult> {
   const hold: Hold = { by: viewer, since: now.toISOString() };

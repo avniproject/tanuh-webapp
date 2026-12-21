@@ -441,7 +441,7 @@ const CACHE_OVERLAP_MS = 5 * 60 * 1000;
 const CHECKPOINT_EVERY = 20;
 // The shared client has no timeout. A request the server never answers fails the read after this long, so a read
 // still running, which every later call waits for, cannot hold the store until the page is reloaded.
-const STORE_REQUEST_TIMEOUT_MS = 120 * 1000;
+export const STORE_REQUEST_TIMEOUT_MS = 120 * 1000;
 
 export function withTimeout<T>(request: Promise<T>, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {

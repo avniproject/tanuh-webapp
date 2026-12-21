@@ -1,5 +1,5 @@
 import { getConcept } from "./concepts";
-import { isCompleted, isScheduled, sweepProgramEncounters } from "./encounters";
+import { STORE_REQUEST_TIMEOUT_MS, isCompleted, isScheduled, sweepProgramEncounters, withTimeout } from "./encounters";
 import { addressChain, inSubtree, patientsInLocation } from "./address";
 import { type EncounterListParams, type EncounterWithLocation } from "./impl";
 import { createLimiter } from "./limiter";
@@ -24,7 +24,7 @@ import type { SubjectApiResponse } from "./types";
 
 // One request per patient per full read, not per page: a patient deleted on the phone changes nothing else the lists
 // read, so a memo kept for the page's life would never show the deletion (PE-412). A read still in flight survives
-// the forget and is shared by an overlapping full read, so a patient is never requested twice at once. Subject uuids
+// the forget and is shared by an overlapping full read, so the lists never ask for a patient twice at once. Subject uuids
 // are unique across orgs, so a sign-in change cannot serve another org's row from here. At most ten are in flight at
 // once, from every caller together (tanuh-webapp#4 review).
 const subjectMemo = new Map<string, Promise<SubjectApiResponse>>();
@@ -40,7 +40,8 @@ export function forgetSubjectReads(): void {
 export function subjectOnce(uuid: string): Promise<SubjectApiResponse> {
   let cached = subjectMemo.get(uuid);
   if (!cached) {
-    cached = subjectReads(() => getSubject(uuid));
+    // A read the server never answers would otherwise stay in flight, shared by every later full read, for good.
+    cached = subjectReads(() => withTimeout(getSubject(uuid), STORE_REQUEST_TIMEOUT_MS));
     subjectMemo.set(uuid, cached);
     subjectsInFlight.add(uuid);
     // A failed read is dropped at once, so the next caller asks again.
