@@ -71,6 +71,8 @@ export async function getProgramEncountersWithLocation(
 
   let subjectIds = [...new Set(encounters.map((e) => e["Subject ID"]))];
   const subjects = await readSubjects(subjectIds);
+  // A booked review of a deleted patient is left out, as avni-server does; completed ones stay, marked (PE-412).
+  if (p.status === "scheduled") subjectIds = subjectIds.filter((id) => subjects.get(id)?.Voided !== true);
 
   let unplaced = new Set<string>();
   if (p.locationUuid) {
@@ -111,6 +113,7 @@ export async function getProgramEncountersWithLocation(
           // The review UI is name-blind; the impl endpoint's displayName is not shown either.
           displayName: "",
           location,
+          voided: subject?.Voided === true,
         },
         lastModifiedBy: isCompleted(e) ? (e.audit?.["Last modified by"] ?? null) : null,
       };

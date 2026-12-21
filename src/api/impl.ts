@@ -22,6 +22,8 @@ export interface SubjectSummary {
   externalId: string | null;
   displayName: string;
   location: Record<string, string>;
+  // Sent by avni-server 19.0 and later; absent from older servers.
+  voided?: boolean;
 }
 
 export interface EncounterWithLocation {

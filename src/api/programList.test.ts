@@ -3,7 +3,12 @@ import type { SubjectApiResponse } from "./types";
 
 const { getSubject } = vi.hoisted(() => ({ getSubject: vi.fn() }));
 vi.mock("./subjects", () => ({ getSubject: (...args: unknown[]) => getSubject(...args) }));
-import { forgetSubjectReads, readSubjects } from "./programList";
+const { sweep } = vi.hoisted(() => ({ sweep: vi.fn() }));
+vi.mock("./encounters", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./encounters")>()),
+  sweepProgramEncounters: (...args: unknown[]) => sweep(...args),
+}));
+import { forgetSubjectReads, getProgramEncountersWithLocation, readSubjects } from "./programList";
 
 const patient = (Voided: boolean) => ({ ID: "p1", Voided }) as unknown as SubjectApiResponse;
 const deferred = () => {
@@ -54,5 +59,43 @@ describe("readSubjects", () => {
     expect((await second).get("p1")?.Voided).toBe(true);
     expect((await readSubjects(["p1"])).get("p1")?.Voided).toBe(true);
     expect(getSubject).toHaveBeenCalledTimes(2);
+  });
+});
+
+// PE-412: programme reviews follow the server's rule for deleted patients.
+describe("getProgramEncountersWithLocation", () => {
+  const TYPE = "Clinician Review Form";
+  const booked = (id: string, subject: string) => ({
+    ID: id, "Subject ID": subject, "Encounter type": TYPE, Voided: false,
+    "Encounter date time": null, "Cancel date time": null, "Earliest scheduled date": "2026-12-01",
+  });
+  const done = (id: string, subject: string) => ({ ...booked(id, subject), "Encounter date time": "2026-12-02" });
+  const patients = (reads: Record<string, boolean | Error>) =>
+    getSubject.mockImplementation(async (id: string) => {
+      const r = reads[id];
+      if (r instanceof Error) throw r;
+      return { ID: id, Voided: r } as unknown as SubjectApiResponse;
+    });
+
+  it("leaves out the booked review of a deleted patient", async () => {
+    sweep.mockResolvedValue([booked("e1", "p1"), booked("e2", "p2")]);
+    patients({ p1: false, p2: true });
+    const { rows, unchecked } = await getProgramEncountersWithLocation({ encounterType: TYPE, status: "scheduled" });
+    expect(rows.map((r) => r.encounterUuid)).toEqual(["e1"]);
+    expect(unchecked.size).toBe(0);
+  });
+
+  it("keeps a deleted patient's completed review and marks it", async () => {
+    sweep.mockResolvedValue([done("e1", "p1"), done("e2", "p2")]);
+    patients({ p1: false, p2: true });
+    const { rows } = await getProgramEncountersWithLocation({ encounterType: TYPE, status: "completed" });
+    expect(rows.map((r) => [r.encounterUuid, r.subject.voided])).toEqual([["e1", false], ["e2", true]]);
+  });
+
+  it("keeps a review whose patient could not be read, unmarked", async () => {
+    sweep.mockResolvedValue([booked("e1", "p1"), booked("e3", "p3")]);
+    patients({ p1: false, p3: new Error("down") });
+    const { rows } = await getProgramEncountersWithLocation({ encounterType: TYPE, status: "scheduled" });
+    expect(rows.map((r) => [r.encounterUuid, r.subject.voided])).toEqual([["e1", false], ["e3", false]]);
   });
 });
