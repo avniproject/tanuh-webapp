@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Catchment } from "@/api/catchment";
 import type { CachedEncounter } from "@/api/encounters";
 import type { EncounterWithLocation, PlacementTarget } from "@/api/impl";
+import { groupOrderFor } from "@/api/queueChoice";
 import { queueRowKey, rowHoldStatus, type QueueRow } from "@/api/queueRows";
 import type { SubjectApiResponse } from "@/api/types";
 import { noteServerDate, resetServerClock } from "@/auth/serverClock";
@@ -10,6 +11,7 @@ import {
   IN_REVIEW_SINCE_CONCEPT,
   OCSHR_RESULT_CONCEPT,
   REVIEWED_ORAL_SCREENING_CONCEPT,
+  type QueueGroup,
 } from "@/constants/tanuhConcepts";
 
 const m = vi.hoisted(() => ({
@@ -59,6 +61,11 @@ import {
   type RefreshGate,
 } from "./usePendingQueue";
 
+// A clinician whose own order on `now`'s day starts with `group`.
+const viewerStartingWith = (group: QueueGroup, now: Date): string => {
+  for (let i = 0; i < 100; i++) if (groupOrderFor(`clinician${i}`, now)[0] === group) return `clinician${i}`;
+  throw new Error(`No clinician starts on ${group}`);
+};
 const at = (minute: number) => new Date(Date.UTC(2026, 10, 23, 9, minute)).toISOString();
 
 const catchment = (covered: string[], tops: string[]): Catchment => ({
@@ -80,6 +87,9 @@ const screening = (id: string, patient: string, minute: number): CachedEncounter
     observations: { [OCSHR_RESULT_CONCEPT.name]: "Not High Risk" },
     audit: { "Created at": at(minute) },
   }) as unknown as CachedEncounter;
+// A ready AI-flagged screening on its own patient: the worker did not mark it, the edge model did.
+const aiScreening = (id: string, patient: string, minute: number): CachedEncounter =>
+  ({ ...screening(id, patient, minute), flwPositive: false, edgeVerdict: "Suspicious" }) as unknown as CachedEncounter;
 const review = (uuid: string, patient = "pb-" + uuid): EncounterWithLocation => ({
   encounterUuid: uuid,
   encounterTypeName: "Clinician Review Form",
@@ -284,6 +294,49 @@ describe("takeNextFromQueue", () => {
     expect(queueRowKey(take.mock.calls[0][0] as QueueRow)).toBe("sOld");
   });
 
+  // PE-410: Complete and start next review goes on from the group of the review just saved. The date is faked, as in
+  // queueForPress's block, so the reviews count as today's. The clinician's own order that day starts on FLW flag and
+  // the last review is a FLW flag one, so only the turn after it gives the AI flag case.
+  it("takes from the group after the last review today, not from the clinician's day order", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const now = new Date(Date.UTC(2026, 10, 23, 9, 30));
+    vi.setSystemTime(now);
+    try {
+      const viewer = viewerStartingWith("FLW flag", now);
+      const screenings = [
+        screening("sR1", "pR1", 3),
+        screening("sR2", "pR2", 4),
+        screening("sR3", "pR3", 5),
+        screening("sFlw", "pFlw", 6),
+        aiScreening("sAi", "pAi", 7),
+      ];
+      const ids = ["R1", "R2", "R3", "Flw", "Ai"];
+      given({
+        screenings,
+        patients: new Map(ids.map((i) => [`p${i}`, patient(`p${i}`, "v1")])),
+        inPlaces: ids.map((i) => `s${i}`),
+      });
+      await loadPendingQueue(viewer);
+      // The clinician has completed three FLW reviews.
+      m.getCachedEncounters.mockImplementation((type: string) =>
+        Promise.resolve(
+          type === "Oral Screening"
+            ? screenings
+            : [
+                reviewOf("d1", "pR1", 10, takenBy("sR1", viewer, 5), true),
+                reviewOf("d2", "pR2", 15, takenBy("sR2", viewer, 10), true),
+                reviewOf("d3", "pR3", 20, takenBy("sR3", viewer, 15), true),
+              ],
+        ),
+      );
+      const take = vi.fn().mockResolvedValue({ reviewUuid: "r-ai" });
+      expect(await takeNextFromQueue(viewer, take)).toBe("r-ai");
+      expect(queueRowKey(take.mock.calls[0][0] as QueueRow)).toBe("sAi");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("is null, and takes nothing, when no case is waiting", async () => {
     given();
     const take = vi.fn();
@@ -364,6 +417,15 @@ describe("queueForPress", () => {
     expect(keys(press.queue)).toEqual(["sB"]);
     expect(press.queue.reviewed["FLW flag"]).toBe(1);
     expect(press.full).not.toBeNull();
+  });
+
+  // PE-410: the press queue carries the group of the review just completed, so the press moves on from it.
+  it("gives the group of the review just completed as the last, so the press moves on from it", async () => {
+    world();
+    await loadPendingQueue("dr.a");
+    store(never(), [reviewOf("dA", "pA", 29, takenBy("sA", "dr.a", 20), true)]);
+    const press = await queueForPress("dr.a");
+    expect(press.queue.last).toBe("FLW flag");
   });
 
   it("uses the recent queue for the same clinician and places", async () => {
@@ -516,6 +578,50 @@ describe("takeFromQueue", () => {
     expect(await takeFromQueue(await queueForPress("dr.a"), "dr.a", take, passed)).toBe("r-new");
     expect(tried(take)).toEqual(["sA", "sB", "sNew"]);
     expect([...passed].sort()).toEqual(["sA", "sB"]);
+  });
+
+  // PE-410: the fallback to the full read takes the group after the press queue's last review, not the full read's own
+  // last group; here the full read's is stale (null), so using it would give the day's first group, FLW flag.
+  it("moves on from the review just saved when the press falls back to an earlier press's background load", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 10, 23, 9, 30));
+    try {
+      // A clinician whose day, before any review, starts on FLW flag: with no last group the full read would take FLW.
+      const viewer = Array.from({ length: 100 }, (_, i) => `clinician${i}`).find(
+        (v) => groupOrderFor(v, new Date(Date.UTC(2026, 10, 23, 9, 30)))[0] === "FLW flag",
+      );
+      if (!viewer) throw new Error("No clinician starts on FLW flag");
+      const all = [screening("sA", "pA", 1), screening("sF", "pF", 2), aiScreening("sAi", "pAi", 3)];
+      given({
+        screenings: [all[0]],
+        patients: new Map(["pA", "pF", "pAi"].map((p) => [p, patient(p, "v1")])),
+        inPlaces: ["sA", "sF", "sAi"],
+      });
+      await loadPendingQueue(viewer);
+      // An earlier press's background load: it read the reviews before the save, and is still reading the screenings.
+      let release!: (screenings: CachedEncounter[]) => void;
+      const slow = new Promise<CachedEncounter[]>((resolve) => (release = resolve));
+      const store = (reviews: CachedEncounter[]) =>
+        m.getCachedEncounters.mockImplementation((type: string) =>
+          type === "Oral Screening" ? slow : Promise.resolve(reviews),
+        );
+      store([]);
+      await queueForPress(viewer);
+      // This press: the FLW review of sA has been saved; nothing else waits in the recent queue.
+      store([reviewOf("dA", "pA", 29, takenBy("sA", viewer, 20), true)]);
+      const press = await queueForPress(viewer);
+      expect(press.queue.rows).toHaveLength(0);
+      release(all);
+      // The precondition: the full read is stale (its reviews were read before the save), so it has no last group.
+      const stale = await press.full;
+      expect(stale?.last).toBeNull();
+      expect(stale?.rows.map(queueRowKey)).toContain("sA");
+      const take = vi.fn().mockResolvedValue({ reviewUuid: "r-ai" });
+      expect(await takeFromQueue(press, viewer, take)).toBe("r-ai");
+      expect(tried(take)).toEqual(["sAi"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   // #18: a failed background read, or a failed take, no longer stands in for the honest answer.
@@ -900,6 +1006,25 @@ describe("refreshQueue", () => {
     expect(r.subjects).toBe(q.subjects);
     expect(r.catchment).toBe(q.catchment);
     expect(r.unread).toBe(q.unread);
+  });
+
+  it("moves the last group and the next group on when a review is completed", async () => {
+    // dr.a's own order that day starts on Non-suspicious, which no case is in, so the order alone would give FLW flag;
+    // the turn after the FLW flag review gives AI flag though a FLW flag case still waits.
+    const q = await loaded({
+      screenings: [
+        screening("s1", "p1", 1),
+        aiScreening("s2", "p2", 2),
+        screening("s3", "p3", 3),
+      ],
+      patients: new Map(["p1", "p2", "p3"].map((id) => [id, patient(id, "v1")])),
+      inPlaces: ["s1", "s2", "s3"],
+    });
+    expect(q.last).toBeNull();
+    const done = reviewOf("d1", "p1", 29, takenBy("s1", "dr.a", 20), true);
+    const r = refreshQueue(q, [done], "dr.a", LOAD);
+    expect(r.last).toBe("FLW flag");
+    expect(r.next).toBe("AI flag");
   });
 
   it("gives the case the viewer holds as the one to continue, and no next group when nothing waits", async () => {

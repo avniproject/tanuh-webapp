@@ -18,10 +18,10 @@ import { getProgramEncountersWithLocation, readSubjects } from "@/api/programLis
 import { takeCase, type TakeResult } from "@/api/caseHold";
 import {
   chooseGroup,
-  groupOrderFor,
   heldByViewer,
-  reviewedToday,
+  reviewsToday,
   takeNextCase,
+  turnOrder,
   waitingCounts,
   type GroupCounts,
 } from "@/api/queueChoice";
@@ -204,6 +204,8 @@ export interface PendingQueue {
   unread: number;
   waiting: GroupCounts & { total: number };
   reviewed: GroupCounts;
+  // The group of the clinician's latest completed review today (PE-410): the turn goes on from it.
+  last: QueueGroup | null;
   next: QueueGroup | null;
   held: QueueRow | undefined;
   now: Date;
@@ -363,7 +365,7 @@ export async function takeFromQueue(
   const { queue, full } = press;
   let failedTake: unknown;
   try {
-    const taken = await takeNextCase(queue.rows, queue.reviewed, viewer, queue.now, take, queue.held, passedOver);
+    const taken = await takeNextCase(queue.rows, queue.last, viewer, queue.now, take, queue.held, passedOver);
     if (taken || !full) return taken;
   } catch (err) {
     if (!full) throw err;
@@ -377,9 +379,10 @@ export async function takeFromQueue(
     if (failedTake) throw failedTake;
     return null;
   }
+  // The press queue's last group, not the full read's: that read may have started before the review just saved.
   const left = fuller.rows.filter((r) => !passedOver.has(queueRowKey(r)));
   const held = fuller.held && !passedOver.has(queueRowKey(fuller.held)) ? fuller.held : undefined;
-  const taken = await takeNextCase(left, fuller.reviewed, viewer, fuller.now, take, held, passedOver);
+  const taken = await takeNextCase(left, queue.last, viewer, fuller.now, take, held, passedOver);
   if (!taken && failedTake) throw failedTake;
   return taken;
 }
@@ -398,10 +401,10 @@ export async function takeNextFromQueue(
 
 // What the tiles, Reviewed today, the Next case line and Continue case show for these rows.
 function counted(rows: QueueRow[], reviews: CachedEncounter[], screenings: CachedEncounter[], viewer: string, now: Date) {
-  const reviewed = reviewedToday(reviews, screenings, viewer, now);
+  const { reviewed, last } = reviewsToday(reviews, screenings, viewer, now);
   const waiting = waitingCounts(rows, viewer, now);
-  const next = chooseGroup(reviewed, waiting, groupOrderFor(viewer, now));
-  return { waiting, reviewed, next, held: heldByViewer(rows, viewer, now), now };
+  const next = chooseGroup(waiting, turnOrder(last, viewer, now));
+  return { waiting, reviewed, last, next, held: heldByViewer(rows, viewer, now), now };
 }
 
 /**

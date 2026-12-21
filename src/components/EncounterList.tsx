@@ -340,21 +340,24 @@ export function EncounterList({ mode }: Props) {
 
   // Review next case. A press takes from the queue loaded in the last ten minutes, rebuilt from fresh reviews, and reads
   // the whole queue again behind it (queueForPress, PE-304); the viewer's own case is continued, else the oldest
-  // waiting case of the group they have reviewed least is taken, moving on past any case someone else took first. The
-  // button is never disabled for want of cases: the tab's light refresh shows takes, releases and lapsed holds, but
-  // only a full read, which every press starts or joins, finds new cases.
+  // waiting case of the next group in turn after their last review today is taken (PE-410), moving on past any case
+  // someone else took first. The button is never disabled for want of cases: the tab's light refresh shows takes,
+  // releases and lapsed holds, but only a full read, which every press starts or joins, finds new cases.
   const filtered = !!(patientLocationUuid || referralUuid);
   const [taking, setTaking] = useState(false);
   // A review page's Complete and review next case that saved the review but could not take the next case opens the list
   // saying so (PE-249).
   const location = useLocation();
-  const [takeFailed, setTakeFailed] = useState(() => (location.state as { takeFailed?: boolean } | null)?.takeFailed === true);
+  const arrival = location.state as { takeFailed?: boolean; noneWaiting?: boolean } | null;
+  const [takeFailed, setTakeFailed] = useState(() => arrival?.takeFailed === true);
+  // The same arrival, or a press, that found nothing waiting says "No cases pending review." (PE-410).
+  const [noneWaiting, setNoneWaiting] = useState(() => arrival?.noneWaiting === true);
   // Read once: the note is dropped from the page's history entry, so a reload does not show it again.
   useEffect(() => {
-    if ((location.state as { takeFailed?: boolean } | null)?.takeFailed) {
+    if (arrival?.takeFailed || arrival?.noneWaiting) {
       navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null });
     }
-  }, [location, navigate]);
+  }, [arrival, location, navigate]);
   // The cases the last press was refused, or failed, on. Until the next press, the panel's
   // next-case line and Continue case leave them out, so a refresh does not offer a case a press would only be refused
   // on again. After a press that took nothing, that is every case it tried, so the line says nothing is waiting.
@@ -376,6 +379,7 @@ export function EncounterList({ mode }: Props) {
   const handleTake = useCallback(async () => {
     setTaking(true);
     setTakeFailed(false);
+    setNoneWaiting(false);
     setPassedOver(new Set());
     const passed = new Set<string>();
     try {
@@ -396,11 +400,14 @@ export function EncounterList({ mode }: Props) {
         // With a place or referral facility chosen the list narrows booked reviews by its own read, so it is read too.
         if (filtered && mounted.current) setListVersion((v) => v + 1);
       }
+      // The note shows only while the list still has nothing to offer (see the panel's prop below).
+      if (mounted.current) setNoneWaiting(true);
     } catch (err) {
       // The clinician sees a plain message; the detail goes to the console (FW15).
       console.error("Review next case failed", err);
       if (mounted.current) {
         setPassedOver(passed);
+        setNoneWaiting(false);
         setTakeFailed(true);
       }
     } finally {
@@ -718,7 +725,7 @@ export function EncounterList({ mode }: Props) {
   // The case the viewer holds, by the Case ID the list shows for it.
   // The next group and the case to continue, without the cases the last press passed over.
   const shown =
-    queueMode && queueData ? nextAndHeld(queueData.rows, queueData.reviewed, passedOver, viewer, queueData.now) : null;
+    queueMode && queueData ? nextAndHeld(queueData.rows, queueData.last, passedOver, viewer, queueData.now) : null;
   const held = shown?.held;
   const heldView =
     held && queueData ? queueRowView(held, queueData.subjects.get(queueRowSubjectId(held))) : null;
@@ -772,6 +779,7 @@ export function EncounterList({ mode }: Props) {
             held={heldView ? { caseId: heldView.caseId ?? null } : null}
             busy={taking}
             failed={takeFailed}
+            noneWaiting={noneWaiting && !shown?.next && !heldView}
             onTake={() => void handleTake()}
           />
         )}

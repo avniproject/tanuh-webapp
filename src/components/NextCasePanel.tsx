@@ -1,7 +1,7 @@
 import { Alert, Box, Button, CircularProgress, Paper, Stack, Typography } from "@mui/material";
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import CheckIcon from "@mui/icons-material/Check";
-import { nextCaseButtonLabel, nextCaseLine, type GroupCounts } from "@/api/queueChoice";
+import { nextCaseButtonLabel, nextCaseLine, TURN_HINT, type GroupCounts } from "@/api/queueChoice";
 import { QUEUE_GROUPS, type QueueGroup } from "@/constants/tanuhConcepts";
 import { QueueGroupBadge } from "./StatusBadge";
 
@@ -15,14 +15,17 @@ interface Props {
   busy: boolean;
   // The last press failed; the detail is in the console.
   failed: boolean;
+  // The last press, or Complete and review next case, found nothing waiting (PE-410).
+  noneWaiting: boolean;
   onTake: () => void;
 }
 
 // PE-249: the only way to start a review. The clinician holds one case at a time, so while they hold one the button
 // continues it. It is enabled whenever it is not busy: every press reads the reviews again and the whole queue behind
 // it (queueForPress), so lapsed holds are found by pressing it, and cases that arrived once that read lands.
-export function NextCasePanel({ reviewed, next, held, busy, failed, onTake }: Props) {
+export function NextCasePanel({ reviewed, next, held, busy, failed, noneWaiting, onTake }: Props) {
   const label = nextCaseButtonLabel(held);
+  const line = nextCaseLine(next, !!held, failed);
   return (
     <Stack
       direction={{ xs: "column", md: "row" }}
@@ -46,11 +49,16 @@ export function NextCasePanel({ reviewed, next, held, busy, failed, onTake }: Pr
           </Button>
         </Box>
         <Typography variant="body2" color="text.secondary">
-          Opens the oldest waiting case from the group you have reviewed least today.
+          {TURN_HINT}
         </Typography>
         {failed && (
           <Alert severity="error" data-testid="next-case-error">
             Could not take a case. Please try again.
+          </Alert>
+        )}
+        {noneWaiting && (
+          <Alert severity="info" data-testid="next-case-none">
+            No cases pending review.
           </Alert>
         )}
       </Stack>
@@ -75,9 +83,11 @@ export function NextCasePanel({ reviewed, next, held, busy, failed, onTake }: Pr
             </Stack>
           ))}
         </Stack>
-        <Typography variant="body2" color="text.secondary" data-testid="next-case-group">
-          {nextCaseLine(next)}
-        </Typography>
+        {line && (
+          <Typography variant="body2" color="text.secondary" data-testid="next-case-group">
+            {line}
+          </Typography>
+        )}
       </Paper>
     </Stack>
   );

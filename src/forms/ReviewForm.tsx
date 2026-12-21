@@ -423,7 +423,8 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
     if (next) setOpening(true);
     const after = await pageAfterComplete(next, () => takeNextFromQueue(viewer));
     if (mounted.current) {
-      navigate(after.path, { replace: after.replace, state: after.takeFailed ? { takeFailed: true } : undefined });
+      const state = after.takeFailed ? { takeFailed: true } : after.noneWaiting ? { noneWaiting: true } : undefined;
+      navigate(after.path, { replace: after.replace, state });
     }
   };
 
