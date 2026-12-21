@@ -198,6 +198,20 @@ export function Guide() {
             The year view shows only Insufficient data: a status needs {v(p?.trend_window)} scored years, which the
             dashboard will not have for years.
           </p>
+          <p>Where a score would be, these labels say why there is none:</p>
+          <Terms>
+            <dt>Insufficient</dt>
+            <dd>
+              Fewer than {v(p?.n_min)} records this period, so nothing is scored. The gate cells of that row show —.
+            </dd>
+            <dt>Not measured</dt>
+            <dd>
+              Enough records, but no rule behind this score could be scored. The DQ score is Not measured when Fidelity
+              is; see Not measured below for rules, dimensions and gates.
+            </dd>
+            <dt>No records</dt>
+            <dd>On the map, a taluk with no records in the period.</dd>
+          </Terms>
 
           <h3 id="g-taluk">Taluk scores</h3>
           <p>
