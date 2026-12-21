@@ -35,9 +35,9 @@ export const BREAST_VISITS = {
 export type ClinicianFormKey = "assessment" | "imaging" | "clinician";
 export const CLINICIAN_FORM_KEYS: ClinicianFormKey[] = ["assessment", "imaging", "clinician"];
 export const CLINICIAN_FORMS: Record<ClinicianFormKey, { title: string; submit: string }> = {
-  assessment: { title: "Additional assessment", submit: "Submit" },
+  assessment: { title: "Detailed assessment", submit: "Submit" },
   imaging: { title: "Imaging & reports", submit: "Submit imaging & reports" },
-  clinician: { title: "Clinician assessment", submit: "Submit" },
+  clinician: { title: "Clinician review", submit: "Submit" },
 };
 
 export const BREAST_OBS = {
@@ -57,7 +57,7 @@ export const BREAST_OBS = {
 } as const;
 
 /**
- * Screening answers the read-only Screening responses step leaves out: the risk class, which the
+ * Screening answers the read-only Initial screening step leaves out: the risk class, which the
  * Risk and referral panel shows, and three texts the questionnaire writes for the patient on the
  * phone (a result line addressed to her, advice, and an instruction to tap a QR image), which are not
  * true on a clinician's screen.
@@ -69,7 +69,7 @@ export const SCREENING_VIEW_SKIP: ReadonlySet<string> = new Set([
   "PS Self-breast examination video QR",
 ]);
 
-/** PE-317: the Additional assessment question that offers the self-examination video. */
+/** PE-317: the Detailed assessment question that offers the self-examination video. */
 export const SELF_EXAM_VIDEO_QUESTION = "PS Wants self-examination video";
 
 export const HIGH_RISK = "HIGH RISK";

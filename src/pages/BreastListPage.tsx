@@ -321,9 +321,9 @@ export function BreastListPage() {
                   <TableCell>Age</TableCell>
                   <TableCell>AI risk</TableCell>
                   <TableCell>Referral</TableCell>
-                  <TableCell>Assessment</TableCell>
+                  <TableCell>Detailed assessment</TableCell>
                   <TableCell>Imaging &amp; reports</TableCell>
-                  <TableCell>Clinician assessment</TableCell>
+                  <TableCell>Clinician review</TableCell>
                   <TableCell>Next pending</TableCell>
                   <TableCell />
                 </TableRow>
