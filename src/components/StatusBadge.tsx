@@ -183,6 +183,19 @@ export function CategoryBadge({ value }: { value: string | undefined }) {
   );
 }
 
+// A completed review whose patient was deleted on the phone afterwards.
+export function PatientDeletedBadge() {
+  return (
+    <StatusBadge
+      tone="neutral"
+      label="Patient deleted"
+      tooltip="The patient was deleted on the phone after this review. The review is kept."
+      testId="patient-deleted"
+      state="deleted"
+    />
+  );
+}
+
 // The model's own result, marked as AI.
 export function ModelResultBadge({ value }: { value: string | undefined }) {
   if (value === undefined) return <Dash />;

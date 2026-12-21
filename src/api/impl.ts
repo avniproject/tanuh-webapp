@@ -38,6 +38,9 @@ export interface EncounterWithLocation {
   lastModifiedBy: string | null;
 }
 
+// A server before 19.0 sends no `voided`, which reads as not deleted.
+export const isPatientDeleted = (e: EncounterWithLocation): boolean => e.subject.voided === true;
+
 export interface EncounterListParams {
   encounterType: string;
   status: EncounterStatus;

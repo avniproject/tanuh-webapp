@@ -29,7 +29,7 @@ import ClearIcon from "@mui/icons-material/Clear";
 import { useLocation, useNavigate } from "react-router-dom";
 import { oralCasePath, oralReviewPath } from "@/auth/programmes";
 import { endOfDay, format, parseISO } from "date-fns";
-import { getUserNames, type EncounterWithLocation } from "@/api/impl";
+import { getUserNames, isPatientDeleted, type EncounterWithLocation } from "@/api/impl";
 import { readSubjects } from "@/api/programList";
 import { getCatchment } from "@/api/catchment";
 import { takeCase } from "@/api/caseHold";
@@ -92,7 +92,7 @@ import { LocationFilter } from "./LocationFilter";
 import { FacilityFilter } from "./FacilityFilter";
 import { NextCasePanel } from "./NextCasePanel";
 import { listReason, type ListReason } from "./listReason";
-import { CategoryBadge, ListReasonBadge, ModelResultBadge, QueueGroupBadge } from "./StatusBadge";
+import { CategoryBadge, ListReasonBadge, ModelResultBadge, PatientDeletedBadge, QueueGroupBadge } from "./StatusBadge";
 import { queueGroupSlug } from "./queueGroupColours";
 import {
   chosenPlace,
@@ -181,6 +181,8 @@ interface RowView {
   reason?: ListReason;
   // PE-391: the Completed tab's Clinician's conclusion, and the diagnosis its filter goes by.
   conclusion?: ReviewConclusion;
+  // PE-412: the patient was deleted on the phone after this review; the Completed tab marks it.
+  patientDeleted?: boolean;
 }
 
 function reviewRowView(
@@ -202,6 +204,7 @@ function reviewRowView(
     reviewedOn: e.encounterDateTime,
     reviewedBy: e.lastModifiedBy,
     conclusion,
+    patientDeleted: isPatientDeleted(e),
   };
 }
 
@@ -1133,6 +1136,11 @@ export function EncounterList({ mode }: Props) {
                           Case ID:{" "}
                         </Box>
                         {v.caseId || "—"}
+                        {v.patientDeleted && mode === "completed" && (
+                          <Box component="span" sx={{ ml: 1 }}>
+                            <PatientDeletedBadge />
+                          </Box>
+                        )}
                       </Typography>
                       <Typography variant="body2" sx={{ color: "text.primary" }}>
                         <Box component="span" sx={{ color: "text.secondary", fontWeight: 500 }}>
@@ -1259,7 +1267,14 @@ export function EncounterList({ mode }: Props) {
                         sx={{ cursor: "pointer" }}
                       >
                         <TableCell sx={{ color: "text.secondary" }}>{serialNumber}</TableCell>
-                        <TableCell sx={{ color: "text.primary", whiteSpace: "nowrap" }}>{v.caseId || "—"}</TableCell>
+                        <TableCell sx={{ color: "text.primary", whiteSpace: "nowrap" }}>
+                          {v.caseId || "—"}
+                          {v.patientDeleted && mode === "completed" && (
+                            <Box component="span" sx={{ ml: 1 }}>
+                              <PatientDeletedBadge />
+                            </Box>
+                          )}
+                        </TableCell>
                         <TableCell sx={{ color: "text.primary", whiteSpace: "nowrap" }}>
                           {v.screeningDate ? format(parseISO(v.screeningDate), "dd MMM yyyy, h:mm a") : "—"}
                         </TableCell>

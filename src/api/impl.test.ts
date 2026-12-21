@@ -3,7 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { get } = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock("@/auth/httpClient", () => ({ http: { get: (...args: unknown[]) => get(...args) } }));
 
-import { clearUserNameCache, findInLocation, getEncounterUuidsInLocation, getUserNames } from "./impl";
+import {
+  clearUserNameCache,
+  findInLocation,
+  getEncounterUuidsInLocation,
+  getUserNames,
+  isPatientDeleted,
+  type EncounterWithLocation,
+} from "./impl";
 
 type Params = { params: { page: number } };
 const page = (uuids: string[], totalPages: number) => ({
@@ -284,5 +291,18 @@ describe("getUserNames", () => {
   it("ignores a blank name in the answer", async () => {
     get.mockResolvedValue({ data: { "asha1@tanuh": "  ", "asha2@tanuh": "Asha Two" } });
     expect(await getUserNames(["asha1@tanuh", "asha2@tanuh"])).toEqual(new Map([["asha2@tanuh", "Asha Two"]]));
+  });
+});
+
+describe("isPatientDeleted", () => {
+  const row = (subject: object) => ({ subject }) as unknown as EncounterWithLocation;
+  it("is true when the server marks the patient voided", () => {
+    expect(isPatientDeleted(row({ voided: true }))).toBe(true);
+  });
+  it("is false for a patient that is not voided", () => {
+    expect(isPatientDeleted(row({ voided: false }))).toBe(false);
+  });
+  it("is false when the server sends no voided key (before 19.0)", () => {
+    expect(isPatientDeleted(row({}))).toBe(false);
   });
 });
