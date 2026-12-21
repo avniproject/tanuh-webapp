@@ -231,10 +231,10 @@ describe("loadPendingQueue", () => {
     expect(q.unread).toBe(0);
   });
 
-  // PE-412: once the server leaves out a deleted patient's booked review, its screening comes back as a screening row.
-  it("drops silently a screening whose booked review the server left out because its patient is deleted", async () => {
+  // PE-412: a screening whose case another clinician took is a screening row of its own; its deleted patient drops it.
+  it("drops silently a screening taken by another clinician whose patient is deleted", async () => {
     given({
-      reviews: [reviewOf("rBooked", "pGone", 1, {})],
+      reviews: [reviewOf("rBooked", "pGone", 1, takenBy("sGone", "dr.b", 1))],
       screenings: [screening("sGone", "pGone", 1)],
       patients: new Map([["pGone", patient("pGone", "v1", true)]]),
       inPlaces: ["sGone"],
@@ -243,6 +243,39 @@ describe("loadPendingQueue", () => {
     expect(q.rows).toEqual([]);
     expect(q.unread).toBe(0);
     expect(q.waiting.total).toBe(0);
+  });
+
+  // PE-412: the patient reads of this load are afresh.
+  it("forgets the patient reads before the queue reads its own patients", async () => {
+    given({
+      screenings: [screening("sIn", "pIn", 1)],
+      patients: new Map([["pIn", patient("pIn", "v1")]]),
+      inPlaces: ["sIn"],
+    });
+    await loadPendingQueue("dr.a");
+    expect(m.readSubjects).toHaveBeenCalled();
+    expect(m.forget.mock.invocationCallOrder[0]).toBeLessThan(m.readSubjects.mock.invocationCallOrder[0]);
+  });
+
+  // PE-412: a patient restored on the phone gets the case back in the category it always had.
+  it("gives a restored patient's case back, in the same category", async () => {
+    const screenings = [screening("sBack", "pBack", 1)];
+    const load = async (deleted: boolean | null) => {
+      given({
+        screenings,
+        patients: new Map([["pBack", patient("pBack", "v1", deleted === true)]]),
+        inPlaces: ["sBack"],
+      });
+      return loadPendingQueue("dr.a");
+    };
+    const never = await load(null);
+    expect(await load(true)).toMatchObject({ rows: [] });
+    const restored = await load(false);
+    expect(restored.rows.map(queueRowKey)).toEqual(never.rows.map(queueRowKey));
+    expect(restored.rows.map((r) => (r.kind === "screening" ? r.cls : null))).toEqual(
+      never.rows.map((r) => (r.kind === "screening" ? r.cls : null)),
+    );
+    expect(restored.rows).toHaveLength(1);
   });
 
   it("places a programme screening by its patient's place, which the lookup cannot see", async () => {

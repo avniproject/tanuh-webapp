@@ -183,13 +183,13 @@ export function CategoryBadge({ value }: { value: string | undefined }) {
   );
 }
 
-// A completed review whose patient was deleted on the phone afterwards.
+// A completed review whose patient is deleted.
 export function PatientDeletedBadge() {
   return (
     <StatusBadge
       tone="neutral"
       label="Patient deleted"
-      tooltip="The patient was deleted on the phone after this review. The review is kept."
+      tooltip="The patient was deleted. The review is kept."
       testId="patient-deleted"
       state="deleted"
     />

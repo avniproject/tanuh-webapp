@@ -303,7 +303,7 @@ export interface PressQueue {
  * The queue a Review next case press takes from (PE-304). With a full load of the clinician's places that started in
  * the last ten minutes, that queue rebuilt from a fresh read of the review store, so who holds, took or reviewed each
  * case is current and Reviewed today counts the clinician's own last review; the organisation's changed screenings and
- * the place lookups (8.7 s and 3.1 s of a 14 s press on Tanuh UAT) are read again in the background, in one full load
+ * the place lookups (8.7 s and 3.1 s of a 14 s press on Tanuh UAT) and the listed patients are read again in the background, in one full load
  * that later presses join and the next press takes from. A case is offered only if that load placed it. A screening
  * that arrived since is offered once the background load lands. Without a recent load, the full load itself, as before.
  * Fails as `loadPendingQueue` does, and when the review store cannot be read; a failed background load is logged.

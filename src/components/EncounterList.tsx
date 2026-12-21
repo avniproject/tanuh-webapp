@@ -181,7 +181,7 @@ interface RowView {
   reason?: ListReason;
   // PE-391: the Completed tab's Clinician's conclusion, and the diagnosis its filter goes by.
   conclusion?: ReviewConclusion;
-  // PE-412: the patient was deleted on the phone after this review; the Completed tab marks it.
+  // PE-412: the patient is deleted; the Completed tab marks the review.
   patientDeleted?: boolean;
 }
 
