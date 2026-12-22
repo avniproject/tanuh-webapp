@@ -30,6 +30,7 @@ import {
   formStatuses,
   formWarning,
   openingStep,
+  outcomeNote,
   savedNote,
   savedText,
   stepDone,
@@ -349,6 +350,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
       ? "Files are still uploading."
       : null;
   const outcome = groundTruth(imagingObs);
+  const outcomeCanChange = outcomeNote(outcome, statusOf("imaging"));
   // The step, and the case, stay put while files upload and while a save or a check is under way: a form drawn meanwhile
   // would start from answers that the save or the check is about to replace, and an update would put them back.
   const held = uploading > 0 || busy !== null;
@@ -585,6 +587,11 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
                   editable.
                 </Typography>
               </Stack>
+              {outcomeCanChange && (
+                <Alert severity="warning" sx={{ mt: 1.5 }}>
+                  {outcomeCanChange}
+                </Alert>
+              )}
             </Card>
           ) : (
             offScreen && <LeavingNote leaving={offScreen} screeningChange={screeningChange(woman.screening)} />

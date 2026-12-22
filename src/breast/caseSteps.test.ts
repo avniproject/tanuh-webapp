@@ -11,6 +11,7 @@ import {
   formStatuses,
   formWarning,
   openingStep,
+  outcomeNote,
   savedNote,
   stepDone,
   stepLine,
@@ -372,6 +373,15 @@ describe("what a form warns of", () => {
     expect(formWarning({ form: "clinician", status: "not_started", auto: undefined, changed: lost })).toBe(text);
     expect(formWarning({ form: "imaging", status: "submitted", auto: undefined, changed: lost })).toBe(text);
     expect(formWarning({ form: "imaging", status: "submitted", auto: undefined, changed: { unsaved: false, kept: false } })).toBeNull();
+  });
+});
+
+// SF009: an outcome from results somebody was still entering read like a final one.
+describe("outcomeNote", () => {
+  it("says that an outcome from an unfinished imaging form can still change", () => {
+    expect(outcomeNote("High", "draft")).toBe("Imaging & reports is still a draft, so this outcome can change until it is submitted.");
+    expect(outcomeNote("Low", "submitted")).toBeNull();
+    expect(outcomeNote(null, "draft")).toBeNull();
   });
 });
 

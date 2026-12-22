@@ -16,6 +16,7 @@ import {
   diagnosisToCheck,
   imagingRecorded,
   recallAdvised,
+  type GroundTruth,
   type Observations,
 } from "./imaging";
 
@@ -128,6 +129,10 @@ export function caseNotes(imaging: Observations, review: Observations): string[]
   if (recall) notes.push("The final diagnosis advises a recall. The case stays open until the final diagnosis is changed.");
   return notes;
 }
+
+/** What the ground truth card adds while the results it is worked out from may still be being entered. */
+export const outcomeNote = (outcome: GroundTruth | null, imaging: FormStatus): string | null =>
+  outcome && imaging === "draft" ? "Imaging & reports is still a draft, so this outcome can change until it is submitted." : null;
 
 /** What the case page says of an earlier case of hers: which one, where when that is another hospital, and what it needs. */
 export function earlierNote({ caseId, hospital, needs }: EarlierCase, ofPage: string | null): string {
