@@ -97,8 +97,16 @@ function ModelPanel({ woman }: { woman: WomanCase }) {
   );
 }
 
+/**
+ * One case at one address. Keyed by the case, as the oral pages are, so moving from one case to another through the
+ * browser's history starts afresh: one woman's answers never stay on the screen under another's Case ID.
+ */
 export function BreastWomanPage() {
   const { screeningUuid = "" } = useParams();
+  return <WomanPage key={screeningUuid} screeningUuid={screeningUuid} />;
+}
+
+function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   const navigate = useNavigate();
   // Always to the list, which keeps its own tab, tile and search: the browser's history may hold this same case.
   const goBack = () => {
