@@ -67,21 +67,37 @@ describe("the user of a tab", () => {
     browser.user = "dr.a";
     const { client, passedOn } = openTab();
     await client.tryRestoreSession();
-    await elsewhere(null);
-    expect(passedOn).not.toHaveBeenCalled();
     await elsewhere("dr.b");
     expect(passedOn).toHaveBeenCalledTimes(1);
   });
 
-  it("is the same one when the token is renewed, or when they sign out and in again in another tab", async () => {
+  // 23 Dec 2026: the tab went on showing her patient, and kept what the next person typed there under her name.
+  it("is gone once they sign out in another tab, and at every try to send something after that", async () => {
     browser.user = "dr.a";
     const { client, passedOn } = openTab();
     await client.tryRestoreSession();
-    await written(AUTH_TOKEN_KEY, "dr.a, token 7");
     await elsewhere(null);
+    expect(passedOn).toHaveBeenCalledTimes(1);
+    await expect(sent(client)).rejects.toThrow("NO_ID_TOKEN"); // a file was on its way, and the page waited for it
+    expect(passedOn).toHaveBeenCalledTimes(2);
+  });
+
+  it("is still theirs when their sign-in only ran out: the page says so, and keeps what is on it", async () => {
+    browser.user = "dr.a";
+    const { client, passedOn } = openTab();
+    await client.tryRestoreSession();
+    browser.user = null;
     await expect(client.getToken()).rejects.toThrow("NO_ID_TOKEN");
-    await elsewhere("dr.a");
+    await elsewhere("dr.a"); // signed in again in another tab
     expect(await sent(client)).toMatch(/^dr\.a/);
+    await written(AUTH_TOKEN_KEY, "dr.a, token 7"); // renewed there
+    expect(passedOn).not.toHaveBeenCalled();
+  });
+
+  it("is nobody while it shows the sign-in form: signing out elsewhere leaves what is typed there alone", async () => {
+    const { client, passedOn } = openTab();
+    expect(await client.tryRestoreSession()).toBe(false);
+    await elsewhere(null);
     expect(passedOn).not.toHaveBeenCalled();
   });
 

@@ -26,8 +26,9 @@ function enter(user: MeResponse): void {
 }
 
 /**
- * Somebody else has signed in to this browser in another tab, so this one starts afresh as theirs. What its user was
- * filling in waits in the browser for them (drafts.ts). A file on its way is let in first: the next request comes here again.
+ * This tab's user signed out in another tab, or somebody else signed in there: this one starts afresh, at the sign-in
+ * form or as theirs. What its user was filling in waits in the browser for them (drafts.ts), unless signing out deleted
+ * it. A file on its way is let in first: the next request comes here again.
  */
 function passOn(): void {
   if (!uploadsGoing()) window.location.reload();

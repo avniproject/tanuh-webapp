@@ -18,11 +18,13 @@ export class CognitoClient implements IdpClient {
   private username: string | null = null;
   /** Whose tab this is: the user of its first token. Amplify keeps one sign-in for the whole browser, whoever signed in last. */
   private subject: string | null = null;
+  /** They signed out in another tab. A sign-in that only ran out is no such end: they sign in again, and go on here. */
+  private signedOut = false;
 
-  /** `onOtherUser`: somebody else has signed in to the browser, and nothing goes to Avni from this tab any more. */
+  /** `onUserGone`: this tab's user signed out in another tab, or somebody else signed in there. Nothing goes to Avni from here any more. */
   constructor(
     details: CognitoDetails,
-    private readonly onOtherUser: () => void,
+    private readonly onUserGone: () => void,
   ) {
     Amplify.configure({
       Auth: {
@@ -34,9 +36,11 @@ export class CognitoClient implements IdpClient {
       },
     });
     this.username = localStorage.getItem(AUTH_USERNAME_KEY);
-    // Written at every sign-in, so a tab nobody is working in hears of one in another tab too.
+    // Written at every sign-in and removed at a sign-out, so a tab nobody is working in hears of one in another tab too.
     window.addEventListener("storage", (event) => {
-      if (event.key === AUTH_USERNAME_KEY) this.getToken().catch(() => undefined);
+      if (event.key !== AUTH_USERNAME_KEY) return;
+      this.signedOut = event.newValue === null;
+      this.getToken().catch(() => undefined);
     });
   }
 
@@ -93,11 +97,14 @@ export class CognitoClient implements IdpClient {
 
   async getToken(): Promise<string> {
     const idToken = (await fetchAuthSession()).tokens?.idToken;
-    if (!idToken) throw new Error("NO_ID_TOKEN");
+    if (!idToken) {
+      if (this.signedOut && this.subject) this.onUserGone();
+      throw new Error("NO_ID_TOKEN");
+    }
     const subject = idToken.payload.sub ?? null;
     this.subject ??= subject;
     if (subject !== this.subject) {
-      this.onOtherUser();
+      this.onUserGone();
       throw new Error("OTHER_USER");
     }
     const token = idToken.toString();
