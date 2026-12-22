@@ -10,8 +10,8 @@ import { allElements, type ElementDef, type FormDef } from "@/forms/engine/formD
 import { evaluate, type FormView } from "@/forms/engine/formState";
 import type { EarlierVisit, Subject } from "@/forms/engine/ruleRunner";
 import type { PlaceOption } from "@/forms/screen/fields";
-import { BREAST_OBS, BREAST_VISITS, CLINICIAN_FORM_KEYS, type ClinicianFormKey } from "./breastConcepts";
-import { earlierCases, formVisitFor, mayOpenCase, nextReferralAt, pathInArea, placeName, referredInArea, type EarlierCase } from "./breastList";
+import { BREAST_OBS, BREAST_VISITS, CLINICIAN_FORM_KEYS, FORM_STATUS_OBS, type ClinicianFormKey } from "./breastConcepts";
+import { earlierCases, formVisitFor, mayOpenCase, nextReferralAt, pathInArea, placeName, referredInArea, savedStatus, type EarlierCase } from "./breastList";
 import { sameAnswers } from "./drafts";
 import { unsentResults } from "./leaving";
 import { placesFor, prefillPlaces, type AddressLevelType } from "./places";
@@ -62,6 +62,18 @@ async function placeData(): Promise<PlaceData | null> {
 /** The visit booked for a case and still open. For an earlier case, never one booked after her next referral. */
 export const bookedVisitFor = (visits: EncounterApiResponse[], until: string | null): EncounterApiResponse | null =>
   visits.find((v) => isScheduled(v) && (until === null || v["Earliest scheduled date"]! < until)) ?? null;
+
+/**
+ * The assessment is submitted and no clinician visit came of it, booked or saved. The phone shows her as due by that
+ * visit alone. One called off since the screening was somebody's decision, and an earlier case leaves it to the newer one.
+ */
+export const reviewUnbooked = ({ screening, submitted, booked, visits, nextReferralAt }: WomanCase): boolean =>
+  nextReferralAt === null &&
+  !!submitted.assessment &&
+  savedStatus(submitted.assessment, FORM_STATUS_OBS.assessment) === "submitted" &&
+  !submitted.clinician &&
+  !booked.clinician &&
+  !visits.clinician.some((v) => (v["Cancel date time"] ?? "") > screening["Encounter date time"]!);
 
 /** Her visits of one form as Avni has them now, deleted ones left out. */
 export async function visitsOf(subjectUuid: string, of: VisitKey): Promise<EncounterApiResponse[]> {

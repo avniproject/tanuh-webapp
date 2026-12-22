@@ -60,6 +60,7 @@ import {
   loadWomanCase,
   openedView,
   registryOf,
+  reviewUnbooked,
   ruleSubject,
   rulesDate,
   visitAnswers,
@@ -148,7 +149,8 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   const [step, setStep] = useState<Step>("responses");
   // The case the opening step was chosen for: a reload after a save keeps the step it was on.
   const openedOn = useRef<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  // What the page is doing with the case, one thing at a time.
+  const [busy, setBusy] = useState<"saving" | "checking" | "discarding" | "booking" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNoticeState] = useState<{ text: string; tone: "success" | "warning" } | null>(null);
   const setNotice = (text: string | null, tone: "success" | "warning" = "success") => setNoticeState(text ? { text, tone } : null);
@@ -162,14 +164,12 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   const [uploading, setUploading] = useState(0);
   // A submit that would take something off the case, waiting for the clinician's word (leaving.ts).
   const [asking, setAsking] = useState<{ formKey: ClinicianFormKey; view: FormView; leaving: Leaving } | null>(null);
-  // The form whose changes or draft are to go, waiting for the user's word (discard.ts), and that they are going.
+  // The form whose changes or draft are to go, waiting for the user's word (discard.ts).
   const [toDiscard, setToDiscard] = useState<ClinicianFormKey | null>(null);
-  const [discarding, setDiscarding] = useState(false);
   // Whether to ask to mark the case complete, and at which load: the one after a submit or an update, or the one
   // on screen when the header's button is `pressed`. Any later load makes it stale, so it is asked once.
   const [askComplete, setAskComplete] = useState<{ load: number; pressed: boolean } | null>(null);
-  // Looking for imaging results under a review that waits for them, and when they were last looked for.
-  const [checking, setChecking] = useState(false);
+  // When imaging results were last looked for under a review that waits for them.
   const [checkedAt, setCheckedAt] = useState<string | null>(null);
   useEffect(() => {
     if (!uploading) return;
@@ -351,7 +351,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   const outcome = groundTruth(imagingObs);
   // The step, and the case, stay put while files upload and while a save or a check is under way: a form drawn meanwhile
   // would start from answers that the save or the check is about to replace, and an update would put them back.
-  const held = uploading > 0 || submitting || checking || discarding;
+  const held = uploading > 0 || busy !== null;
 
   const reloadCase = () => {
     drafts.current = {};
@@ -371,11 +371,11 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   const discard = async (formKey: ClinicianFormKey) => {
     const { title } = CLINICIAN_FORMS[formKey];
     const changesOnly = statusOf(formKey) === "submitted";
-    setDiscarding(true);
+    setBusy("discarding");
     setError(null);
     setNotice(null);
     const result = await saves.discard(formKey);
-    setDiscarding(false);
+    setBusy(null);
     setToDiscard(null);
     if (!result) return;
     if (result.ok) setNotice(changesOnly ? `Your changes to ${title} were discarded.` : `The draft of ${title} was discarded.`);
@@ -394,13 +394,25 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
     setStep(formKey);
   };
 
+  const bookVisit = async () => {
+    setBusy("booking");
+    setNotice(null);
+    const failed = await saves.bookReview();
+    setBusy(null);
+    if (failed) setNotice(failed, "warning");
+    else {
+      setNotice("The clinician visit is booked.");
+      reloadCase();
+    }
+  };
+
   // PE-317: completion is the user's own statement that nothing more is expected on the case. It
   // is recorded on the clinician assessment, with who said so and when.
   const markComplete = async () => {
     const visit = woman.submitted.clinician;
     setAskComplete(null);
     if (!visit || stillPending > 0 || unsavedForm) return;
-    setSubmitting(true);
+    setBusy("saving");
     setError(null);
     setNotice(null);
     try {
@@ -436,7 +448,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
       setError(text);
       if (again) reloadCase();
     } finally {
-      setSubmitting(false);
+      setBusy(null);
     }
   };
 
@@ -448,7 +460,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
 
   // A colleague may have submitted the imaging results since the page was opened. The review is left as it is typed.
   const checkForResults = async () => {
-    setChecking(true);
+    setBusy("checking");
     setError(null);
     try {
       await saves.flush(); // what this page has of the other forms goes first
@@ -459,17 +471,17 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
       if (err instanceof OutsideArea) reloadCase();
       else setError(signInEnded(err) ? SIGN_IN_ENDED : "The case could not be read again. Check your connection, then try again.");
     } finally {
-      setChecking(false);
+      setBusy(null);
     }
   };
 
   const submit = async (formKey: ClinicianFormKey, view: FormView, leaving?: "remove" | "keep") => {
     setAsking(null);
-    setSubmitting(true);
+    setBusy("saving");
     setError(null);
     setNotice(null);
     const result = await saves.submit(formKey, view, leaving);
-    setSubmitting(false);
+    setBusy(null);
     // The case was read afresh meanwhile: an earlier try had gone in after all, and the page says so.
     if (!result) return;
     if (!result.ok) {
@@ -550,7 +562,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
               }`
             : null
         }
-        blockedAction={{ label: checking ? "Checking…" : "Check for results", onClick: () => void checkForResults(), disabled: checking }}
+        blockedAction={{ label: busy === "checking" ? "Checking…" : "Check for results", onClick: () => void checkForResults(), disabled: busy !== null }}
         below={(element, value) =>
           // Once she says yes to the video, it is offered right under that question.
           element.concept.name === SELF_EXAM_VIDEO_QUESTION &&
@@ -579,7 +591,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
           )
         }
         readOnly={false}
-        submitting={submitting}
+        submitting={busy === "saving"}
         error={error ?? formWarning(saving)}
         errorAction={
           error
@@ -643,7 +655,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
             <Tooltip title={completeHeld ?? ""}>
               {/* A disabled button gets no pointer events, so the tooltip hangs on this wrapper. */}
               <span>
-                <PillButton variant="filled" disabled={submitting || !!completeHeld} onClick={() => setAskComplete({ load: reload, pressed: true })}>
+                <PillButton variant="filled" disabled={busy !== null || !!completeHeld} onClick={() => setAskComplete({ load: reload, pressed: true })}>
                   Mark case complete
                 </PillButton>
               </span>
@@ -674,6 +686,19 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
             {note}
           </Alert>
         ))}
+        {reviewUnbooked(woman) && (
+          <Alert
+            severity="warning"
+            sx={{ mt: 1.5 }}
+            action={
+              <Button color="inherit" size="small" disabled={held} onClick={() => void bookVisit()} sx={{ whiteSpace: "nowrap" }}>
+                {busy === "booking" ? "Booking…" : "Book the visit"}
+              </Button>
+            }
+          >
+            No clinician visit is booked for this case, so the phone does not show her as due for the review.
+          </Alert>
+        )}
       </Card>
 
       {CLINICIAN_FORM_KEYS.map((formKey) => {
@@ -807,7 +832,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
             me: user?.username ?? "",
           })
         }
-        busy={discarding}
+        busy={busy === "discarding"}
         onDiscard={() => toDiscard && void discard(toDiscard)}
         onClose={() => setToDiscard(null)}
       />
@@ -818,8 +843,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
           (askComplete.pressed || !diagnosisToCheck(imagingObs, clinicianObs)) &&
           ready &&
           !unsavedForm &&
-          !submitting &&
-          uploading === 0
+          !held
         }
         caseId={caseId}
         finalDiagnosis={codedAnswerName(clinicianObs[REVIEW_OBS.finalDiagnosis]) ?? null}

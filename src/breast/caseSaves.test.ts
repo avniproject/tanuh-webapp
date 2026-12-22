@@ -44,6 +44,7 @@ function open(avni: Avni, storage = memoryStorage(), read = asRead(avni)) {
     };
   const shown = { woman: null as WomanCase | null, states: [] as string[], arrived: [] as string[], asides: {} as Partial<Record<ClinicianFormKey, Aside>> };
   const invalidate = vi.fn();
+  const schedule = vi.fn().mockResolvedValue(undefined);
   const saves = createCaseSaves({
     storage,
     scope,
@@ -51,7 +52,7 @@ function open(avni: Avni, storage = memoryStorage(), read = asRead(avni)) {
     api: {
       create: through(avni.create),
       patch: through(avni.patch),
-      schedule: vi.fn().mockResolvedValue(undefined),
+      schedule,
       visitsOf: (_, of) => (line.down ? Promise.reject(lostReply()) : avni.visitsNow(of as ClinicianFormKey)),
       invalidate,
     },
@@ -79,7 +80,7 @@ function open(avni: Avni, storage = memoryStorage(), read = asRead(avni)) {
     CLINICIAN_FORM_KEYS.forEach((form) => delete views[form]);
     saves.opened(asRead(avni));
   };
-  return { saves, shown, storage, line, copy, type, loseNext, reread, invalidate, view: (form: ClinicianFormKey) => views[form]! };
+  return { saves, shown, storage, line, copy, type, loseNext, reread, invalidate, schedule, view: (form: ClinicianFormKey) => views[form]! };
 }
 /** The next new visit is on its way until told to land. */
 function landing(avni: Avni) {
@@ -422,6 +423,51 @@ describe("answers that somebody else's save kept out of Avni", () => {
     saves.dismiss("imaging");
     saves.putBack("imaging");
     expect(Object.keys(shown.asides)).toEqual(["assessment"]);
+  });
+});
+
+describe("the clinician visit a submitted assessment leads to", () => {
+  const submitted = draftOf({ "PS Assessment form status": "Submitted", "PS Height cm": 158 });
+  const cancelled = { ...made("clinician", "c", "2026-12-02T06:00:00.000Z", {}), "Encounter date time": null, "Cancel date time": "2026-12-05T06:00:00.000Z" } as EncounterApiResponse;
+
+  it("is booked at the first submit, not at a draft before it", async () => {
+    const { saves, type, schedule, view } = open(fakeAvni());
+    type("assessment", height(158));
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(schedule).not.toHaveBeenCalled();
+    expect(await saves.submit("assessment", view("assessment"))).toMatchObject({ ok: true });
+    expect(schedule).toHaveBeenCalledTimes(1);
+  });
+
+  it("is not booked twice when the page knows of one and Avni cannot be asked again", async () => {
+    const avni = fakeAvni();
+    const read = asRead(avni);
+    const booked = { ...made("clinician", "c", "2026-12-02T06:00:00.000Z", {}), "Encounter date time": null } as EncounterApiResponse;
+    const page = open(avni, memoryStorage(), { ...read, booked: { ...read.booked, clinician: booked } });
+    const real = avni.visitsNow.getMockImplementation()!;
+    avni.visitsNow.mockImplementation((of) => (of === "clinician" ? Promise.reject(lostReply()) : real(of)));
+    page.type("assessment", height(158));
+    expect(await page.saves.submit("assessment", page.view("assessment"))).toMatchObject({ ok: true });
+    expect(page.schedule).not.toHaveBeenCalled();
+  });
+
+  it("is booked at the next update when there is none, unless it was called off", async () => {
+    for (const [held, booked] of [[[submitted], 1], [[submitted, cancelled], 0]] as const) {
+      const avni = fakeAvni([...held]);
+      const read = asRead(fakeAvni([submitted]));
+      const page = open(avni, memoryStorage(), { ...read, visits: { ...read.visits, clinician: held.slice(1) } });
+      page.type("assessment", height(160));
+      expect(await page.saves.submit("assessment", page.view("assessment"))).toMatchObject({ ok: true });
+      expect(page.schedule).toHaveBeenCalledTimes(booked);
+    }
+  });
+
+  it("can be booked by itself, and says why not", async () => {
+    const { saves, schedule } = open(fakeAvni([submitted]));
+    expect(await saves.bookReview()).toBeNull();
+    expect(schedule).toHaveBeenCalledWith(expect.objectContaining({ subjectId: "w", encounterType: expect.objectContaining({ name: "Breast Clinician Assessment" }) }));
+    schedule.mockRejectedValueOnce(new Error("notInThisUsersCatchment"));
+    expect(await saves.bookReview()).toBe("The clinician visit could not be booked (she lives outside your area in Avni). The review can still be filled in here.");
   });
 });
 

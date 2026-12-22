@@ -3,7 +3,7 @@ import type { EncounterApiResponse } from "@/api/types";
 import type { Answers } from "@/forms/engine/answers";
 import { isVisible } from "@/forms/engine/ruleRunner";
 import { el, given, made, womanWith } from "./__fixtures__/womanCase";
-import { allInAvni, bookedVisitFor, changedSince, openedView, rulesDate, viewOf, withFresh, withSaved, type WomanCase } from "./womanCase";
+import { allInAvni, bookedVisitFor, changedSince, openedView, reviewUnbooked, rulesDate, viewOf, withFresh, withSaved, type WomanCase } from "./womanCase";
 
 // Mark case complete reads the case again first: it must not complete a case a colleague has changed
 // since this page was opened (a biopsy marked as advised keeps the case open).
@@ -181,5 +181,28 @@ describe("allInAvni: whether a form as it stands holds nothing that is only here
     const view = viewOf(imaging, "imaging", { ...openedView(imaging, "imaging").kept, ...given("imaging", "PS Left CC mammogram DICOM", ["https://b/1.dcm"]) });
     expect(allInAvni(imaging, "imaging", view)).toBe(false);
     expect(allInAvni(imaging, "imaging", view, true)).toBe(false);
+  });
+});
+
+// SF015: a booking that failed was never tried again, and the phone never showed her as due.
+describe("reviewUnbooked: whether a submitted assessment has led to no clinician visit", () => {
+  const assessed = (status: string) => made("assessment", "a", "2026-12-02T05:00:00.000Z", { "PS Assessment form status": status });
+  const review = (over: Partial<EncounterApiResponse>) => ({ ...made("clinician", "c", "2026-12-02T06:00:00.000Z", {}), ...over }) as EncounterApiResponse;
+  const at = (woman: WomanCase, over: Partial<WomanCase> = {}) => reviewUnbooked({ ...woman, ...over });
+  const submitted = womanWith({}, { assessment: assessed("Submitted") });
+
+  it("is so when none is booked, saved or called off", () => {
+    expect(at(submitted)).toBe(true);
+    expect(at(submitted, { booked: { ...submitted.booked, clinician: review({ "Encounter date time": null }) } })).toBe(false);
+    expect(at(womanWith({}, { assessment: assessed("Submitted"), clinician: review({}) }))).toBe(false);
+    const called = (on: string) => ({ visits: { ...submitted.visits, clinician: [review({ "Encounter date time": null, "Cancel date time": on })] } });
+    expect(at(submitted, called("2026-12-05T06:00:00.000Z"))).toBe(false);
+    expect(at(submitted, called("2026-11-05T06:00:00.000Z"))).toBe(true); // before this screening: her earlier case's
+  });
+
+  it("is not so before the assessment is submitted, nor on an earlier case", () => {
+    expect(at(womanWith({}))).toBe(false);
+    expect(at(womanWith({}, { assessment: assessed("Draft") }))).toBe(false);
+    expect(at(submitted, { nextReferralAt: "2026-12-10T05:00:00.000Z" })).toBe(false);
   });
 });

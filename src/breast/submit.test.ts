@@ -1,6 +1,7 @@
 import { addDays, endOfDay, startOfDay } from "date-fns";
 import { describe, expect, it, vi } from "vitest";
 import type { EncounterApiResponse, SubjectApiResponse } from "@/api/types";
+import { SignInEnded } from "@/auth/signInEnded";
 import riskJson from "@/forms/engine/__fixtures__/breast-cancer-risk-assessment-form.json";
 import screeningJson from "@/forms/engine/__fixtures__/breast-cancer-screening-questionnaire.json";
 import clinicianJson from "@/forms/engine/__fixtures__/breast-clinician-assessment-form.json";
@@ -221,7 +222,6 @@ describe("submitClinicianForm", () => {
   });
 
   it("says the same when the sign-in ended before the save was sent", async () => {
-    const { SignInEnded } = await import("@/auth/signInEnded");
     const result = await submitClinicianForm(input(), deps({ create: vi.fn().mockRejectedValue(new SignInEnded("NO_ID_TOKEN")) }));
     expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/^Your sign-in has ended and the form was not saved\. Reload this page/) });
     expect(completeFailure(new SignInEnded("NO_ID_TOKEN")).text).toMatch(/^Your sign-in has ended and the case was not marked complete/);
@@ -264,9 +264,18 @@ describe("submitClinicianForm", () => {
     const result = await submitClinicianForm(input({ formKey: "assessment" }), d);
     expect(result).toEqual({
       ok: true,
-      warning: "Saved. The clinician assessment visit could not be scheduled (outside catchment); it can still be filled in here.",
+      warning: "Saved. The clinician visit could not be booked (outside catchment). The review can still be filled in here.",
     });
     expect(d.onSaved).toHaveBeenCalled();
+  });
+
+  it("says in words why the booking failed, not in Avni's own", async () => {
+    const saying = async (err: unknown) => {
+      const result = await submitClinicianForm(input({ formKey: "assessment" }), deps({ schedule: vi.fn().mockRejectedValue(err) }));
+      return result.ok && result.warning;
+    };
+    expect(await saying(new Error("notInThisUsersCatchment"))).toContain("(she lives outside your area in Avni)");
+    expect(await saying(new SignInEnded("NO_ID_TOKEN"))).toContain("(your sign-in has ended)");
   });
 });
 
@@ -303,8 +312,16 @@ describe("drafts kept in Avni", () => {
     expect(fromDraft.schedule).toHaveBeenCalledTimes(1);
     const done = { ...draft, observations: { "PS Assessment form status": "Submitted" } };
     const again = deps({}, done);
-    await submitClinicianForm(input({ formKey: "assessment", mode: "submit", existing: done }), again);
+    await submitClinicianForm(input({ formKey: "assessment", mode: "submit", existing: done, openClinicianVisit: true }), again);
     expect(again.schedule).not.toHaveBeenCalled();
+  });
+
+  // SF015: it was tried once, at the first submit, and never again.
+  it("books it at a later update when the case has none", async () => {
+    const done = enc({ ID: "a", "Encounter type": "Breast Cancer Risk Assessment", "Encounter date time": "2026-11-22T00:00:00.000Z", observations: { "PS Assessment form status": "Submitted" } });
+    const d = deps({}, done);
+    expect(await submitClinicianForm(input({ formKey: "assessment", mode: "submit", existing: done }), d)).toEqual({ ok: true, warning: null });
+    expect(d.schedule).toHaveBeenCalledTimes(1);
   });
 
   it("refuses an update when a colleague changed the form after the page was opened", async () => {
@@ -1049,7 +1066,6 @@ describe("a save that Avni answered with an error", () => {
   const failing = async (err: unknown) => (await submitClinicianForm(input(), deps({ create: vi.fn().mockRejectedValue(err) }))) as { ok: boolean; retry?: boolean; unsure?: boolean };
 
   it("may be tried again when Avni was busy or had a fault, and not when it refused", async () => {
-    const { SignInEnded } = await import("@/auth/signInEnded");
     for (const status of [408, 429, 500, 503]) expect([status, await failing(answered(status))]).toEqual([status, expect.objectContaining({ ok: false, retry: true })]);
     for (const status of [400, 401, 403, 409]) expect([status, (await failing(answered(status))).retry]).toEqual([status, undefined]);
     expect((await failing(new SignInEnded("NO_ID_TOKEN"))).retry).toBeUndefined();

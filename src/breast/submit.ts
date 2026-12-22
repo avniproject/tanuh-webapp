@@ -50,7 +50,7 @@ export interface SubmitInput {
   existing: EncounterApiResponse | null;
   /** The woman's visits of this form's type, for numbering. */
   siblings: EncounterApiResponse[];
-  /** A Clinician Assessment already exists for her, booked or saved, so none needs booking. */
+  /** Submitting the assessment books no Clinician Assessment: she has one, booked or saved, or it was called off. */
   openClinicianVisit: boolean;
   /** The saved Imaging & reports of the case as the page holds it: what a review is made on. */
   imagingVisit: EncounterApiResponse | null;
@@ -364,12 +364,18 @@ async function endOf(
   return now && mine ? { saved: now } : { failure: changedByAnother(now, me) };
 }
 
-/** Books the Clinician Assessment after the first submit of the assessment, unless she has one. Returns what to say when that failed. */
-async function bookReview({ subject, now }: SubmitInput, deps: SubmitDeps, answering: (visits: EncounterApiResponse[]) => EncounterApiResponse | null): Promise<string | null> {
+/** Why Avni refused a booking, where its own code for it can be said in words. */
+const WHY_NOT_BOOKED: Record<string, string> = { notInThisUsersCatchment: "she lives outside your area in Avni" };
+
+/** Books the Clinician Assessment that follows a submitted assessment, unless she has one. Returns what to say when that failed. */
+export async function bookReview(
+  { subject, screening, screenings, now }: Pick<SubmitInput, "subject" | "screening" | "screenings" | "now">,
+  deps: Pick<SubmitDeps, "visitsNow" | "schedule">,
+): Promise<string | null> {
   // Looked for again now, so that two colleagues submitting together book one visit, not two.
   // If the look fails the booking goes ahead: a visit too many can be cancelled, one too few is missed.
   const reviews = await deps.visitsNow("clinician").catch(() => []);
-  if (reviews.some(isScheduled) || answering(reviews)) return null;
+  if (reviews.some(isScheduled) || formVisitFor(screening, reviews, screenings)) return null;
   // As the form's visit-schedule rule does on the phone, in local time: due today, overdue after seven days.
   const earliest = startOfDay(now);
   try {
@@ -381,8 +387,9 @@ async function bookReview({ subject, now }: SubmitInput, deps: SubmitDeps, answe
     });
     return null;
   } catch (err) {
-    const why = err instanceof Error ? err.message : String(err);
-    return `Saved. The clinician assessment visit could not be scheduled (${why}); it can still be filled in here.`;
+    const said = err instanceof Error ? err.message : String(err);
+    const why = err instanceof SignInEnded ? "your sign-in has ended" : (WHY_NOT_BOOKED[said] ?? said);
+    return `The clinician visit could not be booked (${why}). The review can still be filled in here.`;
   }
 }
 
@@ -465,8 +472,9 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
     return failed(err, unsure);
   }
   deps.onSaved();
-  // The Clinician Assessment is booked when the additional assessment is first submitted, not at a draft.
-  const firstAssessment = formKey === "assessment" && (mode === "submit" || arrived) && !wasSubmitted(input);
-  const unbooked = firstAssessment && !input.openClinicianVisit ? await bookReview(input, deps, answering) : null;
-  return { ok: true, warning: unbooked ?? (closesUnseen ? NOT_REOPENED : null), ...(arrived ? { arrived } : mode === "draft" && draft && { draft }) };
+  // The Clinician Assessment is booked when the additional assessment is submitted, not at a draft.
+  const books = formKey === "assessment" && (mode === "submit" || arrived) && !input.openClinicianVisit;
+  const unbooked = books ? await bookReview(input, deps) : null;
+  const warning = unbooked ? `Saved. ${unbooked}` : closesUnseen ? NOT_REOPENED : null;
+  return { ok: true, warning, ...(arrived ? { arrived } : mode === "draft" && draft && { draft }) };
 }

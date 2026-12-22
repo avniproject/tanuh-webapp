@@ -13,9 +13,9 @@ import { takeUpCopies } from "./copies";
 import { discardDraft, type DiscardResult } from "./discard";
 import { changedAnswers, deleteDraft, loadDraft, markSent, sameAnswers, saveDraft, settleSent, type About, type DraftScope } from "./drafts";
 import type { Sent } from "./lostReply";
-import { submitClinicianForm, wasSubmitted, type SubmitDeps, type SubmitResult } from "./submit";
+import { bookReview, submitClinicianForm, wasSubmitted, type SubmitDeps, type SubmitResult } from "./submit";
 import { versionOf } from "./version";
-import { allInAvni, openedView, registryOf, savedView, viewOf, visitAnswers, withSaved, type WomanCase } from "./womanCase";
+import { allInAvni, openedView, registryOf, reviewUnbooked, savedView, viewOf, visitAnswers, withSaved, type WomanCase } from "./womanCase";
 
 interface Options {
   storage: Storage;
@@ -68,6 +68,8 @@ export interface CaseSaves extends Saver {
   putBack: (form: ClinicianFormKey) => boolean;
   /** Forgets the answers set aside of a form: what is saved stays. */
   dismiss: (form: ClinicianFormKey) => void;
+  /** Books the clinician visit that a submitted assessment should have led to. Returns what to say when that failed. */
+  bookReview: () => Promise<string | null>;
 }
 
 const isSubmitted = (woman: WomanCase, form: ClinicianFormKey): boolean => wasSubmitted({ formKey: form, existing: woman.submitted[form] });
@@ -141,7 +143,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
         screenings: from.visits.screening,
         existing: from.submitted[form],
         siblings: from.visits[form],
-        openClinicianVisit: !!from.booked.clinician || !!from.submitted.clinician,
+        openClinicianVisit: isSubmitted(from, "assessment") ? !reviewUnbooked(from) : !!from.booked.clinician || !!from.submitted.clinician,
         imagingVisit: from.submitted.imaging,
         placeUuids: placeUuids(from, form),
         loaded: visitAnswers(from.submitted[form], registryOf(from)),
@@ -281,6 +283,14 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     },
     dismiss: (form) => {
       if (woman && asides[form]) forgetAside(woman, form);
+    },
+    bookReview: async () => {
+      if (!woman) return "The case is being read again. Try again in a moment.";
+      const { subject, screening, visits } = woman;
+      return bookReview(
+        { subject, screening, screenings: visits.screening, now: serverNow() },
+        { schedule: api.schedule, visitsNow: (of) => api.visitsOf(subject.ID, of) },
+      );
     },
     flush: autosave.flush,
     idle: autosave.idle,
