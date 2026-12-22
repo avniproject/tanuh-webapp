@@ -104,11 +104,14 @@ export function placeName(value: unknown): string | null {
   return titles.length ? titles[0] : null;
 }
 
+/** A case goes by its screening's own number, as the oral screens' Case ID; none is recorded on some. */
+export const caseIdOf = (screening: EncounterApiResponse): string | null => text(screening.observations?.[BREAST_OBS.encounterId]);
+
 /** The hospital a screening refers to: the picked place, else the name typed in. */
 const hospitalOf = (obs: Record<string, unknown>): string | null => placeName(obs[BREAST_OBS.facility]) ?? text(obs[BREAST_OBS.otherFacility]);
 
 function subjectId(screening: EncounterApiResponse): string {
-  const encounterId = text(screening.observations?.[BREAST_OBS.encounterId]);
+  const encounterId = caseIdOf(screening);
   const match = encounterId?.match(new RegExp(`^(.+?)${BREAST_VISITS.screening.idCode}\\d+$`));
   return match ? match[1] : screening["Subject ID"].slice(0, 8);
 }
@@ -206,7 +209,7 @@ export function earlierCases(
       if (!needs) return [];
       const obs = s.observations ?? {};
       return [
-        { screeningUuid: s.ID, caseId: text(obs[BREAST_OBS.encounterId]), needs, hospital: hospitalOf(obs), facilityPath: placePath(obs[BREAST_OBS.facility]) },
+        { screeningUuid: s.ID, caseId: caseIdOf(s), needs, hospital: hospitalOf(obs), facilityPath: placePath(obs[BREAST_OBS.facility]) },
       ];
     });
 }
@@ -269,7 +272,7 @@ export function buildBreastCases(
         screeningUuid: s.ID,
         subjectUuid: s["Subject ID"],
         subjectId: subjectId(s),
-        caseId: text(obs[BREAST_OBS.encounterId]),
+        caseId: caseIdOf(s),
         screenedOn: s["Encounter date time"]!,
         age: typeof age === "number" ? age : null,
         risk: riskClassOf(obs),

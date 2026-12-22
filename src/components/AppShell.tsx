@@ -1,20 +1,18 @@
 import { AppBar, Avatar, Box, Button, Stack, Toolbar, Typography } from "@mui/material";
-import { useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import tanuhLogo from "@/assets/logo.png";
 import { useAuth } from "@/auth/authContext";
 import { BREAST_HOME, PROGRAMMES, allocatedProgrammes, oralListPath, programmeOfPath, showsSections } from "@/auth/programmes";
-import { flushOpenForms } from "@/breast/autosave";
-import { draftMarks, type DraftScope } from "@/breast/drafts";
-import { SignOutDialog } from "@/breast/SignOutDialog";
+import type { DraftScope } from "@/breast/drafts";
 import { useOpenCaseCount } from "@/breast/useOpenCaseCount";
 import { isProgrammeManager } from "@/auth/roles";
 import { CR } from "@/theme/tokens";
+import { SignOutButton } from "./SignOutButton";
 
 export function AppShell() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const { state, signOut } = useAuth();
+  const { state } = useAuth();
   // The two lists use more of a wide screen; a case page keeps its narrower width.
   const isList = pathname.startsWith(oralListPath("pending")) || pathname.startsWith(oralListPath("completed"));
   const username = state.status === "ready" ? state.user.name || state.user.username : "";
@@ -28,21 +26,6 @@ export function AppShell() {
   const user = state.status === "ready" ? state.user : null;
   const scope: DraftScope = { orgId: user?.organisationId, userUuid: user?.userUUID ?? "" };
   const openBreastCases = useOpenCaseCount(programmes.includes("breast"), scope, pathname);
-  // Signing out deletes this user's breast answers that Avni does not have. The open case is saved first, and she is
-  // asked only when something is still left.
-  const [leaving, setLeaving] = useState(false);
-  const [unsaved, setUnsaved] = useState(0);
-  const askSignOut = async () => {
-    setLeaving(true);
-    try {
-      await flushOpenForms();
-      const left = draftMarks(window.localStorage, scope).size;
-      if (left) setUnsaved(left);
-      else await signOut();
-    } finally {
-      setLeaving(false);
-    }
-  };
   // Each module opens directly; someone with more than one section gets a switch in the header.
   const sections = [
     ...programmes.map((key) => ({
@@ -158,11 +141,7 @@ export function AppShell() {
               <Typography variant="body2" sx={{ display: { xs: "none", sm: "block" }, fontFamily: CR.shellFont, fontWeight: 600 }}>
                 {username}
               </Typography>
-              <Button
-                size="small"
-                variant="outlined"
-                onClick={() => void askSignOut()}
-                disabled={leaving}
+              <SignOutButton
                 sx={{
                   fontFamily: CR.shellFont,
                   color: "#fff",
@@ -172,10 +151,7 @@ export function AppShell() {
                   "&:hover": { borderColor: "#fff", bgcolor: "rgba(255,255,255,.08)" },
                   "&.Mui-disabled": { color: "rgba(255,255,255,.7)", borderColor: "rgba(255,255,255,.4)" },
                 }}
-              >
-                {leaving ? "Signing out…" : "Sign out"}
-              </Button>
-              <SignOutDialog count={unsaved} onClose={() => setUnsaved(0)} onSignOut={() => void signOut()} />
+              />
             </Stack>
           )}
         </Toolbar>

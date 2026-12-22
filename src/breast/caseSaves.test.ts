@@ -25,7 +25,7 @@ function asRead(avni: Avni): WomanCase {
     const visit = avni.held.find((v) => v["Encounter type"] === BREAST_VISITS[form].name);
     if (visit) saved[form] = visit;
   }
-  return womanWith({}, saved);
+  return womanWith({ "Encounter ID": "P7BCS001" }, saved);
 }
 
 /** The case page of dr.one, opened on what Avni holds (or held, when it was read earlier), in a browser that keeps `storage`. */
@@ -94,7 +94,7 @@ describe("a form in progress", () => {
     const avni = fakeAvni();
     const { saves, shown, copy, type, invalidate } = open(avni);
     expect(type("assessment", height(158))).toEqual({ unsaved: true, kept: true });
-    expect(copy("assessment")).toMatchObject({ answers: height(158), basedOn: null });
+    expect(copy("assessment")).toMatchObject({ answers: height(158), basedOn: null, caseId: "P7BCS001", update: false });
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
     expect(avni.held.map((v) => v.observations?.["PS Height cm"])).toEqual([158]);
     expect(copy("assessment")).toBeNull();
@@ -147,7 +147,7 @@ describe("a form in progress", () => {
     await saves.flush();
     expect(avni.patch).not.toHaveBeenCalled();
     expect([shown.states, shown.arrived]).toEqual([[], []]);
-    expect(copy("assessment")).toMatchObject({ answers: height(158) });
+    expect(copy("assessment")).toMatchObject({ answers: height(158), update: true });
   });
 
   // Otherwise it would count as unsaved for good, and hold back marking the case complete.

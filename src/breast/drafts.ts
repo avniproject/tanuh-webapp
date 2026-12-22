@@ -29,7 +29,12 @@ export interface Draft {
   basedOn?: string | null;
   /** What was sent last and got no answer: Avni may hold it (lostReply.ts). */
   sent?: Sent;
+  /** Which case it is, and whether the form was submitted before, so that signing out can name it. Not in copies kept before this was recorded. */
+  caseId?: string | null;
+  update?: boolean;
 }
+
+export type About = Pick<Draft, "caseId" | "update">;
 
 const blankAnswer = (v: unknown): boolean => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
 
@@ -78,12 +83,13 @@ export function saveDraft(
   form: ClinicianFormKey,
   answers: Answers,
   basedOn: string | null = null,
+  about: About = {},
 ): boolean {
   const k = key(scope, screeningUuid, form);
   // What is out without an answer is remembered for as long as the copy stands on the same version of the form.
   const kept = readDraft(storage, k);
   const sent = kept?.basedOn === basedOn ? kept.sent : undefined;
-  return write(storage, k, { answers, savedAt: new Date().toISOString(), basedOn, sent });
+  return write(storage, k, { answers, savedAt: new Date().toISOString(), basedOn, sent, ...about });
 }
 
 /** Whether the copy was kept. One that says nothing is not. */
@@ -102,11 +108,19 @@ function write(storage: Storage, k: string, draft: Draft): boolean {
 }
 
 /** Notes on the copy what is being sent, or with null that its answer has come. `basedOn`: the version of the form it builds on. */
-export function markSent(storage: Storage, scope: DraftScope, screeningUuid: string, form: ClinicianFormKey, basedOn: string | null, sent: Sent | null): void {
+export function markSent(
+  storage: Storage,
+  scope: DraftScope,
+  screeningUuid: string,
+  form: ClinicianFormKey,
+  basedOn: string | null,
+  sent: Sent | null,
+  about: About = {},
+): void {
   const k = key(scope, screeningUuid, form);
   const kept = readDraft(storage, k);
   const copy = kept?.basedOn === basedOn ? kept : null;
-  if (sent) write(storage, k, { ...(copy ?? { answers: sent.answers, savedAt: new Date().toISOString(), basedOn }), sent });
+  if (sent) write(storage, k, { ...(copy ?? { answers: sent.answers, savedAt: new Date().toISOString(), basedOn, ...about }), sent });
   else if (copy?.sent) write(storage, k, { ...copy, sent: undefined });
 }
 

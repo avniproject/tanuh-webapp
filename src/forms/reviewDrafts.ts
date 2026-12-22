@@ -1,20 +1,74 @@
 // A review's unsent answers are kept in sessionStorage per case, so they survive a refresh (ReviewForm). They are not
-// tied to who is signed in, and sessionStorage survives the reload sign-out does, so sign-out clears them all (FW11).
+// tied to who is signed in, and sessionStorage survives the reload sign-out does, so sign-out clears them all (FW11),
+// after asking about those with something filled in.
 // Kept apart from ReviewForm.tsx, which may export only components.
+import { oralCasePath, oralReviewPath } from "@/auth/programmes";
+import { QUALITY_VALUES } from "@/constants/tanuhConcepts";
+import type { FormState } from "./reviewPhotos";
+
 const PREFIX = "review-form:";
+const CASE_PREFIX = `${PREFIX}case:`;
 
 export function reviewDraftKey(page: { encounterUuid?: string; screeningUuid?: string }): string {
-  return page.screeningUuid ? `${PREFIX}case:${page.screeningUuid}` : `${PREFIX}${page.encounterUuid}`;
+  return page.screeningUuid ? `${CASE_PREFIX}${page.screeningUuid}` : `${PREFIX}${page.encounterUuid}`;
+}
+
+/** The answers as they are kept: with the case they are about beside them, so that signing out can name it. */
+type Kept = FormState & { caseId?: string | null };
+
+export function keepReviewDraft(storage: Pick<Storage, "setItem">, key: string, form: FormState, caseId: string | null | undefined): void {
+  try {
+    const kept: Kept = { ...form, caseId };
+    storage.setItem(key, JSON.stringify(kept));
+  } catch {
+    // Storage may be disabled (incognito quota) or full: degrade silently.
+  }
+}
+
+function read(storage: Pick<Storage, "getItem">, key: string): Kept | null {
+  try {
+    const raw = storage.getItem(key);
+    return raw ? (JSON.parse(raw) as Kept) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadReviewDraft(storage: Pick<Storage, "getItem">, key: string): FormState | null {
+  const kept = read(storage, key);
+  if (!kept) return null;
+  delete kept.caseId;
+  return kept;
+}
+
+function keysOf(storage: Pick<Storage, "key" | "length">): string[] {
+  try {
+    return Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter((k): k is string => !!k?.startsWith(PREFIX));
+  } catch {
+    return []; // storage blocked: there is nothing it could have kept
+  }
+}
+
+const started = (form: FormState): boolean =>
+  Object.values(form.photoVerdicts ?? {}).some(Boolean) ||
+  Object.values(form.photoQuality ?? {}).includes(QUALITY_VALUES.no) ||
+  form.highestRiskSlot != null ||
+  !!form.provisionalDiagnosis ||
+  !!form.notes?.trim();
+
+/** The reviews begun in this tab and not submitted: the page of each, and its case. */
+export function unsentReviews(storage: Pick<Storage, "key" | "length" | "getItem">): Array<{ path: string; caseId: string | null }> {
+  return keysOf(storage).flatMap((key) => {
+    const kept = read(storage, key);
+    if (!kept || !started(kept)) return [];
+    const path = key.startsWith(CASE_PREFIX) ? oralCasePath(key.slice(CASE_PREFIX.length)) : oralReviewPath(key.slice(PREFIX.length));
+    return [{ path, caseId: kept.caseId ?? null }];
+  });
 }
 
 export function clearReviewDrafts(storage: Pick<Storage, "key" | "length" | "removeItem">): void {
   try {
-    const keys: string[] = [];
-    for (let i = 0; i < storage.length; i++) {
-      const k = storage.key(i);
-      if (k?.startsWith(PREFIX)) keys.push(k);
-    }
-    keys.forEach((k) => storage.removeItem(k));
+    keysOf(storage).forEach((k) => storage.removeItem(k));
   } catch {
     // storage blocked: there is nothing it could have kept.
   }

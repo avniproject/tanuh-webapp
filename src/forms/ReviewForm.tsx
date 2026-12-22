@@ -73,7 +73,7 @@ import { computeAgreement } from "./agreement";
 import { caseNoticeText, decideCaseAccess, decideSubmit, formToShow, noticeWaitingFor, showsReviewForm } from "./caseAccess";
 import { caseHeading } from "./caseHeading";
 import { bookHighRiskFollowUps, type FollowUp } from "./followUps";
-import { reviewDraftKey } from "./reviewDrafts";
+import { keepReviewDraft, loadReviewDraft, reviewDraftKey } from "./reviewDrafts";
 import {
   collectPhotos,
   deriveClassification,
@@ -226,22 +226,16 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
   // encounter uuid so it survives HMR, accidental refreshes, and tab
   // switches mid-review. Cleared on successful submit.
   const storageKey = reviewDraftKey({ encounterUuid, screeningUuid });
-  const [form, setForm] = useState<FormState | null>(() => {
-    try {
-      const raw = sessionStorage.getItem(storageKey);
-      return raw ? (JSON.parse(raw) as FormState) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [form, setForm] = useState<FormState | null>(() => loadReviewDraft(window.sessionStorage, storageKey));
+  // Clinician review is name-blind: the patient name is intentionally not shown. The case goes by the screening's
+  // Encounter ID (the same value the list shows as Case ID), falling back to the registration/external ID; subjects
+  // with neither get a neutral label rather than the raw subject UUID.
+  const caseId = loaded
+    ? readObs<string>(loaded.screening.observations as Record<string, unknown>, ENCOUNTER_ID_CONCEPT) || loaded.subject["External ID"]
+    : undefined;
   useEffect(() => {
-    if (form === null) return;
-    try {
-      sessionStorage.setItem(storageKey, JSON.stringify(form));
-    } catch {
-      // sessionStorage may be disabled (incognito quota) or full — degrade silently.
-    }
-  }, [form, storageKey]);
+    if (form !== null && loaded) keepReviewDraft(window.sessionStorage, storageKey, form, caseId);
+  }, [form, loaded, storageKey, caseId]);
 
   const [submitting, setSubmitting] = useState(false);
   // PE-249: the review was sent with Complete and review next case, so the next case opens once it is saved.
@@ -615,13 +609,6 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
     }
   };
 
-  // Clinician review is name-blind: the patient name is intentionally not shown.
-  // Title the page with the screening's Encounter ID (the same value the list
-  // shows as Case ID), falling back to the registration/external ID; subjects
-  // with neither get a neutral label rather than the raw subject UUID.
-  const caseId =
-    readObs<string>(loaded.screening.observations as Record<string, unknown>, ENCOUNTER_ID_CONCEPT) ||
-    loaded.subject["External ID"];
   const caseLabel = caseHeading(caseId, loaded.queueOn);
   const caseTitle = (
     <Typography

@@ -29,6 +29,7 @@ export type AuthState =
 export interface AuthContextValue {
   state: AuthState;
   signIn: (username: string, password: string) => Promise<void>;
+  /** Deletes the user's answers that are only in this browser (unsentWork.ts), so ask first: SignOutButton does. */
   signOut: () => Promise<void>;
   requestPasswordReset: (username: string) => Promise<void>;
   confirmPasswordReset: (username: string, code: string, newPassword: string) => Promise<void>;

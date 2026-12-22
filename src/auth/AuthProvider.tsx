@@ -1,5 +1,4 @@
 import { stopSavers } from "@/breast/autosave";
-import { clearDrafts } from "@/breast/drafts";
 import { useEffect, useState, type ReactNode } from "react";
 import axios from "axios";
 import { bindIdp, fetchIdpDetails, http } from "./httpClient";
@@ -11,7 +10,7 @@ import { clearCatchmentCache, clearUserNameCache } from "@/api/impl";
 import { clearCatchment } from "@/api/catchment";
 import { bindEncounterCacheScope, clearEncounterCacheScope } from "@/api/encounters";
 import { clearListStates } from "@/api/listState";
-import { clearReviewDrafts } from "@/forms/reviewDrafts";
+import { forgetUnsentWork } from "./unsentWork";
 
 async function loadMe(): Promise<MeResponse> {
   const response = await http.get<MeResponse>("/me");
@@ -102,11 +101,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearCatchment();
       clearEncounterCacheScope();
       clearListStates(window.sessionStorage); // sessionStorage survives the reload below
-      // Her own unsaved breast forms are dropped on an explicit sign-out (not when a session runs out); the header has
-      // warned her first. A colleague's on the same computer stay for that colleague.
+      // Answers Avni does not have go on an explicit sign-out, not when a session runs out. The button has asked first.
       stopSavers(); // the form still on the screen must not write its copy again
-      clearDrafts(window.localStorage, { orgId: state.user.organisationId, userUuid: state.user.userUUID ?? "" });
-      clearReviewDrafts(window.sessionStorage); // a review's unsent answers are not the next sign-in's (FW11)
+      forgetUnsentWork(window.localStorage, window.sessionStorage, state.user);
       await state.idp.signOut();
       setState({ status: "loading" });
       window.location.reload();

@@ -7,8 +7,9 @@ import { allElements } from "@/forms/engine/formDef";
 import type { FormView } from "@/forms/engine/formState";
 import { createAutosave, type AutosaveState, type SaveOutcome, type Saver } from "./autosave";
 import { CLINICIAN_FORM_KEYS, type ClinicianFormKey } from "./breastConcepts";
+import { caseIdOf } from "./breastList";
 import { takeUpCopies } from "./copies";
-import { deleteDraft, loadDraft, markSent, sameAnswers, saveDraft, settleSent, type DraftScope } from "./drafts";
+import { deleteDraft, loadDraft, markSent, sameAnswers, saveDraft, settleSent, type About, type DraftScope } from "./drafts";
 import type { Sent } from "./lostReply";
 import { submitClinicianForm, wasSubmitted, type SubmitDeps, type SubmitResult } from "./submit";
 import { versionOf } from "./version";
@@ -55,6 +56,8 @@ export interface CaseSaves extends Saver {
 
 const isSubmitted = (woman: WomanCase, form: ClinicianFormKey): boolean => wasSubmitted({ formKey: form, existing: woman.submitted[form] });
 
+const about = (woman: WomanCase, form: ClinicianFormKey): About => ({ caseId: caseIdOf(woman.screening), update: isSubmitted(woman, form) });
+
 /** The places the form's hospital questions offer. */
 const placeUuids = (woman: WomanCase, form: ClinicianFormKey): Set<string> =>
   new Set(
@@ -84,7 +87,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     if (only) unsaved.add(form);
     else unsaved.delete(form);
     if (forgotten) return { unsaved: only, kept: false };
-    if (only) return { unsaved: true, kept: saveDraft(storage, scope, of.screening.ID, form, view.kept, versionOf(of.submitted[form])) };
+    if (only) return { unsaved: true, kept: saveDraft(storage, scope, of.screening.ID, form, view.kept, versionOf(of.submitted[form]), about(of, form)) };
     deleteDraft(storage, scope, of.screening.ID, form);
     return { unsaved: false, kept: false };
   };
@@ -121,7 +124,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
         onSending: (sent) => {
           if (!stands()) return;
           unsure[form] = sent;
-          markSent(...copy, basedOn, sent);
+          markSent(...copy, basedOn, sent, about(from, form));
         },
         adopt: (visit) => {
           basedOn = versionOf(visit);

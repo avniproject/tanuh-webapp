@@ -14,5 +14,13 @@ export function signInEnded(err: unknown): boolean {
   return err instanceof SignInEnded || (err as { response?: { status?: number } } | null)?.response?.status === 401;
 }
 
+/** Whether there is no sign-in left to save anything with. Without a connection it cannot be told, and the answer is no. */
+export async function noSignInLeft(idp: { getToken: () => Promise<string> }): Promise<boolean> {
+  return idp.getToken().then(
+    () => false,
+    (err: unknown) => err instanceof Error && NO_TOKEN.has(err.message),
+  );
+}
+
 /** The line for a page that could not load because the sign-in ended. A reload keeps unsaved forms; Sign out does not. */
 export const SIGN_IN_ENDED = "Your sign-in has ended. Reload this page and sign in again. Do not use Sign out: it deletes forms not yet saved.";

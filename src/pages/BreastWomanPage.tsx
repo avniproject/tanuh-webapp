@@ -20,7 +20,7 @@ import {
   SELF_EXAM_VIDEO_QUESTION,
   type ClinicianFormKey,
 } from "@/breast/breastConcepts";
-import { placeName, referredForCare, riskClassOf, type FormStatus } from "@/breast/breastList";
+import { caseIdOf, placeName, referredForCare, riskClassOf, type FormStatus } from "@/breast/breastList";
 import {
   caseNotes,
   closingNote,
@@ -288,10 +288,8 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   }
 
   const obs = woman.screening.observations ?? {};
-  const encounterId = typeof obs[BREAST_OBS.encounterId] === "string" ? (obs[BREAST_OBS.encounterId] as string) : "";
-  // The screening's own number in full, as the list shows it (the oral screens' Case ID).
-  // The screening's own number; none is recorded on some, and an internal id is not shown in its place.
-  const caseId = encounterId || null;
+  // The screening's own number in full, as the list shows it. None is recorded on some, and an internal id is not shown in its place.
+  const caseId = caseIdOf(woman.screening);
   // Unsaved changes on any of the three forms (a file added to a submitted Imaging & reports form
   // included): marking the case complete would close it without them, so it waits for a save first.
   const copyOf = (k: ClinicianFormKey) => loadDraft(window.localStorage, scope, screeningUuid, k);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { clearReviewDrafts, reviewDraftKey } from "./reviewDrafts";
+import { clearReviewDrafts, keepReviewDraft, loadReviewDraft, reviewDraftKey } from "./reviewDrafts";
+import { emptyForm } from "./reviewPhotos";
 
 function fakeStorage(entries: Record<string, string>) {
   const m = new Map(Object.entries(entries));
@@ -20,6 +21,17 @@ describe("review drafts", () => {
   it("are keyed by the review, or by the screening on a case page", () => {
     expect(reviewDraftKey({ encounterUuid: "r1" })).toBe("review-form:r1");
     expect(reviewDraftKey({ screeningUuid: "s1" })).toBe("review-form:case:s1");
+  });
+
+  it("come back as they were filled in, those kept before the case was noted beside them too", () => {
+    const s = fakeStorage({});
+    const form = { ...emptyForm, photoVerdicts: { 1: "Suspicious" }, notes: "Ulcer." };
+    keepReviewDraft(s, "review-form:r1", form, "P1OCS001");
+    expect(loadReviewDraft(s, "review-form:r1")).toEqual(form);
+    s.setItem("review-form:r2", JSON.stringify(form));
+    expect(loadReviewDraft(s, "review-form:r2")).toEqual(form);
+    s.setItem("review-form:r3", "{not json");
+    expect([loadReviewDraft(s, "review-form:r3"), loadReviewDraft(s, "review-form:r4")]).toEqual([null, null]);
   });
 
   it("are all cleared on sign-out, and nothing else is", () => {
