@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EncounterApiResponse } from "@/api/types";
+import { memoryStorage } from "./__fixtures__/memoryStorage";
 import {
   clearDrafts,
   deleteDraft,
@@ -7,26 +8,15 @@ import {
   draftMarks,
   keptDrafts,
   loadDraft,
+  markSent,
   restorableDraft,
   sameAnswers,
   saveDraft,
+  settleSent,
   type DraftScope,
 } from "./drafts";
 import { versionOf } from "./version";
 
-function memoryStorage(): Storage {
-  const map = new Map<string, string>();
-  return {
-    get length() {
-      return map.size;
-    },
-    clear: () => map.clear(),
-    getItem: (k) => map.get(k) ?? null,
-    key: (i) => [...map.keys()][i] ?? null,
-    removeItem: (k) => void map.delete(k),
-    setItem: (k, v) => void map.set(k, v),
-  };
-}
 const me: DraftScope = { orgId: 1071, userUuid: "dr-a" };
 const other: DraftScope = { orgId: 1071, userUuid: "dr-b" };
 
@@ -153,6 +143,73 @@ describe("a browser copy of a saved form", () => {
     // Begun on a saved form that was then voided: nothing it was based on exists any more.
     const kept = { answers: { a: "x" }, savedAt: "2026-12-07T10:05:00.000Z", basedOn: "2026-12-07T10:00:00.000Z" };
     expect(restorableDraft(kept, null)).toBeNull();
+  });
+});
+
+// 22 Dec 2026: a save whose answer was lost, and the page reloaded before it was known whether it had gone in.
+describe("a copy of a form that was sent without an answer", () => {
+  const sent = { answers: { c1: "a1" }, observations: { "PS Biopsy status": "Not advised" } };
+  const avniHolds = (observations: Record<string, unknown>, at = "2026-12-22T10:00:05.000Z") =>
+    ({ ID: "v", "Encounter type": "Breast Imaging and Reports", "Encounter date time": at, observations, audit: { "Last modified at": at } }) as unknown as EncounterApiResponse;
+  const copy = (s: Storage) => loadDraft(s, me, "scr-1", "imaging");
+  const V0 = "2026-12-22T10:00:00.000Z";
+
+  it("keeps what was sent through later changes, and until Avni holds another version", () => {
+    const s = memoryStorage();
+    saveDraft(s, me, "scr-1", "imaging", { c1: "a1" }, V0);
+    markSent(s, me, "scr-1", "imaging", V0, sent);
+    saveDraft(s, me, "scr-1", "imaging", { c1: "a2" }, V0);
+    expect(copy(s)).toMatchObject({ answers: { c1: "a2" }, basedOn: V0, sent });
+    saveDraft(s, me, "scr-1", "imaging", { c1: "a2" }, "2026-12-22T10:00:05.000Z");
+    expect(copy(s)).not.toHaveProperty("sent");
+  });
+
+  it("is made when none was kept, and stays while its answers are empty: Avni may still get what was sent", () => {
+    const s = memoryStorage();
+    markSent(s, me, "scr-1", "imaging", null, sent);
+    expect(copy(s)).toMatchObject({ answers: { c1: "a1" }, basedOn: null, sent });
+    saveDraft(s, me, "scr-1", "imaging", { c1: "" }, null);
+    expect(copy(s)).toMatchObject({ sent });
+  });
+
+  it("is an ordinary copy again once the answer is known, and goes if nothing is left on it", () => {
+    const s = memoryStorage();
+    saveDraft(s, me, "scr-1", "imaging", { c1: "a2" }, V0);
+    markSent(s, me, "scr-1", "imaging", V0, sent);
+    markSent(s, me, "scr-1", "imaging", V0, null);
+    expect(copy(s)).toMatchObject({ answers: { c1: "a2" }, basedOn: V0 });
+    expect(copy(s)).not.toHaveProperty("sent");
+    markSent(s, me, "scr-1", "imaging", V0, sent);
+    saveDraft(s, me, "scr-1", "imaging", {}, V0);
+    markSent(s, me, "scr-1", "imaging", V0, null);
+    expect(copy(s)).toBeNull();
+    markSent(s, me, "scr-1", "imaging", V0, null); // nothing kept: nothing made
+    expect(copy(s)).toBeNull();
+  });
+
+  it("goes on from the saved form when Avni turns out to hold what was sent, with what was typed since", () => {
+    const s = memoryStorage();
+    markSent(s, me, "scr-1", "imaging", null, sent);
+    saveDraft(s, me, "scr-1", "imaging", { c1: "a1", c2: "typed since" }, null);
+    const mine = avniHolds({ "PS Biopsy status": "Not advised" });
+    expect(restorableDraft(copy(s), mine)).toBeNull();
+    settleSent(s, me, "scr-1", "imaging", mine);
+    expect(restorableDraft(copy(s), mine)).toMatchObject({ answers: { c1: "a1", c2: "typed since" }, basedOn: versionOf(mine) });
+    expect(copy(s)).not.toHaveProperty("sent");
+  });
+
+  it("stays as it is when Avni holds nothing new, or something else", () => {
+    const s = memoryStorage();
+    saveDraft(s, me, "scr-1", "imaging", { c1: "a1" }, V0);
+    markSent(s, me, "scr-1", "imaging", V0, sent);
+    const before = copy(s);
+    settleSent(s, me, "scr-1", "imaging", avniHolds({}, V0));
+    settleSent(s, me, "scr-1", "imaging", null);
+    settleSent(s, me, "scr-1", "imaging", avniHolds({ "PS Biopsy status": "Result available" }));
+    expect(copy(s)).toEqual(before);
+    saveDraft(s, me, "scr-2", "imaging", { c1: "a1" }, V0); // nothing was sent from this one
+    settleSent(s, me, "scr-2", "imaging", avniHolds({}));
+    expect(loadDraft(s, me, "scr-2", "imaging")?.basedOn).toBe(V0);
   });
 });
 

@@ -1,6 +1,9 @@
 // Where a breast case stands, step by step: which step it opens on, which step cards show as done, what the page
-// says above them, and when a submitted form offers Update. Pure, so the page and its tests read the same rules.
+// says above them, where a form says its answers are, and when a submitted form offers Update. Pure, so the page and
+// its tests read the same rules.
+import { format } from "date-fns";
 import type { EncounterApiResponse } from "@/api/types";
+import type { AutosaveState } from "./autosave";
 import { CASE_OBS, CLINICIAN_FORM_KEYS, FORM_STATUS_OBS, type ClinicianFormKey } from "./breastConcepts";
 import { savedStatus, type EarlierCase, type FormStatus } from "./breastList";
 import { restorableDraft, type Draft } from "./drafts";
@@ -147,3 +150,53 @@ export function closingNote({ newest, earlierOpen }: { newest: boolean; earlierO
 
 /** A submitted form offers Update only once an answer differs from what was submitted (workbook row 27). */
 export const submitShown = (status: FormStatus, changed: boolean): boolean => status !== "submitted" || changed;
+
+/** What the page knows of how one form's saving stands. */
+interface Saving {
+  form: ClinicianFormKey;
+  status: FormStatus;
+  /** The form's automatic saves, as last told (autosave.ts). */
+  auto: { state: AutosaveState; at: Date; reason?: string } | undefined;
+  /** What was changed on this page since the form was drawn (caseSaves.ts); undefined when nothing was. */
+  changed: { unsaved: boolean; kept: boolean } | undefined;
+}
+
+const when = (iso: string): string => format(new Date(iso), "d MMM yyyy, HH:mm");
+
+/** Where a form's answers are, under its progress bar. `copy`: what this browser keeps of it; `savedOn`: when Avni last saved it. */
+export function savedNote({ form, status, auto, changed, copy, savedOn }: Saving & { copy: Draft | null; savedOn: string | undefined }): string | null {
+  const found = copy && !changed ? when(copy.savedAt) : null; // left from before, not typed on this page
+  if (status === "submitted") {
+    if (!copy) return "Submitted";
+    return found ? `Submitted · unsaved changes from ${found} restored` : "Submitted · unsaved changes kept in this browser until you sign out";
+  }
+  if (form === "clinician" && copy) return `Kept in this browser until you submit${found ? ` · last change ${found}` : ""}`;
+  const here = copy ? " · kept in this browser" : "";
+  switch (auto?.state) {
+    case "waiting":
+      return copy ? "Kept in this browser, not in Avni yet" : "Not saved yet";
+    case "saving":
+      return "Saving the draft to Avni…";
+    case "saved":
+      return `Draft saved to Avni at ${format(auto.at, "HH:mm")}`;
+    case "retry":
+      return `Not saved to Avni yet, trying again soon${here}`;
+    case "refused":
+      return `Not saved to Avni${here}`;
+    case "conflict":
+      return "Not saved to Avni: someone else saved this form";
+  }
+  if (copy) return `Kept in this browser, not in Avni yet${found ? ` · last change ${found}` : ""}`;
+  return savedOn ? `Draft in Avni · last saved ${when(savedOn)}` : null;
+}
+
+/** What has to be said about a form's answers beside that note, or null: that they are not being saved, and why. */
+export function formWarning({ form, status, auto, changed }: Saving): string | null {
+  if (auto?.state === "conflict") {
+    return "Someone else saved this form while you were working on it. Your answers on this page are no longer being saved. Note what you need, then reload the page to carry on from the saved form.";
+  }
+  if (auto?.state === "refused") return auto.reason ?? null;
+  const goesByItself = status !== "submitted" && form !== "clinician";
+  if (goesByItself || !changed?.unsaved || changed.kept) return null;
+  return "This browser could not keep your answers. Submit or update the form before you leave this step, or they are lost.";
+}

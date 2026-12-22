@@ -1,12 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { EncounterApiResponse, SubjectApiResponse } from "@/api/types";
-import riskJson from "@/forms/engine/__fixtures__/breast-cancer-risk-assessment-form.json";
-import screeningJson from "@/forms/engine/__fixtures__/breast-cancer-screening-questionnaire.json";
-import clinicianJson from "@/forms/engine/__fixtures__/breast-clinician-assessment-form.json";
-import imagingJson from "@/forms/engine/__fixtures__/breast-imaging-and-reports-form.json";
-import { allElements, parseForm } from "@/forms/engine/formDef";
+import type { EncounterApiResponse } from "@/api/types";
+import type { Answers } from "@/forms/engine/answers";
 import { isVisible } from "@/forms/engine/ruleRunner";
-import { bookedVisitFor, changedSince, openedView, rulesDate, withFresh, withSaved, type WomanCase } from "./womanCase";
+import { el, given, made, womanWith } from "./__fixtures__/womanCase";
+import { allInAvni, bookedVisitFor, changedSince, openedView, rulesDate, viewOf, withFresh, withSaved, type WomanCase } from "./womanCase";
 
 // Mark case complete reads the case again first: it must not complete a case a colleague has changed
 // since this page was opened (a biopsy marked as advised keeps the case open).
@@ -130,31 +127,13 @@ describe("bookedVisitFor", () => {
 
 // The form as the page opens it, by which a change, an unsent copy and an automatic save are judged.
 describe("openedView", () => {
-  const forms = { screening: parseForm(screeningJson), assessment: parseForm(riskJson), imaging: parseForm(imagingJson), clinician: parseForm(clinicianJson) };
-  const el = (form: keyof typeof forms, name: string) => allElements(forms[form]).find((e) => e.concept.name === name)!;
-  const made = (ID: string, type: string, on: string, observations: Record<string, unknown>) =>
-    ({ ID, "Encounter type": type, "Encounter date time": on, "Cancel date time": null, observations }) as unknown as EncounterApiResponse;
-  const screening = (observations: Record<string, unknown>) => made("s", "Breast Cancer Screening", "2026-12-01T05:00:00.000Z", observations);
-  const assessment = made("a", "Breast Cancer Risk Assessment", "2026-12-02T05:00:00.000Z", { "PS Height cm": 158, "PS Age at PCOS diagnosis years": 24 });
-  const woman = (s: EncounterApiResponse, a: EncounterApiResponse | null): WomanCase => ({
-    screening: s,
-    subject: { ID: "w", observations: { Gender: "Female", "Date of birth": "1980-01-01" } } as unknown as SubjectApiResponse,
-    forms,
-    visits: { screening: [s], assessment: a ? [a] : [], imaging: [], clinician: [] },
-    submitted: { assessment: a, imaging: null, clinician: null },
-    booked: { assessment: null, imaging: null, clinician: null },
-    nextReferralAt: null,
-    earlier: [],
-    newerScreening: false,
-    placesOf: () => [{ uuid: "h1", name: "Devanahalli MC", type: "Mammography Centre" }],
-    placesFailed: false,
-  });
+  const assessment = made("assessment", "a", "2026-12-02T05:00:00.000Z", { "PS Height cm": 158, "PS Age at PCOS diagnosis years": 24 });
   const [height, pcosAge, institution] = ["PS Height cm", "PS Age at PCOS diagnosis years", "PS Institution"].map((n) => el("assessment", n));
 
   it("reads the saved answers by the rules as they stand now, and keeps the ones the screening has closed since", () => {
-    const yes = openedView(woman(screening({ "PS PCOS diagnosed": "Yes" }), assessment), "assessment");
+    const yes = openedView(womanWith({ "PS PCOS diagnosed": "Yes" }, { assessment }), "assessment");
     expect(yes.answers).toMatchObject({ [height.concept.uuid]: 158, [pcosAge.concept.uuid]: 24 });
-    const no = openedView(woman(screening({ "PS PCOS diagnosed": "No" }), assessment), "assessment");
+    const no = openedView(womanWith({ "PS PCOS diagnosed": "No" }, { assessment }), "assessment");
     expect(isVisible(no.statuses, pcosAge)).toBe(false);
     expect(no.answers[pcosAge.concept.uuid]).toBeUndefined();
     expect(no.kept[pcosAge.concept.uuid]).toBe(24);
@@ -162,18 +141,45 @@ describe("openedView", () => {
 
   // Read as of the form's own date, the rules would not see such a screening, and the answers it opens would be hidden.
   it("shows the answers the screening opens also when its date was corrected to one after the form's", () => {
-    const moved = { ...screening({ "PS PCOS diagnosed": "Yes" }), "Encounter date time": "2026-12-05T05:00:00.000Z" };
-    expect(openedView(woman(moved, assessment), "assessment").answers[pcosAge.concept.uuid]).toBe(24);
+    const moved = womanWith({ "PS PCOS diagnosed": "Yes" }, { assessment }, "2026-12-05T05:00:00.000Z");
+    expect(openedView(moved, "assessment").answers[pcosAge.concept.uuid]).toBe(24);
   });
 
   it("starts a form never saved with the only hospital of the area filled in", () => {
-    expect(openedView(woman(screening({}), null), "assessment").answers[institution.concept.uuid]).toBe("h1");
+    expect(openedView(womanWith({}), "assessment").answers[institution.concept.uuid]).toBe("h1");
   });
 
   it("is worked out once for each reading of the case, and again after a save", () => {
-    const w = woman(screening({}), assessment);
+    const w = womanWith({}, { assessment });
     expect(openedView(w, "assessment")).toBe(openedView(w, "assessment"));
     const later = withSaved(w, "assessment", { ...assessment, observations: { "PS Height cm": 160 } });
     expect(openedView(later, "assessment").answers[height.concept.uuid]).toBe(160);
+  });
+});
+
+// By this a copy is kept in the browser or goes, and signing out warns of it or not.
+describe("allInAvni: whether a form as it stands holds nothing that is only here", () => {
+  const assessment = made("assessment", "a", "2026-12-02T05:00:00.000Z", { "PS Height cm": 158, "PS Institution": { "Mammography Centre": "Devanahalli MC", Taluk: "Devanahalli" } });
+  const woman = womanWith({}, { assessment });
+  const saved = openedView(woman, "assessment").kept;
+  const says = (answers: Answers, sent?: boolean) => allInAvni(woman, "assessment", viewOf(woman, "assessment", { ...saved, ...answers }), sent);
+
+  it("is so while no answer differs from what is saved", () => {
+    expect(says({})).toBe(true);
+    expect(says(given("assessment", "PS Height cm", 160))).toBe(false);
+    expect(says(given("assessment", "PS Height cm", 160), true)).toBe(true); // just sent
+  });
+
+  // A hospital is picked by its id, and Avni answers with its name.
+  it("takes the hospital picked for the one that is saved, if they are the same", () => {
+    expect(says(given("assessment", "PS Institution", "h1"))).toBe(true);
+    expect(says(given("assessment", "PS Institution", "h2"))).toBe(false);
+  });
+
+  it("is not so while a file or a result is held only here, under a question that is hidden now", () => {
+    const imaging = womanWith({}, { imaging: made("imaging", "i", "2026-12-02T05:00:00.000Z", { "PS Imaging performed": "Ultrasound" }) });
+    const view = viewOf(imaging, "imaging", { ...openedView(imaging, "imaging").kept, ...given("imaging", "PS Left CC mammogram DICOM", ["https://b/1.dcm"]) });
+    expect(allInAvni(imaging, "imaging", view)).toBe(false);
+    expect(allInAvni(imaging, "imaging", view, true)).toBe(false);
   });
 });

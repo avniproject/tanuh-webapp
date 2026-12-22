@@ -7,6 +7,7 @@ import clinicianJson from "@/forms/engine/__fixtures__/breast-clinician-assessme
 import imagingJson from "@/forms/engine/__fixtures__/breast-imaging-and-reports-form.json";
 import { allElements, parseForm, type FormDef } from "@/forms/engine/formDef";
 import { evaluate, type FormView } from "@/forms/engine/formState";
+import { answered, fakeAvni, lostReply as lost } from "./__fixtures__/fakeAvni";
 import { BREAST_VISITS, type ClinicianFormKey } from "./breastConcepts";
 import { buildSubmission, completeFailure, submitClinicianForm, type SubmitDeps, type SubmitInput } from "./submit";
 
@@ -51,6 +52,7 @@ const input = (over: Partial<SubmitInput> = {}): SubmitInput => ({
   loaded: { answers: {}, unmapped: new Set<string>() },
   saved: null,
   now,
+  me: "dr.one",
   ...over,
 });
 
@@ -159,27 +161,15 @@ const deps = (over: Partial<SubmitDeps> = {}, ...held: EncounterApiResponse[]): 
   patch: vi.fn().mockResolvedValue(enc({ ID: "saved" })),
   visitsNow: vi.fn((of: ClinicianFormKey) => Promise.resolve(held.filter((v) => v["Encounter type"] === BREAST_VISITS[of].name))),
   schedule: vi.fn().mockResolvedValue(undefined),
+  adopt: vi.fn(() => ({ loaded: { answers: {}, unmapped: new Set<string>() }, saved: null })),
   onSaved: vi.fn(),
   ...over,
 });
 
-/** The same, and a save changes what it holds, as Avni does it: a visit of a reference it has is replaced, a partial update is merged. */
+/** The same, and a save changes what it holds, as Avni does it. */
 const avni = (...visits: EncounterApiResponse[]) => {
-  const held = [...visits];
-  let saves = 0;
-  const modified = () => ({ "Last modified at": `2026-12-22T10:00:0${++saves}.000Z`, "Last modified by": "dr.b" });
-  const patch = vi.fn(async (uuid: string, { observations, ...rest }: Parameters<SubmitDeps["patch"]>[1]) => {
-    const at = held.findIndex((v) => v.ID === uuid);
-    held[at] = { ...held[at], ...rest, observations: { ...held[at].observations, ...observations }, audit: modified() };
-    return held[at];
-  });
-  const create = vi.fn(async (body: Parameters<SubmitDeps["create"]>[0]) => {
-    const saved = enc({ ...(body as Partial<EncounterApiResponse>), ID: `new-${saves + 1}`, audit: modified() });
-    held.push(saved);
-    return saved;
-  });
-  const visitsNow = vi.fn((of: ClinicianFormKey) => Promise.resolve(held.filter((v) => v["Encounter type"] === BREAST_VISITS[of].name)));
-  return { held, deps: deps({ patch, create, visitsNow }) };
+  const { held, ...saving } = fakeAvni(visits);
+  return { held, deps: deps(saving) };
 };
 
 describe("submitClinicianForm", () => {
@@ -199,7 +189,7 @@ describe("submitClinicianForm", () => {
     expect(result).toEqual({
       ok: false,
       stale: true,
-      message: "This form was saved by someone else, or in another tab, after you opened this page. Your answers were not saved and are no longer shown. The page now shows what is saved; enter your changes again.",
+      message: "This form was saved by someone else after you opened this page. Nothing was saved. The page now shows what is saved; make your change again.",
     });
     expect(d.create).not.toHaveBeenCalled();
     expect(d.onSaved).not.toHaveBeenCalled();
@@ -216,7 +206,7 @@ describe("submitClinicianForm", () => {
   it("keeps the draft and says why when the save fails, so the clinician can try again", async () => {
     const d = deps({ create: vi.fn().mockRejectedValue(Object.assign(new Error("Network Error"), { isAxiosError: true })) });
     const result = await submitClinicianForm(input(), d);
-    expect(result).toEqual({ ok: false, message: "No connection: the form was not saved. Your changes are kept in this browser; try again." });
+    expect(result).toMatchObject({ ok: false, retry: true, message: "No connection: the form was not saved. Your changes are kept in this browser; try again." });
     expect(d.onSaved).not.toHaveBeenCalled();
   });
 
@@ -324,7 +314,7 @@ describe("drafts kept in Avni", () => {
     expect(await submitClinicianForm(input({ existing: opened }), d)).toEqual({
       ok: false,
       stale: true,
-      message: "This form was changed by radiology.desk after you opened this page. Nothing was saved. The page now shows what is saved; make your change again.",
+      message: "This form was saved by radiology.desk after you opened this page. Nothing was saved. The page now shows what is saved; make your change again.",
     });
     expect(d.patch).not.toHaveBeenCalled();
   });
@@ -334,7 +324,7 @@ describe("drafts kept in Avni", () => {
     expect(await submitClinicianForm(input({ existing: saved({}) }), d)).toEqual({
       ok: false,
       stale: true,
-      message: "This form was deleted after you opened this page. Nothing was saved. The page now shows what is saved; make your change again.",
+      message: "This form was removed after you opened this page. Nothing was saved. The page now shows what is saved; make your change again.",
     });
     expect(d.patch).not.toHaveBeenCalled();
     expect(d.create).not.toHaveBeenCalled();
@@ -524,7 +514,6 @@ describe("an update to a case marked complete", () => {
     held: [imagingVisit(from), review],
   });
   const patched = (d: SubmitDeps) => vi.mocked(d.patch).mock.calls.map(([uuid, body]) => [uuid, body.observations["PS Case status"]]);
-  const refused = (status: number) => Object.assign(new Error(String(status)), { isAxiosError: true, response: { status, data: "" } });
 
   it("opens the case first, then saves the biopsy that is now advised", async () => {
     const { d, result } = await save(imagingUpdate(NOT_ADVISED, ADVISED, reviewVisit("Benign")));
@@ -591,14 +580,14 @@ describe("an update to a case marked complete", () => {
   });
 
   it("saves nothing when the case could not be opened, so the two never disagree", async () => {
-    const { d, result } = await save(imagingUpdate(ADVISED, RESULT, reviewVisit("Benign")), { patch: vi.fn().mockRejectedValueOnce(refused(502)) });
+    const { d, result } = await save(imagingUpdate(ADVISED, RESULT, reviewVisit("Benign")), { patch: vi.fn().mockRejectedValueOnce(answered(502)) });
     expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/^The form was not saved/) });
     expect(d.patch).toHaveBeenCalledTimes(1);
     expect(d.onSaved).not.toHaveBeenCalled();
   });
 
   it("says the form was not saved when only the second save fails: the case is left open, never closed", async () => {
-    const patch = vi.fn().mockResolvedValueOnce(enc({ ID: "rev" })).mockRejectedValueOnce(refused(502));
+    const patch = vi.fn().mockResolvedValueOnce(enc({ ID: "rev" })).mockRejectedValueOnce(answered(502));
     const { d, result } = await save(imagingUpdate(ADVISED, RESULT, reviewVisit("Benign")), { patch });
     expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/^The form was not saved/) });
     expect(patched(d)).toEqual([["rev", "Open"], ["img", undefined]]);
@@ -606,7 +595,7 @@ describe("an update to a case marked complete", () => {
   });
 
   it("still saves the form for an account that may not edit the review, and says who has to look", async () => {
-    const noRight = () => vi.fn().mockRejectedValueOnce(refused(403)).mockResolvedValue(enc({ ID: "img" }));
+    const noRight = () => vi.fn().mockRejectedValueOnce(answered(403)).mockResolvedValue(enc({ ID: "img" }));
     const settling = await save(imagingUpdate(ADVISED, RESULT, reviewVisit("Benign")), { patch: noRight() });
     expect(settling.result).toEqual({
       ok: true,
@@ -712,8 +701,8 @@ describe("answers a save would take off the case", () => {
   });
 
   it("stay in Avni at an automatic save, which nobody pressed a button for", async () => {
-    const d = deps({}, existing("Draft"));
-    expect(await submitClinicianForm(changed("Draft", { mode: "draft" }), d)).toEqual({ ok: true, warning: null });
+    const { deps: d } = avni(existing("Draft"));
+    expect((await submitClinicianForm(changed("Draft", { mode: "draft" }), d)).ok).toBe(true);
     expect(vi.mocked(d.patch).mock.calls[0][1].observations).toEqual({
       "Encounter ID": "P4001BIR001",
       "PS Imaging form status": "Draft",
@@ -800,7 +789,7 @@ describe("a clinician review, and the imaging results it was made on", () => {
       audit: { "Last modified at": at, "Last modified by": by },
     });
   const submitWith = async (now: EncounterApiResponse | null, over: Partial<SubmitInput> = {}) => {
-    const d = deps({}, ...[now, over.existing].filter((v) => !!v));
+    const { deps: d } = avni(...[now, over.existing].filter((v) => !!v));
     return { d, result: await submitClinicianForm(input({ imagingVisit: results(), ...over }), d) };
   };
 
@@ -829,8 +818,7 @@ describe("a clinician review, and the imaging results it was made on", () => {
   });
 
   it("is not saved when the results could not be read again", async () => {
-    const lost = Object.assign(new Error("Network Error"), { isAxiosError: true });
-    const d = deps({ visitsNow: vi.fn((of) => (of === "imaging" ? Promise.reject(lost) : Promise.resolve([]))) });
+    const d = deps({ visitsNow: vi.fn((of) => (of === "imaging" ? Promise.reject(lost()) : Promise.resolve([]))) });
     const result = await submitClinicianForm(input({ imagingVisit: results() }), d);
     expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/^No connection: the form was not saved/) });
     expect(d.create).not.toHaveBeenCalled();
@@ -845,6 +833,253 @@ describe("a clinician review, and the imaging results it was made on", () => {
       expect(result.ok).toBe(true);
       expect(d.visitsNow).not.toHaveBeenCalledWith("imaging");
     }
+  });
+});
+
+const NOT_SAVED = "No connection: the form was not saved. Your changes are kept in this browser; try again.";
+
+// 22 Dec 2026: after a lost reply the page took its own save for somebody else's, and dropped what was typed next.
+describe("a save that got no clear answer", () => {
+  const UNCONFIRMED = {
+    ok: false,
+    retry: true,
+    unsure: true,
+    message:
+      "We could not confirm the save, because the connection dropped. Your answers are kept in this browser. Try again once you are connected; nothing is saved twice.",
+  };
+  const opened = enc({
+    ID: "f",
+    "External ID": "breast-clinician-scr-1",
+    "Encounter date time": "2026-11-22T00:00:00.000Z",
+    observations: { "PS Clinician form status": "Draft", "PS Clinician case notes": "Old" },
+    audit: { "Last modified at": "2026-11-22T00:00:00.000Z", "Last modified by": "dr.one" },
+  });
+  const more = viewOf({ ...view.answers, [notes.concept.uuid]: "Seen today, and again." });
+
+  /** An Avni that loses its answer to every save: after taking it in, unless told not to. `back`: the same one, answering again. */
+  function losing(before: EncounterApiResponse | null, { saves = true, staysDown = false, error = lost() as Error } = {}) {
+    const back = avni(...(before ? [before] : []));
+    // What was sent, as the page reads it back.
+    back.deps.adopt = vi.fn(() => ({ loaded: { answers: view.answers, unmapped: new Set<string>() }, saved: view }));
+    let down = false;
+    const lose = <A extends unknown[]>(save: (...args: A) => Promise<EncounterApiResponse>) =>
+      vi.fn(async (...args: A): Promise<EncounterApiResponse> => {
+        if (saves) await save(...args);
+        down = staysDown;
+        throw error;
+      });
+    const visitsNow = vi.fn((of: ClinicianFormKey) => (down ? Promise.reject(lost()) : back.deps.visitsNow(of)));
+    const [create, patch] = [back.deps.create, back.deps.patch];
+    return { held: back.held, back: back.deps, deps: { ...back.deps, create: lose(create), patch: lose(patch), visitsNow } };
+  }
+  /** A first try whose answer is lost, with no connection after it: what the page knows of it then, and Avni once it can be reached again. */
+  async function firstTry(over: Partial<SubmitInput>, { saves = true } = {}) {
+    const { held, back, deps: d } = losing(over.existing ?? null, { saves, staysDown: true });
+    let sent: SubmitInput["unsure"];
+    const result = await submitClinicianForm(input(over), { ...d, onSending: (s) => (sent = s) });
+    for (const save of [back.create, back.patch]) vi.mocked(save).mockClear();
+    return { result, sent, held, offline: d, back };
+  }
+
+  it("is found in Avni, and counts as saved: the visit that follows is still booked", async () => {
+    const { deps: d } = losing(null);
+    expect(await submitClinicianForm(input({ formKey: "assessment" }), d)).toEqual({ ok: true, warning: null });
+    expect(d.create).toHaveBeenCalledTimes(1);
+    expect(d.onSaved).toHaveBeenCalledTimes(1);
+    expect(d.schedule).toHaveBeenCalledTimes(1);
+  });
+
+  it("is found as well after a fault at Avni's end", async () => {
+    expect(await submitClinicianForm(input({ existing: opened }), losing(opened, { error: answered(504) }).deps)).toEqual({ ok: true, warning: null });
+  });
+
+  it("is not saved when Avni still has what it had, but may yet arrive", async () => {
+    const { deps: d } = losing(opened, { saves: false });
+    expect(await submitClinicianForm(input({ existing: opened }), d)).toEqual({ ok: false, retry: true, unsure: true, message: NOT_SAVED });
+    expect(d.onSaved).not.toHaveBeenCalled();
+  });
+
+  it("is said to be unconfirmed when the form cannot be read again either, and stays so while it cannot", async () => {
+    const { result, sent, offline } = await firstTry({});
+    expect(result).toEqual(UNCONFIRMED);
+    expect(await submitClinicianForm(input({ unsure: sent }), offline)).toEqual(UNCONFIRMED);
+    expect(offline.create).toHaveBeenCalledTimes(1); // the first try's: nothing went this time
+  });
+
+  it("is not taken for this page's own when somebody else has saved the form meanwhile", async () => {
+    const { held, deps: d } = losing(opened);
+    d.patch = vi.fn(() => {
+      held[0] = { ...opened, observations: { "PS Clinician case notes": "Hers" }, audit: { "Last modified at": "2026-11-23T08:00:01.000Z", "Last modified by": "dr.two" } };
+      return Promise.reject(lost());
+    });
+    const result = await submitClinicianForm(input({ existing: opened }), d);
+    expect(result).toMatchObject({ ok: false, stale: true, message: expect.stringContaining("saved by dr.two") });
+    expect(result).not.toHaveProperty("unsure");
+  });
+
+  it("tells the page what is about to go, so that a reload in between knows of it", async () => {
+    const { deps: d } = avni(opened);
+    d.onSending = vi.fn();
+    await submitClinicianForm(input({ existing: opened }), d);
+    expect(d.onSending).toHaveBeenCalledWith({
+      answers: view.kept,
+      observations: {
+        "Encounter ID": "P4001BCL001",
+        "PS Clinician form status": "Submitted",
+        "PS Clinician risk classification": classification.concept.answers[0].name,
+        "PS Clinician case notes": "Seen today.",
+      },
+    });
+    expect(vi.mocked(d.onSending).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(d.patch).mock.invocationCallOrder[0]);
+  });
+
+  it("is found at the next try, and not sent again when nothing was typed since", async () => {
+    const { sent, held, back } = await firstTry({ formKey: "assessment" });
+    expect(await submitClinicianForm(input({ formKey: "assessment", unsure: sent }), back)).toEqual({ ok: true, warning: null });
+    for (const save of [back.create, back.patch]) expect(save).not.toHaveBeenCalled();
+    expect(back.adopt).toHaveBeenCalledWith(held[0]);
+    expect(back.onSaved).toHaveBeenCalledTimes(1);
+    expect(back.schedule).toHaveBeenCalledTimes(1);
+  });
+
+  it("is built on at the next try, when more was typed since", async () => {
+    const { sent, held, back } = await firstTry({ mode: "draft" });
+    expect(await submitClinicianForm(input({ mode: "draft", view: more, unsure: sent }), back)).toEqual({ ok: true, warning: null, draft: held[0] });
+    expect(vi.mocked(back.patch).mock.calls.map(([uuid, body]) => [uuid, body.observations])).toEqual([
+      ["new-1", { "Encounter ID": "P4001BCL001", "PS Clinician form status": "Draft", "PS Clinician case notes": "Seen today, and again." }],
+    ]);
+    expect(back.create).not.toHaveBeenCalled();
+  });
+
+  it("does not stop the submit that follows an automatic save", async () => {
+    const { sent, held, back } = await firstTry({ mode: "draft" });
+    expect(await submitClinicianForm(input({ unsure: sent }), back)).toEqual({ ok: true, warning: null });
+    expect(held.map((v) => v.observations?.["PS Clinician form status"])).toEqual(["Submitted"]);
+  });
+
+  // A half-made edit is never written into a form that counts as submitted: it waits for Update.
+  it("of a submit, is found by the automatic save after it, which writes nothing over it and books the visit that follows", async () => {
+    const { sent, held, back } = await firstTry({ formKey: "assessment" });
+    const result = await submitClinicianForm(input({ formKey: "assessment", mode: "draft", view: more, unsure: sent }), back);
+    expect(result).toEqual({ ok: true, warning: null, arrived: true });
+    for (const save of [back.create, back.patch]) expect(save).not.toHaveBeenCalled();
+    expect(back.adopt).toHaveBeenCalledWith(held[0]);
+    expect(back.schedule).toHaveBeenCalledTimes(1);
+  });
+
+  it("is still this page's when the app wrote the case's status on the review since", async () => {
+    const { sent, held, back } = await firstTry({ existing: opened });
+    held[0] = { ...held[0], observations: { ...held[0].observations, "PS Case status": "Open" }, audit: { "Last modified at": "2026-11-23T09:00:00.000Z", "Last modified by": "radiology.desk" } };
+    expect(await submitClinicianForm(input({ existing: opened, unsure: sent }), back)).toEqual({ ok: true, warning: null });
+  });
+
+  it("is not claimed when the same login has saved something else meanwhile, in another window", async () => {
+    const { sent, held, back } = await firstTry({ existing: opened }, { saves: false });
+    held[0] = { ...opened, observations: { ...opened.observations, "PS Clinician case notes": "From the other window" }, audit: { "Last modified at": "2026-11-23T08:00:05.000Z", "Last modified by": "dr.one" } };
+    const result = await submitClinicianForm(input({ existing: opened, unsure: sent }), back);
+    expect(result).toMatchObject({ ok: false, stale: true, message: expect.stringContaining("saved under your own login") });
+    expect(back.patch).not.toHaveBeenCalled();
+  });
+
+  it("stays in doubt when the next try asks something first, or finds other imaging results, and sends nothing", async () => {
+    const { sent, held, back } = await firstTry({ existing: opened }, { saves: false });
+    held.push(enc({ ID: "img", "Encounter type": "Breast Imaging and Reports", "Encounter date time": "2026-11-21T09:00:00.000Z", observations: { "PS Mammogram BI-RADS": "BI-RADS 4" } }));
+    expect(await submitClinicianForm(input({ existing: opened, unsure: sent }), back)).toMatchObject({ ok: false, unsure: true, imagingNow: held[1] });
+  });
+});
+
+// The next automatic save, or the submit, has to build on the version this one got, and Avni's answer to a save does not carry it.
+describe("an automatic save", () => {
+  const draft = (over: Partial<SubmitInput> = {}) => input({ formKey: "assessment", mode: "draft", ...over });
+
+  it("hands back the form as Avni holds it now", async () => {
+    const { held, deps: d } = avni();
+    expect(await submitClinicianForm(draft(), d)).toEqual({ ok: true, warning: null, draft: held[0] });
+  });
+
+  it("is not confirmed when that version cannot be read, or Avni does not list the form", async () => {
+    for (const again of [() => Promise.reject(lost()), () => Promise.resolve([])]) {
+      const { deps: d } = avni();
+      d.visitsNow = vi.fn().mockResolvedValueOnce([]).mockImplementation(again);
+      expect(await submitClinicianForm(draft(), d)).toMatchObject({ ok: false, retry: true, unsure: true });
+      expect(d.onSaved).not.toHaveBeenCalled();
+    }
+  });
+
+  it("is not built on when a colleague saved the form before it was read again", async () => {
+    const { held, deps: d } = avni();
+    const create = d.create;
+    d.create = vi.fn(async (body) => {
+      const mine = await create(body);
+      held[0] = { ...held[0], observations: { ...held[0].observations, "PS Clinician case notes": "Hers" }, audit: { "Last modified at": "2026-12-22T10:00:09.000Z", "Last modified by": "dr.two" } };
+      return mine;
+    });
+    expect(await submitClinicianForm(draft(), d)).toMatchObject({ ok: false, stale: true, message: expect.stringContaining("saved by dr.two") });
+  });
+
+  // An answer that Avni words another way than it was sent must not read as somebody else's change.
+  it("counts as saved when nobody but this login has written since, however Avni words an answer", async () => {
+    const { held, deps: d } = avni();
+    const create = d.create;
+    d.create = vi.fn(async (body) => {
+      const mine = await create(body);
+      held[0] = { ...held[0], observations: { ...held[0].observations, "PS Clinician case notes": "Seen today. " } };
+      return mine;
+    });
+    expect(await submitClinicianForm(draft(), d)).toEqual({ ok: true, warning: null, draft: held[0] });
+  });
+});
+
+describe("a form that was changed after the page was opened", () => {
+  const before = enc({ ID: "f", "Encounter date time": "2026-11-22T00:00:00.000Z", observations: { "PS Clinician case notes": "Old" } });
+
+  it("says when it was changed under the same login, not that it was somebody else", async () => {
+    const d = deps({}, { ...before, observations: { "PS Clinician case notes": "New" }, audit: { "Last modified at": "2026-11-23T07:00:00.000Z", "Last modified by": "dr.one" } });
+    expect(await submitClinicianForm(input({ existing: before }), d)).toEqual({
+      ok: false,
+      stale: true,
+      message:
+        "This form was saved under your own login, in another window or on another computer, after you opened this page. Nothing was saved. The page now shows what is saved; make your change again.",
+    });
+    expect(d.patch).not.toHaveBeenCalled();
+  });
+});
+
+describe("a save that Avni answered with an error", () => {
+  const failing = async (err: unknown) => (await submitClinicianForm(input(), deps({ create: vi.fn().mockRejectedValue(err) }))) as { ok: boolean; retry?: boolean; unsure?: boolean };
+
+  it("may be tried again when Avni was busy or had a fault, and not when it refused", async () => {
+    const { SignInEnded } = await import("@/auth/signInEnded");
+    for (const status of [408, 429, 500, 503]) expect([status, await failing(answered(status))]).toEqual([status, expect.objectContaining({ ok: false, retry: true })]);
+    for (const status of [400, 401, 403, 409]) expect([status, (await failing(answered(status))).retry]).toEqual([status, undefined]);
+    expect((await failing(new SignInEnded("NO_ID_TOKEN"))).retry).toBeUndefined();
+  });
+
+  it("leaves no doubt after a refusal", async () => {
+    for (const status of [403, 429]) expect((await failing(answered(status))).unsure).toBeUndefined();
+  });
+
+  it("may be tried again, without any doubt, when the sign-in could not be renewed for want of a connection: nothing had left", async () => {
+    for (const err of [new TypeError("Failed to fetch"), Object.assign(new Error("A network error has occurred."), { name: "NetworkError" })]) {
+      expect(await submitClinicianForm(input(), deps({ visitsNow: vi.fn().mockRejectedValue(err) }))).toEqual({ ok: false, retry: true, message: NOT_SAVED });
+      expect(await failing(err)).toEqual({ ok: false, retry: true, message: NOT_SAVED });
+    }
+  });
+});
+
+// PE-414: the review is not saved by itself, so its visit is dated when it is submitted, not when a draft of it was first kept.
+describe("the date of a clinician review", () => {
+  const draft = enc({ ID: "rev", "Encounter date time": "2026-11-21T10:00:00.000Z", observations: { "PS Clinician form status": "Draft" } });
+
+  it("is the day it is submitted, and does not move at a later update", () => {
+    expect(buildSubmission(input({ existing: draft })).body["Encounter date time"]).toBe(now.toISOString());
+    const done = { ...draft, observations: { "PS Clinician form status": "Submitted" } };
+    expect(buildSubmission(input({ existing: done })).body["Encounter date time"]).toBe("2026-11-21T10:00:00.000Z");
+  });
+
+  it("stays the day the first draft was saved for the other two forms", () => {
+    const assessment = { ...draft, observations: { "PS Assessment form status": "Draft" } };
+    expect(buildSubmission(input({ formKey: "assessment", existing: assessment })).body["Encounter date time"]).toBe("2026-11-21T10:00:00.000Z");
   });
 });
 

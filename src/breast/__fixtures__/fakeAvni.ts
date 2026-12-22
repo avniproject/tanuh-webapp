@@ -1,0 +1,37 @@
+// Avni's side of the encounter API, as far as saving a form needs it.
+import { vi } from "vitest";
+import type { PatchEncounterBody, UpsertEncounterBody } from "@/api/encounters";
+import type { EncounterApiResponse } from "@/api/types";
+import { BREAST_VISITS, type ClinicianFormKey } from "../breastConcepts";
+
+/**
+ * Avni holding these visits. A create with a reference it has replaces that visit's answers, a partial update is merged
+ * into them and a null takes one off, and each save is marked with who made it and when.
+ */
+export function fakeAvni(visits: EncounterApiResponse[] = [], me = "dr.one") {
+  const held = [...visits];
+  let saves = 0;
+  const modified = () => ({ "Last modified at": `2026-12-22T10:00:0${++saves}.000Z`, "Last modified by": me });
+  const given = (observations: Record<string, unknown>) => Object.fromEntries(Object.entries(observations).filter(([, v]) => v !== null));
+  const put = (visit: EncounterApiResponse) => {
+    const at = held.findIndex((v) => v.ID === visit.ID);
+    held.splice(at < 0 ? held.length : at, 1, visit);
+    return visit;
+  };
+  const create = vi.fn(async (body: UpsertEncounterBody) => {
+    const same = held.find((v) => !!v["External ID"] && v["External ID"] === body["External ID"]);
+    const blank = { ID: `new-${saves + 1}`, Voided: false, "Earliest scheduled date": null, "Max scheduled date": null, "Cancel date time": null };
+    return put({ ...blank, ...same, ...body, observations: given(body.observations), audit: modified() } as unknown as EncounterApiResponse);
+  });
+  const patch = vi.fn(async (uuid: string, { observations, ...rest }: PatchEncounterBody) => {
+    const visit = held.find((v) => v.ID === uuid)!;
+    return put({ ...visit, ...rest, observations: given({ ...visit.observations, ...observations }), audit: modified() });
+  });
+  const visitsNow = vi.fn(async (of: ClinicianFormKey) => held.filter((v) => v["Encounter type"] === BREAST_VISITS[of].name));
+  return { held, create, patch, visitsNow };
+}
+
+/** What axios throws when no answer came back. */
+export const lostReply = () => Object.assign(new Error("Network Error"), { isAxiosError: true });
+/** What it throws when Avni answers with an error. */
+export const answered = (status: number) => Object.assign(new Error(String(status)), { isAxiosError: true, response: { status, data: "" } });

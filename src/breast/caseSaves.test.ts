@@ -1,0 +1,451 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { EncounterApiResponse } from "@/api/types";
+import type { Answers } from "@/forms/engine/answers";
+import type { FormView } from "@/forms/engine/formState";
+import { answered, fakeAvni, lostReply } from "./__fixtures__/fakeAvni";
+import { memoryStorage } from "./__fixtures__/memoryStorage";
+import { coded, given, made, womanWith } from "./__fixtures__/womanCase";
+import { AUTOSAVE_DELAY_MS, AUTOSAVE_RETRY_MS } from "./autosave";
+import { BREAST_VISITS, CLINICIAN_FORM_KEYS, type ClinicianFormKey } from "./breastConcepts";
+import { createCaseSaves } from "./caseSaves";
+import { loadDraft, type DraftScope } from "./drafts";
+import { versionOf } from "./version";
+import { openedView, viewOf, withSaved, type WomanCase } from "./womanCase";
+
+const scope: DraftScope = { orgId: 1071, userUuid: "dr-a" };
+const height = (cm: number) => given("assessment", "PS Height cm", cm);
+const weight = (kg: number) => given("assessment", "PS Weight kg", kg);
+const notes = (text: string) => given("clinician", "PS Clinician case notes", text);
+type Avni = ReturnType<typeof fakeAvni>;
+
+/** The case as the page reads it from Avni. */
+function asRead(avni: Avni): WomanCase {
+  const saved: Partial<Record<ClinicianFormKey, EncounterApiResponse>> = {};
+  for (const form of CLINICIAN_FORM_KEYS) {
+    const visit = avni.held.find((v) => v["Encounter type"] === BREAST_VISITS[form].name);
+    if (visit) saved[form] = visit;
+  }
+  return womanWith({}, saved);
+}
+
+/** The case page of dr.one, opened on what Avni holds (or held, when it was read earlier), in a browser that keeps `storage`. */
+function open(avni: Avni, storage = memoryStorage(), read = asRead(avni)) {
+  const line = { down: false };
+  let losing = false;
+  const through =
+    <A extends unknown[]>(call: (...args: A) => Promise<EncounterApiResponse>) =>
+    async (...args: A) => {
+      const visit = await call(...args);
+      if (!losing) return visit;
+      losing = false;
+      line.down = true;
+      throw lostReply();
+    };
+  const shown = { woman: null as WomanCase | null, states: [] as string[], arrived: [] as string[] };
+  const invalidate = vi.fn();
+  const saves = createCaseSaves({
+    storage,
+    scope,
+    me: "dr.one",
+    api: {
+      create: through(avni.create),
+      patch: through(avni.patch),
+      schedule: vi.fn().mockResolvedValue(undefined),
+      visitsOf: (_, of) => (line.down ? Promise.reject(lostReply()) : avni.visitsNow(of as ClinicianFormKey)),
+      invalidate,
+    },
+    show: {
+      woman: (w) => (shown.woman = w),
+      state: (form, state, reason) => shown.states.push(`${form}:${state}${reason ? ` (${reason})` : ""}`),
+      arrived: (form) => shown.arrived.push(form),
+    },
+  });
+  saves.opened(read);
+  const views: Partial<Record<ClinicianFormKey, FormView>> = {};
+  const copy = (form: ClinicianFormKey) => loadDraft(storage, scope, "s", form);
+  /** The form starts from the saved answers, or from a copy, and is changed like this. */
+  const type = (form: ClinicianFormKey, more: Answers) => {
+    const woman = saves.woman()!;
+    const before = views[form]?.kept ?? copy(form)?.answers ?? openedView(woman, form).kept;
+    return saves.changed(form, (views[form] = viewOf(woman, form, { ...before, ...more })));
+  };
+  /** Avni takes the next save in, and neither its answer nor anything after it comes through until `line.down` is false. */
+  const loseNext = () => void (losing = true);
+  return { saves, shown, storage, line, copy, type, loseNext, invalidate, view: (form: ClinicianFormKey) => views[form]! };
+}
+/** The next new visit is on its way until told to land. */
+function landing(avni: Avni) {
+  const real = avni.create.getMockImplementation()!;
+  let land = () => {};
+  avni.create.mockImplementationOnce(async (body) => {
+    await new Promise<void>((done) => (land = done));
+    return real(body);
+  });
+  return () => land();
+}
+const draftOf = (observations: Record<string, unknown>) => made("assessment", "a", "2026-12-02T05:00:00.000Z", { "PS Assessment form status": "Draft", ...observations });
+const last = (list: string[]) => list[list.length - 1];
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => void vi.useRealTimers());
+
+describe("a form in progress", () => {
+  it("is kept in this browser at once and saved to Avni soon after: the copy goes, and the next save builds on that visit", async () => {
+    const avni = fakeAvni();
+    const { saves, shown, copy, type, invalidate } = open(avni);
+    expect(type("assessment", height(158))).toEqual({ unsaved: true, kept: true });
+    expect(copy("assessment")).toMatchObject({ answers: height(158), basedOn: null });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(avni.held.map((v) => v.observations?.["PS Height cm"])).toEqual([158]);
+    expect(copy("assessment")).toBeNull();
+    expect(saves.woman()!.submitted.assessment).toBe(avni.held[0]);
+    expect(shown.woman).toBe(saves.woman());
+    expect(invalidate).toHaveBeenCalled();
+    type("assessment", weight(60));
+    await saves.flush();
+    expect([avni.create.mock.calls.length, avni.patch.mock.calls.length]).toEqual([1, 1]);
+    expect(avni.held.map((v) => v.observations)).toEqual([expect.objectContaining({ "PS Height cm": 158, "PS Weight kg": 60 })]);
+    expect(last(shown.states)).toBe("assessment:saved");
+  });
+
+  it("keeps what is typed while a save is on its way, as a change to the version that save makes", async () => {
+    const avni = fakeAvni();
+    const { saves, copy, type } = open(avni);
+    type("assessment", height(158));
+    const sending = saves.flush();
+    type("assessment", weight(60));
+    await sending;
+    expect(copy("assessment")).toMatchObject({ answers: { ...height(158), ...weight(60) }, basedOn: versionOf(avni.held[0]) });
+  });
+
+  it("leaves no copy when a change is undone", () => {
+    const { copy, type } = open(fakeAvni([draftOf({ "PS Height cm": 158 })]));
+    type("assessment", height(160));
+    expect(copy("assessment")).not.toBeNull();
+    expect(type("assessment", height(158))).toEqual({ unsaved: false, kept: false });
+    expect(copy("assessment")).toBeNull();
+  });
+
+  // PE-414: a review saved half-way showed on phones as a visit that had taken place.
+  it("stays in this browser until it is submitted, when it is the clinician review", async () => {
+    const avni = fakeAvni();
+    const { saves, copy, type, view } = open(avni);
+    type("clinician", notes("Seen."));
+    await saves.flush();
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_RETRY_MS);
+    expect(avni.held).toEqual([]);
+    expect(copy("clinician")).toMatchObject({ answers: notes("Seen.") });
+    expect(await saves.submit("clinician", view("clinician"))).toEqual({ ok: true, warning: null });
+    expect(avni.held.map((v) => v.observations)).toEqual([expect.objectContaining({ "PS Clinician case notes": "Seen.", "PS Clinician form status": "Submitted" })]);
+    expect(copy("clinician")).toBeNull();
+  });
+
+  it("is sent only by Update once it was submitted", async () => {
+    const avni = fakeAvni([draftOf({ "PS Assessment form status": "Submitted" })]);
+    const { saves, shown, copy, type } = open(avni);
+    type("assessment", height(158));
+    await saves.flush();
+    expect(avni.patch).not.toHaveBeenCalled();
+    expect([shown.states, shown.arrived]).toEqual([[], []]);
+    expect(copy("assessment")).toMatchObject({ answers: height(158) });
+  });
+
+  // Otherwise it would count as unsaved for good, and hold back marking the case complete.
+  it("counts as saved also when Avni words an answer another way", async () => {
+    const avni = fakeAvni();
+    const { saves, copy, type } = open(avni);
+    const real = avni.create.getMockImplementation()!;
+    avni.create.mockImplementationOnce((body) => real({ ...body, observations: { ...body.observations, "PS Height cm": 158.4 } }));
+    type("assessment", height(158.44));
+    await saves.flush();
+    expect(type("assessment", {})).toEqual({ unsaved: false, kept: false }); // drawn again, nothing typed
+    expect(copy("assessment")).toBeNull();
+  });
+
+  it("waits in this browser, once the case was read afresh, until the form is drawn again", async () => {
+    const avni = fakeAvni();
+    const { saves, copy, type } = open(avni);
+    type("assessment", height(158));
+    saves.closed();
+    saves.opened(womanWith({}));
+    await saves.flush();
+    expect(avni.create).not.toHaveBeenCalled();
+    expect(copy("assessment")).toMatchObject({ answers: height(158) });
+  });
+});
+
+// 22 Dec 2026: after a lost reply the page took its own save for somebody else's, and what was typed next was dropped.
+describe("a save whose answer was lost", () => {
+  it("is found at the next one, which goes on from it", async () => {
+    const avni = fakeAvni();
+    const { saves, shown, line, copy, type, loseNext } = open(avni);
+    type("assessment", height(158));
+    loseNext();
+    await saves.flush();
+    expect(last(shown.states)).toBe("assessment:retry");
+    type("assessment", weight(60));
+    line.down = false;
+    await saves.flush();
+    expect(last(shown.states)).toBe("assessment:saved");
+    expect(avni.held.map((v) => v.observations)).toEqual([expect.objectContaining({ "PS Height cm": 158, "PS Weight kg": 60 })]);
+    expect(copy("assessment")).toBeNull();
+    expect(saves.woman()!.submitted.assessment).toBe(avni.held[0]);
+  });
+
+  it("is found as well when the page was loaded again in between, with what was typed after it", async () => {
+    const avni = fakeAvni();
+    const before = open(avni);
+    before.type("assessment", height(158));
+    before.loseNext();
+    await before.saves.flush();
+    before.type("assessment", weight(60));
+    before.saves.forget();
+    const { saves, copy, type } = open(avni, before.storage);
+    expect(copy("assessment")).toMatchObject({ answers: { ...height(158), ...weight(60) }, basedOn: versionOf(avni.held[0]) });
+    type("assessment", {}); // the form starts from the copy, and says so
+    await saves.flush();
+    expect(avni.held.map((v) => v.observations)).toEqual([expect.objectContaining({ "PS Height cm": 158, "PS Weight kg": 60 })]);
+    expect(copy("assessment")).toBeNull();
+  });
+
+  // Read before the save landed, the page starts from the old version, and the save arrives under it.
+  it("is known from the copy when it lands after the page was loaded again", async () => {
+    const avni = fakeAvni([draftOf({ "PS Height cm": 150 })]);
+    const readEarlier = asRead(avni);
+    const before = open(avni);
+    before.type("assessment", height(158));
+    before.loseNext();
+    await before.saves.flush();
+    before.saves.forget();
+    const { saves, shown, type } = open(avni, before.storage, readEarlier);
+    type("assessment", weight(60));
+    await saves.flush();
+    expect(last(shown.states)).toBe("assessment:saved");
+    expect(avni.held.map((v) => v.observations)).toEqual([expect.objectContaining({ "PS Height cm": 158, "PS Weight kg": 60 })]);
+  });
+
+  it("keeps the copy when the change is undone, and the old answer goes back to Avni", async () => {
+    const avni = fakeAvni([draftOf({ "PS Height cm": 158 })]);
+    const { saves, line, copy, type, loseNext } = open(avni);
+    type("assessment", height(160));
+    loseNext();
+    await saves.flush();
+    expect(avni.held[0].observations?.["PS Height cm"]).toBe(160);
+    expect(type("assessment", height(158))).toEqual({ unsaved: true, kept: true });
+    line.down = false;
+    await saves.flush();
+    expect(avni.held[0].observations?.["PS Height cm"]).toBe(158);
+    expect(copy("assessment")).toBeNull();
+  });
+
+  it("was the submit: the automatic save after it writes nothing over it, tells the page, and leaves the rest for Update", async () => {
+    const avni = fakeAvni();
+    const { saves, shown, line, copy, type, loseNext, view } = open(avni);
+    type("assessment", height(158));
+    loseNext();
+    expect(await saves.submit("assessment", view("assessment"))).toMatchObject({ ok: false, unsure: true });
+    type("assessment", weight(60));
+    line.down = false;
+    await saves.flush();
+    expect(shown.arrived).toEqual(["assessment"]);
+    expect(avni.held.map((v) => v.observations?.["PS Weight kg"])).toEqual([undefined]);
+    expect(copy("assessment")).toMatchObject({ answers: { ...height(158), ...weight(60) }, basedOn: versionOf(avni.held[0]) });
+  });
+
+  it("was the submit, and the next one fails: what was typed since still waits for Update", async () => {
+    const avni = fakeAvni();
+    const { saves, shown, line, copy, type, loseNext, view } = open(avni);
+    type("assessment", height(158));
+    loseNext();
+    await saves.submit("assessment", view("assessment"));
+    type("assessment", weight(60));
+    line.down = false;
+    avni.patch.mockRejectedValueOnce(answered(500));
+    expect(await saves.submit("assessment", view("assessment"))).toMatchObject({ ok: false });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(avni.patch).toHaveBeenCalledTimes(1);
+    expect(shown.arrived).toEqual(["assessment"]);
+    expect(copy("assessment")).toMatchObject({ answers: { ...height(158), ...weight(60) }, basedOn: versionOf(avni.held[0]) });
+  });
+});
+
+describe("what a colleague saved, taken in while a form is being filled in", () => {
+  const results = (modified: string) => made("imaging", "i", "2026-12-03T05:00:00.000Z", { "PS Imaging form status": "Draft", "PS Imaging performed": "Ultrasound" }, modified);
+  const [V1, V2] = [results("2026-12-03T05:00:00.000Z"), results("2026-12-04T05:00:00.000Z")];
+  const typed = coded("imaging", "PS Biopsy status", "Advised – not yet done");
+
+  it("is what the page works from, with the form on the screen left as it is", () => {
+    const { saves, shown, type } = open(fakeAvni([V1]));
+    type("clinician", notes("Seen."));
+    expect(saves.refresh((w) => withSaved(w, "imaging", V2))).toBe(true);
+    expect(saves.woman()!.submitted.imaging).toBe(V2);
+    expect(shown.woman).toBe(saves.woman());
+  });
+
+  // Taken in under them, the next save would build on her version unseen and write over it.
+  it("is not taken in under changes to that form which are only here: the case has to be read afresh", () => {
+    const { saves, type } = open(fakeAvni([V1]));
+    type("imaging", typed);
+    expect(saves.refresh((w) => withSaved(w, "imaging", V2))).toBe(false);
+    expect(saves.woman()!.submitted.imaging).toBe(V1);
+    expect(saves.refresh((w) => withSaved(w, "clinician", made("clinician", "c", "2026-12-04T05:00:00.000Z", {})))).toBe(true);
+  });
+
+  it("is taken in again once those changes are in Avni", async () => {
+    const avni = fakeAvni([V1]);
+    const { saves, type, view } = open(avni);
+    type("imaging", typed);
+    await saves.flush();
+    expect(saves.refresh((w) => withSaved(w, "imaging", V2))).toBe(true);
+    saves.refresh((w) => withSaved(w, "imaging", avni.held[0]));
+    type("imaging", coded("imaging", "PS Biopsy status", "Not advised"));
+    await saves.submit("imaging", view("imaging"));
+    saves.closed();
+    saves.opened(asRead(avni));
+    expect(saves.refresh((w) => withSaved(w, "imaging", V2))).toBe(true);
+  });
+
+  it("nor under a copy found when the case was opened, whose form was not shown yet", () => {
+    const avni = fakeAvni([V1]);
+    const before = open(avni);
+    before.type("imaging", typed);
+    before.saves.forget();
+    expect(open(avni, before.storage).saves.refresh((w) => withSaved(w, "imaging", V2))).toBe(false);
+  });
+});
+
+describe("a save that does not go in", () => {
+  it("is given up when somebody else has saved the form, and says who", async () => {
+    const avni = fakeAvni([draftOf({ "PS Height cm": 158 })]);
+    const { saves, shown, type } = open(avni);
+    avni.held[0] = { ...draftOf({ "PS Height cm": 170 }), audit: { "Last modified at": "2026-12-22T09:00:00.000Z", "Last modified by": "dr.two" } } as (typeof avni.held)[0];
+    type("assessment", weight(60));
+    await saves.flush();
+    expect(last(shown.states)).toMatch(/^assessment:conflict \(This form was saved by dr\.two /);
+    expect(avni.held[0].observations?.["PS Weight kg"]).toBeUndefined();
+  });
+
+  it("is given up when Avni refuses it, and says why", async () => {
+    const avni = fakeAvni();
+    avni.create.mockRejectedValueOnce(answered(403));
+    const { saves, shown, copy, type } = open(avni);
+    type("assessment", height(158));
+    await saves.flush();
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_RETRY_MS * 2);
+    expect(avni.create).toHaveBeenCalledTimes(1);
+    expect(last(shown.states)).toMatch(/^assessment:refused \(Your account is not allowed to save this form/);
+    expect(copy("assessment")).toMatchObject({ answers: height(158) });
+    expect(copy("assessment")).not.toHaveProperty("sent");
+  });
+});
+
+describe("a submit", () => {
+  it("waits for the draft on its way, and builds on the visit it made", async () => {
+    const avni = fakeAvni();
+    const { saves, type, view } = open(avni);
+    const land = landing(avni);
+    type("assessment", height(158));
+    void saves.flush();
+    const submitting = saves.submit("assessment", view("assessment"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(avni.create).toHaveBeenCalledTimes(1);
+    land();
+    expect(await submitting).toEqual({ ok: true, warning: null });
+    expect(avni.held.map((v) => v.observations?.["PS Assessment form status"])).toEqual(["Submitted"]);
+    expect([avni.create.mock.calls.length, avni.patch.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it("does nothing when the case was read afresh while it waited", async () => {
+    const avni = fakeAvni();
+    const { saves, type, view } = open(avni);
+    type("assessment", height(158));
+    const submitting = saves.submit("assessment", view("assessment"));
+    saves.closed();
+    saves.opened(womanWith({}));
+    expect(await submitting).toBeNull();
+    expect(avni.held).toEqual([]);
+  });
+
+  // The case is opened before the results are saved (submit.ts, reopenCase), so it is open even when these do not go in.
+  it("of results on a completed case shows the case as open again, also when the results are then refused", async () => {
+    const review = made("clinician", "c", "2026-12-04T05:00:00.000Z", { "PS Clinician form status": "Submitted", "PS Final diagnosis": "Benign", "PS Case status": "Completed" });
+    const imaging = made("imaging", "i", "2026-12-03T05:00:00.000Z", { "PS Imaging form status": "Submitted", "PS Imaging performed": "Ultrasound", "PS Ultrasound BI-RADS": "BI-RADS 2" });
+    const avni = fakeAvni([review, imaging]);
+    const { saves, shown, type, view } = open(avni);
+    type("imaging", coded("imaging", "PS Ultrasound BI-RADS", "BI-RADS 4"));
+    const real = avni.patch.getMockImplementation()!;
+    avni.patch.mockImplementation((uuid, body) => (uuid === "i" ? Promise.reject(answered(400)) : real(uuid, body)));
+    expect(await saves.submit("imaging", view("imaging"))).toMatchObject({ ok: false });
+    expect(shown.woman!.submitted.clinician?.observations).toMatchObject({ "PS Case status": "Open" });
+  });
+
+  it("that fails lets the automatic saves go on", async () => {
+    const avni = fakeAvni();
+    avni.create.mockRejectedValueOnce(answered(500));
+    const { saves, type, view } = open(avni);
+    type("assessment", height(158));
+    expect(await saves.submit("assessment", view("assessment"))).toMatchObject({ ok: false, retry: true });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(avni.held.map((v) => v.observations?.["PS Assessment form status"])).toEqual(["Draft"]);
+  });
+});
+
+describe("a page that is left, or stops", () => {
+  it("still settles its last save when another page takes the case over", async () => {
+    const avni = fakeAvni();
+    const { saves, copy, type } = open(avni);
+    const land = landing(avni);
+    type("assessment", height(158));
+    void saves.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    type("assessment", weight(60));
+    const stopped = saves.stop();
+    land();
+    await stopped;
+    expect(copy("assessment")).toMatchObject({ answers: { ...height(158), ...weight(60) }, basedOn: versionOf(avni.held[0]) });
+    expect(copy("assessment")).not.toHaveProperty("sent");
+  });
+
+  it("writes nothing down any more once its user signs out", async () => {
+    const avni = fakeAvni();
+    const { saves, copy, type, storage } = open(avni);
+    const land = landing(avni);
+    type("assessment", height(158));
+    void saves.flush(); // still reading the form
+    saves.forget();
+    storage.clear();
+    await vi.advanceTimersByTimeAsync(0);
+    land();
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_RETRY_MS);
+    expect(copy("assessment")).toBeNull();
+    expect(type("assessment", weight(60))).toEqual({ unsaved: true, kept: false });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_RETRY_MS);
+    expect(storage.length).toBe(0);
+    expect([avni.create.mock.calls.length, avni.patch.mock.calls.length]).toEqual([1, 0]);
+  });
+
+  it("sends nothing more either, once its user signs out", async () => {
+    const avni = fakeAvni();
+    const { saves, type } = open(avni);
+    type("assessment", height(158));
+    saves.forget();
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_RETRY_MS);
+    expect(avni.create).not.toHaveBeenCalled();
+  });
+
+  it("does not put an older visit into a case that was read afresh meanwhile", async () => {
+    const avni = fakeAvni();
+    const { saves, shown, type } = open(avni);
+    const land = landing(avni);
+    type("assessment", height(158));
+    void saves.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    saves.closed();
+    expect(saves.woman()).toBeNull();
+    const fresh = womanWith({});
+    saves.opened(fresh);
+    land();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shown.woman).toBe(fresh);
+  });
+});

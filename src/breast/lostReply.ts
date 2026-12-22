@@ -1,0 +1,40 @@
+// A save whose answer did not come back may have reached Avni all the same. What it said is kept until that is known, so
+// the page can tell its own save from a colleague's: Avni then holds what it had, with that save written over it, and
+// nothing else. A login and a time would not tell them apart, since two people may work under one login.
+import type { EncounterApiResponse } from "@/api/types";
+import type { Answers } from "@/forms/engine/answers";
+import type { Observations } from "./imaging";
+import { formAnswers } from "./version";
+
+export interface Sent {
+  /** The form as it stood when it went, as this browser's copy keeps it (drafts.ts). */
+  answers: Answers;
+  /** What Avni holds of the visit once the save is in. */
+  observations: Observations;
+}
+
+/** A visit's answers with a save written over them. A null takes an answer off, as Avni's partial update does. */
+export const asSaved = (visit: EncounterApiResponse | null, said: Observations): Observations => formAnswers({ ...visit?.observations, ...said });
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** One spelling for each value: a list of one is that one, and a record's fields are in order, without the empty ones. */
+function plain(v: unknown): unknown {
+  if (Array.isArray(v)) return v.length === 1 ? plain(v[0]) : v.map(plain);
+  if (!isRecord(v)) return v;
+  return Object.entries(v)
+    .filter(([, x]) => x != null)
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([k, x]) => [k, plain(x)]);
+}
+
+/**
+ * Whether Avni holds exactly what is expected of it, question by question. A hospital is sent as its uuid and comes back
+ * as its name and place, so that one answer is taken as it is.
+ */
+export function sameObservations(held: Observations, expected: Observations): boolean {
+  const [a, b] = [formAnswers(held), formAnswers(expected)];
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every(
+    (name) => (isRecord(a[name]) && typeof b[name] === "string") || JSON.stringify(plain(a[name])) === JSON.stringify(plain(b[name])),
+  );
+}

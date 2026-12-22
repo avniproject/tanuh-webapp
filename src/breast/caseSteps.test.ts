@@ -8,7 +8,9 @@ import {
   closingNote,
   earlierNote,
   formStatuses,
+  formWarning,
   openingStep,
+  savedNote,
   stepDone,
   stepLine,
   submitShown,
@@ -281,5 +283,73 @@ describe("stepLine", () => {
   it("says that changes to a submitted form were not submitted", () => {
     expect(line("assessment", {}, {}, all, { inAvni: true, unsent: true })).toBe("Submitted · changes not submitted");
     expect(line("imaging", biopsyAwaited, {}, all, { inAvni: true, unsent: true })).toBe("Submitted · biopsy result awaited · changes not submitted");
+  });
+});
+
+describe("where a form says its answers are", () => {
+  const copy: Draft = { answers: { q: 1 }, savedAt: "2026-12-21T09:05:00", basedOn: null };
+  const typed = { unsaved: true, kept: true };
+  const at = new Date("2026-12-22T14:05:00");
+  const note = (more: Partial<Parameters<typeof savedNote>[0]>) =>
+    savedNote({ form: "imaging", status: "draft", auto: undefined, copy: null, changed: undefined, savedOn: undefined, ...more });
+
+  it("says of a form in progress whether Avni has it, and else that this browser does", () => {
+    expect(note({ status: "not_started" })).toBeNull();
+    expect(note({ savedOn: "2026-12-20T08:00:00" })).toBe("Draft in Avni · last saved 20 Dec 2026, 08:00");
+    expect(note({ copy })).toBe("Kept in this browser, not in Avni yet · last change 21 Dec 2026, 09:05");
+    expect(note({ copy, changed: typed, auto: { state: "waiting", at } })).toBe("Kept in this browser, not in Avni yet");
+    expect(note({ copy, changed: typed, auto: { state: "saving", at } })).toBe("Saving the draft to Avni…");
+    expect(note({ auto: { state: "saved", at } })).toBe("Draft saved to Avni at 14:05");
+  });
+
+  it("does not say an unsaved draft is in Avni, or that this browser keeps what it could not keep", () => {
+    expect(note({ copy, changed: typed, auto: { state: "retry", at } })).toBe("Not saved to Avni yet, trying again soon · kept in this browser");
+    expect(note({ copy, changed: typed, auto: { state: "refused", at } })).toBe("Not saved to Avni · kept in this browser");
+    const lost = { unsaved: true, kept: false };
+    expect(note({ changed: lost, auto: { state: "waiting", at } })).toBe("Not saved yet");
+    expect(note({ changed: lost, auto: { state: "retry", at } })).toBe("Not saved to Avni yet, trying again soon");
+  });
+
+  // PE-414: a review that went to Avni half-way read as a finished visit on phones.
+  it("says a clinician review waits in this browser for its submit", () => {
+    expect(note({ form: "clinician", copy })).toBe("Kept in this browser until you submit · last change 21 Dec 2026, 09:05");
+    expect(note({ form: "clinician", copy, changed: typed })).toBe("Kept in this browser until you submit");
+    // One saved as a draft by the build before this.
+    expect(note({ form: "clinician", savedOn: "2026-12-20T08:00:00" })).toBe("Draft in Avni · last saved 20 Dec 2026, 08:00");
+  });
+
+  it("says of a submitted form what waits for Update, and whether it was found here or typed now", () => {
+    expect(note({ status: "submitted" })).toBe("Submitted");
+    expect(note({ status: "submitted", copy })).toBe("Submitted · unsaved changes from 21 Dec 2026, 09:05 restored");
+    expect(note({ status: "submitted", copy, changed: typed })).toBe("Submitted · unsaved changes kept in this browser until you sign out");
+  });
+});
+
+describe("what a form warns of", () => {
+  const at = new Date("2026-12-22T14:05:00");
+  const typed = { unsaved: true, kept: true };
+
+  it("is why an automatic save was refused, or that somebody else saved the form", () => {
+    expect(formWarning({ form: "imaging", status: "draft", auto: { state: "refused", at, reason: "Your account is not allowed to save this form." }, changed: typed })).toBe(
+      "Your account is not allowed to save this form.",
+    );
+    expect(formWarning({ form: "imaging", status: "draft", auto: { state: "conflict", at, reason: "This form was saved by dr.two." }, changed: typed })).toMatch(
+      /^Someone else saved this form while you were working on it\. /,
+    );
+  });
+
+  it("is nothing while saves go in, or go again by themselves", () => {
+    for (const state of ["waiting", "saving", "saved", "retry"] as const) {
+      expect(formWarning({ form: "imaging", status: "draft", auto: { state, at }, changed: { unsaved: true, kept: false } })).toBeNull();
+    }
+    expect(formWarning({ form: "clinician", status: "draft", auto: undefined, changed: typed })).toBeNull();
+  });
+
+  it("is that leaving the step loses the answers, where nothing goes by itself and this browser could not keep them", () => {
+    const lost = { unsaved: true, kept: false };
+    const text = "This browser could not keep your answers. Submit or update the form before you leave this step, or they are lost.";
+    expect(formWarning({ form: "clinician", status: "not_started", auto: undefined, changed: lost })).toBe(text);
+    expect(formWarning({ form: "imaging", status: "submitted", auto: undefined, changed: lost })).toBe(text);
+    expect(formWarning({ form: "imaging", status: "submitted", auto: undefined, changed: { unsaved: false, kept: false } })).toBeNull();
   });
 });

@@ -4,6 +4,10 @@ import { digitsFrom } from "./digits";
 
 const CASE_ANSWERS: readonly string[] = Object.values(CASE_OBS);
 
+/** The answers given on a form. The case's status is left out: the app itself writes it, on the clinician review. */
+export const formAnswers = (observations: Record<string, unknown> | undefined): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(observations ?? {}).filter(([name, value]) => value != null && !CASE_ANSWERS.includes(name)));
+
 /**
  * Which saved version of a form a page or a browser copy was begun from: null when none is saved, else when the form
  * was last saved. A clinician review goes by the answers given on it instead. The app itself writes the case's status
@@ -14,8 +18,6 @@ export function versionOf(visit: CachedEncounter | null | undefined): string | n
   if (!visit) return null;
   if (visit.formVersion !== undefined) return visit.formVersion;
   if (visit["Encounter type"] !== BREAST_VISITS.clinician.name) return visit.audit?.["Last modified at"] ?? null;
-  const answers = Object.entries(visit.observations ?? {})
-    .filter(([name, value]) => value != null && !CASE_ANSWERS.includes(name))
-    .sort(([a], [b]) => (a < b ? -1 : 1));
+  const answers = Object.entries(formAnswers(visit.observations)).sort(([a], [b]) => (a < b ? -1 : 1));
   return digitsFrom(JSON.stringify([visit["Encounter date time"], answers]), 32);
 }

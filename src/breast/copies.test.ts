@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import type { Answers } from "@/forms/engine/answers";
+import { given, made, womanWith } from "./__fixtures__/womanCase";
+import { memoryStorage } from "./__fixtures__/memoryStorage";
+import { takeUpCopies } from "./copies";
+import { loadDraft, markSent, saveDraft, type DraftScope } from "./drafts";
+import { versionOf } from "./version";
+import { openedView } from "./womanCase";
+
+const me: DraftScope = { orgId: 1071, userUuid: "dr-a" };
+const height = (cm: number) => given("assessment", "PS Height cm", cm);
+const assessment = (cm: number, modified = "2026-12-02T05:00:00.000Z") => made("assessment", "a", "2026-12-02T05:00:00.000Z", { "PS Height cm": cm }, modified);
+
+describe("the copies of a case kept in this browser, when the case is opened", () => {
+  const open = (saved: ReturnType<typeof assessment> | undefined, keep: (s: Storage) => void) => {
+    const s = memoryStorage();
+    keep(s);
+    const woman = womanWith({}, saved ? { assessment: saved } : {});
+    const unsure = takeUpCopies(s, me, woman);
+    return { copy: loadDraft(s, me, "s", "assessment"), unsure };
+  };
+  const V0 = versionOf(assessment(158));
+  const answers = (more: Answers) => ({ ...openedView(womanWith({}, { assessment: assessment(158) }), "assessment").kept, ...more });
+
+  it("stay while they hold something Avni does not have", () => {
+    const { copy, unsure } = open(assessment(158), (s) => saveDraft(s, me, "s", "assessment", answers(height(160)), V0));
+    expect(copy).toMatchObject({ answers: answers(height(160)), basedOn: V0 });
+    expect(unsure).toEqual({});
+  });
+
+  // Otherwise signing out warns of changes that cannot be opened any more.
+  it("go when somebody has saved the form since they were begun", () => {
+    expect(open(assessment(170, "2026-12-03T05:00:00.000Z"), (s) => saveDraft(s, me, "s", "assessment", answers(height(160)), V0)).copy).toBeNull();
+  });
+
+  it("go when Avni turns out to hold all of it: the save whose answer was lost had gone in", () => {
+    const { copy, unsure } = open(assessment(160, "2026-12-03T05:00:00.000Z"), (s) => {
+      saveDraft(s, me, "s", "assessment", answers(height(160)), V0);
+      markSent(s, me, "s", "assessment", V0, { answers: answers(height(160)), observations: { "PS Height cm": 160 } });
+    });
+    expect(copy).toBeNull();
+    expect(unsure).toEqual({});
+  });
+
+  it("go on from that save when more was typed after it", () => {
+    const saved = assessment(160, "2026-12-03T05:00:00.000Z");
+    const { copy } = open(saved, (s) => {
+      saveDraft(s, me, "s", "assessment", answers(height(160)), V0);
+      markSent(s, me, "s", "assessment", V0, { answers: answers(height(160)), observations: { "PS Height cm": 160 } });
+      saveDraft(s, me, "s", "assessment", answers(height(161)), V0);
+    });
+    expect(copy).toMatchObject({ answers: answers(height(161)), basedOn: versionOf(saved) });
+  });
+
+  it("say what was sent without an answer while Avni does not hold it: it may get there yet", () => {
+    const sent = { answers: answers(height(160)), observations: { "PS Height cm": 160 } };
+    const { copy, unsure } = open(assessment(158), (s) => markSent(s, me, "s", "assessment", V0, sent));
+    expect(copy).toMatchObject({ sent });
+    expect(unsure).toEqual({ assessment: sent });
+  });
+});

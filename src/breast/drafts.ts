@@ -5,9 +5,11 @@
 // Closing the browser or a session running out does not drop them: the same clinician signing in
 // again finds them, and so would anyone else using that browser profile with that login.
 import type { CachedEncounter } from "@/api/encounters";
+import type { EncounterApiResponse } from "@/api/types";
 import type { Answers } from "@/forms/engine/answers";
 import { isBlank } from "@/forms/engine/answers";
 import type { ClinicianFormKey } from "./breastConcepts";
+import { sameObservations, type Sent } from "./lostReply";
 import { versionOf } from "./version";
 
 const PREFIX = "breast-draft|";
@@ -25,6 +27,8 @@ export interface Draft {
   savedAt: string;
   /** The saved version of the form this copy was begun from (version.ts), or null for a form never saved. Undefined in copies kept before this was recorded. */
   basedOn?: string | null;
+  /** What was sent last and got no answer: Avni may hold it (lostReply.ts). */
+  sent?: Sent;
 }
 
 const blankAnswer = (v: unknown): boolean => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
@@ -76,18 +80,43 @@ export function saveDraft(
   basedOn: string | null = null,
 ): boolean {
   const k = key(scope, screeningUuid, form);
+  // What is out without an answer is remembered for as long as the copy stands on the same version of the form.
+  const kept = readDraft(storage, k);
+  const sent = kept?.basedOn === basedOn ? kept.sent : undefined;
+  return write(storage, k, { answers, savedAt: new Date().toISOString(), basedOn, sent });
+}
+
+/** Whether the copy was kept. One that says nothing is not. */
+function write(storage: Storage, k: string, draft: Draft): boolean {
   try {
-    if (!hasAnswer(answers)) {
+    if (!hasAnswer(draft.answers) && !draft.sent) {
       storage.removeItem(k);
       return false;
     }
-    const draft: Draft = { answers, savedAt: new Date().toISOString(), basedOn };
     storage.setItem(k, JSON.stringify(draft));
     return true;
   } catch {
     // Storage full or switched off: the form still works, it just is not kept across a reload.
     return false;
   }
+}
+
+/** Notes on the copy what is being sent, or with null that its answer has come. `basedOn`: the version of the form it builds on. */
+export function markSent(storage: Storage, scope: DraftScope, screeningUuid: string, form: ClinicianFormKey, basedOn: string | null, sent: Sent | null): void {
+  const k = key(scope, screeningUuid, form);
+  const kept = readDraft(storage, k);
+  const copy = kept?.basedOn === basedOn ? kept : null;
+  if (sent) write(storage, k, { ...(copy ?? { answers: sent.answers, savedAt: new Date().toISOString(), basedOn }), sent });
+  else if (copy?.sent) write(storage, k, { ...copy, sent: undefined });
+}
+
+/** On reading the form: when Avni holds what was sent, the copy goes on from that version, as if the answer had come. */
+export function settleSent(storage: Storage, scope: DraftScope, screeningUuid: string, form: ClinicianFormKey, saved: EncounterApiResponse | null): void {
+  const k = key(scope, screeningUuid, form);
+  const kept = readDraft(storage, k);
+  const version = versionOf(saved);
+  if (!kept?.sent || version === kept.basedOn || !sameObservations(saved?.observations ?? {}, kept.sent.observations)) return;
+  write(storage, k, { ...kept, basedOn: version, sent: undefined });
 }
 
 export const loadDraft = (storage: Storage, scope: DraftScope, screeningUuid: string, form: ClinicianFormKey): Draft | null =>

@@ -1,0 +1,224 @@
+// What a case page does to get its forms into Avni, and what it knows meanwhile: the case as Avni holds it, the copies
+// this browser keeps of what Avni does not have (drafts.ts), the automatic saves (autosave.ts) and the submit
+// (submit.ts). It knows nothing of React; the page draws what it is told.
+import type { EncounterApiResponse } from "@/api/types";
+import { serverNow } from "@/auth/serverClock";
+import { allElements } from "@/forms/engine/formDef";
+import type { FormView } from "@/forms/engine/formState";
+import { createAutosave, type AutosaveState, type SaveOutcome, type Saver } from "./autosave";
+import { CLINICIAN_FORM_KEYS, type ClinicianFormKey } from "./breastConcepts";
+import { takeUpCopies } from "./copies";
+import { deleteDraft, loadDraft, markSent, sameAnswers, saveDraft, settleSent, type DraftScope } from "./drafts";
+import type { Sent } from "./lostReply";
+import { submitClinicianForm, wasSubmitted, type SubmitDeps, type SubmitResult } from "./submit";
+import { versionOf } from "./version";
+import { allInAvni, openedView, registryOf, savedView, visitAnswers, withSaved, type WomanCase } from "./womanCase";
+
+interface Options {
+  storage: Storage;
+  scope: DraftScope;
+  /** The signed-in username, as Avni writes it on a save. */
+  me: string;
+  api: Pick<SubmitDeps, "create" | "patch" | "schedule"> & {
+    visitsOf: (subjectUuid: string, of: ClinicianFormKey) => Promise<EncounterApiResponse[]>;
+    /** Something was saved: the lists are read again. */
+    invalidate: () => void;
+  };
+  show: {
+    woman: (woman: WomanCase) => void;
+    state: (form: ClinicianFormKey, state: AutosaveState | null, reason?: string) => void;
+    /** The form turned out to be submitted, by a submit whose answer was lost: the case has to be read afresh. */
+    arrived: (form: ClinicianFormKey) => void;
+  };
+}
+
+export interface CaseSaves extends Saver {
+  /** The case as Avni holds it, as far as this page knows; null while it is read. */
+  woman: () => WomanCase | null;
+  /** The case was read from Avni. */
+  opened: (read: WomanCase) => void;
+  /** The case is about to be read afresh: nothing known here applies any more. */
+  closed: () => void;
+  /**
+   * Takes in what was saved elsewhere. Returns false, and takes nothing in, when that is another version of a form that
+   * has changes only here: the next save would build on it unseen and write over it, so the case is to be read afresh.
+   */
+  refresh: (next: (woman: WomanCase) => WomanCase) => boolean;
+  /**
+   * A form was changed on the screen. `unsaved`: it holds something Avni does not have. `kept`: that is in this
+   * browser too, so it outlives the page.
+   */
+  changed: (form: ClinicianFormKey, view: FormView) => { unsaved: boolean; kept: boolean };
+  /** Submits a form. Null when the case was read afresh before its turn came: nothing was sent then. */
+  submit: (form: ClinicianFormKey, view: FormView, leaving?: "remove" | "keep") => Promise<SubmitResult | null>;
+}
+
+const isSubmitted = (woman: WomanCase, form: ClinicianFormKey): boolean => wasSubmitted({ formKey: form, existing: woman.submitted[form] });
+
+/** The places the form's hospital questions offer. */
+const placeUuids = (woman: WomanCase, form: ClinicianFormKey): Set<string> =>
+  new Set(
+    allElements(woman.forms[form])
+      .filter((e) => e.concept.dataType === "Location")
+      .flatMap((e) => woman.placesOf(e).map((p) => p.uuid)),
+  );
+
+export function createCaseSaves({ storage, scope, me, api, show }: Options): CaseSaves {
+  let woman: WomanCase | null = null;
+  // What was sent of a form and got no answer. While that stands, the form counts as unsaved however it reads.
+  let unsure: Partial<Record<ClinicianFormKey, Sent>> = {};
+  /** The forms with something that is only here. */
+  let unsaved = new Set<ClinicianFormKey>();
+  // Counts the readings of the case. A save begun on an earlier one says nothing of the case as it was read since.
+  let reading = 0;
+  let forgotten = false;
+
+  const update = (next: WomanCase) => {
+    woman = next;
+    show.woman(next);
+  };
+
+  /** This browser keeps a copy of a form for as long as it holds something Avni does not have. `sent`: these answers were just saved. */
+  const keep = (of: WomanCase, form: ClinicianFormKey, view: FormView, sent: boolean) => {
+    const only = !!unsure[form] || !allInAvni(of, form, view, sent);
+    if (only) unsaved.add(form);
+    else unsaved.delete(form);
+    if (forgotten) return { unsaved: only, kept: false };
+    if (only) return { unsaved: true, kept: saveDraft(storage, scope, of.screening.ID, form, view.kept, versionOf(of.submitted[form])) };
+    deleteDraft(storage, scope, of.screening.ID, form);
+    return { unsaved: false, kept: false };
+  };
+
+  const send = async (from: WomanCase, form: ClinicianFormKey, view: FormView, mode: "draft" | "submit", leaving?: "remove" | "keep") => {
+    const began = reading;
+    const stands = () => reading === began && !forgotten;
+    const copy = [storage, scope, from.screening.ID, form] as const;
+    let basedOn = versionOf(from.submitted[form]);
+    const result = await submitClinicianForm(
+      {
+        formKey: form,
+        mode,
+        form: from.forms[form],
+        view,
+        subject: from.subject,
+        screening: from.screening,
+        screenings: from.visits.screening,
+        existing: from.submitted[form],
+        siblings: from.visits[form],
+        openClinicianVisit: !!from.booked.clinician || !!from.submitted.clinician,
+        imagingVisit: from.submitted.imaging,
+        placeUuids: placeUuids(from, form),
+        loaded: visitAnswers(from.submitted[form], registryOf(from)),
+        saved: savedView(from, form),
+        leaving,
+        now: serverNow(),
+        me,
+        unsure: unsure[form],
+      },
+      {
+        ...api,
+        visitsNow: (of) => api.visitsOf(from.subject.ID, of),
+        onSending: (sent) => {
+          if (!stands()) return;
+          unsure[form] = sent;
+          markSent(...copy, basedOn, sent);
+        },
+        adopt: (visit) => {
+          basedOn = versionOf(visit);
+          if (stands()) {
+            settleSent(...copy, visit);
+            update(withSaved(woman!, form, visit));
+          }
+          const now = withSaved(from, form, visit);
+          return { loaded: visitAnswers(visit, registryOf(now)), saved: savedView(now, form) };
+        },
+        onReopened: (review) => {
+          // Taken in only as the review this page holds: a colleague's change to it is said when it is next submitted here.
+          if (stands() && versionOf(woman!.submitted.clinician) === versionOf(review)) update(withSaved(woman!, "clinician", review));
+          api.invalidate();
+        },
+        onSaved: () => {
+          if (stands() && mode === "submit") deleteDraft(...copy);
+          api.invalidate();
+        },
+      },
+    );
+    if (stands() && (result.ok || !result.unsure)) {
+      delete unsure[form];
+      markSent(...copy, basedOn, null);
+    }
+    return { result, stands };
+  };
+
+  /**
+   * One automatic save. The page is not read again after it, as she is typing in it: the visit it made or changed is
+   * taken into the case held here, and what was typed meanwhile is a change to that.
+   */
+  const save = async (form: ClinicianFormKey, view: FormView): Promise<SaveOutcome> => {
+    if (!woman) return { state: "retry" };
+    // Submitted by a try whose answer was lost, and only Update may change it now.
+    if (isSubmitted(woman, form)) {
+      show.arrived(form);
+      return { state: "saved" };
+    }
+    const { result, stands } = await send(woman, form, view, "draft");
+    if (!result.ok) {
+      if (result.retry) return { state: "retry", unsure: result.unsure };
+      return { state: result.stale ? "conflict" : "refused", message: result.message };
+    }
+    if (stands() && result.arrived) show.arrived(form);
+    else if (stands() && result.draft) {
+      const next = withSaved(woman, form, result.draft);
+      const latest = autosave.latest(form) ?? view;
+      keep(next, form, latest, sameAnswers(latest.answers, view.answers));
+      update(next);
+    }
+    return { state: "saved" };
+  };
+
+  const autosave = createAutosave<ClinicianFormKey, FormView>({ save, onState: show.state });
+
+  return {
+    woman: () => woman,
+    opened: (read) => {
+      unsure = takeUpCopies(storage, scope, read);
+      unsaved = new Set(CLINICIAN_FORM_KEYS.filter((form) => loadDraft(storage, scope, read.screening.ID, form)));
+      update(read);
+    },
+    closed: () => {
+      woman = null;
+      reading++;
+      autosave.reset();
+    },
+    refresh: (change) => {
+      if (!woman) return false;
+      const [before, next] = [woman, change(woman)];
+      if ([...unsaved].some((form) => versionOf(next.submitted[form]) !== versionOf(before.submitted[form]))) return false;
+      update(next);
+      return true;
+    },
+    changed: (form, view) => {
+      if (!woman) return { unsaved: true, kept: false };
+      const kept = keep(woman, form, view, autosave.holds(form, view.answers));
+      // A review is its writer's alone until it is submitted, and a submitted form is changed only by Update.
+      if (form !== "clinician" && !isSubmitted(woman, form)) autosave.changed(form, view, openedView(woman, form).answers);
+      return kept;
+    },
+    submit: async (form, view, leaving) => {
+      const began = reading;
+      // A draft on its way is waited for: the submit then builds on the visit it made.
+      await autosave.pause();
+      if (!woman || reading !== began) return null;
+      const { result } = await send(woman, form, view, "submit", leaving);
+      if (!result.ok) autosave.resume();
+      return result;
+    },
+    flush: autosave.flush,
+    idle: autosave.idle,
+    stop: autosave.stop,
+    forget: () => {
+      forgotten = true;
+      void autosave.stop();
+    },
+  };
+}

@@ -11,6 +11,8 @@ import type { EarlierVisit, Subject } from "@/forms/engine/ruleRunner";
 import type { PlaceOption } from "@/forms/screen/fields";
 import { BREAST_OBS, BREAST_VISITS, CLINICIAN_FORM_KEYS, type ClinicianFormKey } from "./breastConcepts";
 import { earlierCases, formVisitFor, mayOpenCase, nextReferralAt, pathInArea, placeName, referredInArea, type EarlierCase } from "./breastList";
+import { sameAnswers } from "./drafts";
+import { unsentResults } from "./leaving";
 import { placesFor, prefillPlaces, type AddressLevelType } from "./places";
 
 type VisitKey = "screening" | ClinicianFormKey;
@@ -211,19 +213,39 @@ const opened = new WeakMap<WomanCase, Partial<Record<ClinicianFormKey, FormView>
 export function openedView(woman: WomanCase, form: ClinicianFormKey): FormView {
   const views = opened.get(woman) ?? {};
   opened.set(woman, views);
-  return (views[form] ??= evaluateForm(woman, form));
+  const visit = woman.submitted[form];
+  return (views[form] ??= viewOf(woman, form, visit ? visitAnswers(visit, registryOf(woman)).answers : withHospital(woman, form, {})));
 }
 
 /** What Avni holds of a form, read the same way; null for one never saved. */
 export const savedView = (woman: WomanCase, form: ClinicianFormKey): FormView | null => (woman.submitted[form] ? openedView(woman, form) : null);
 
-function evaluateForm(woman: WomanCase, form: ClinicianFormKey): FormView {
-  const registry = registryOf(woman);
+/** These answers to a form, read by its rules as they stand today. */
+export function viewOf(woman: WomanCase, form: ClinicianFormKey, answers: Answers): FormView {
   const visit = woman.submitted[form];
-  const answers = visit ? visitAnswers(visit, registry).answers : withHospital(woman, form, {});
-  return evaluate(woman.forms[form], answers, ruleSubject(woman, registry), {
+  return evaluate(woman.forms[form], answers, ruleSubject(woman, registryOf(woman)), {
     uuid: visit?.ID ?? `new-${form}`,
     encounterType: BREAST_VISITS[form].name,
     encounterDateTime: rulesDate(woman.screening, visit, new Date()),
   });
+}
+
+/** Answers with a hospital as its name, the way Avni gives it back: a picked one is an id. */
+function withPlaceNames(woman: WomanCase, form: ClinicianFormKey, answers: Answers): Answers {
+  const named = { ...answers };
+  for (const e of allElements(woman.forms[form]).filter((e) => e.concept.dataType === "Location")) {
+    const picked = woman.placesOf(e).find((p) => p.uuid === answers[e.concept.uuid]);
+    if (picked) named[e.concept.uuid] = picked.name;
+  }
+  return named;
+}
+
+/**
+ * Whether a form as it stands holds nothing that is only on this page or in this browser: no answer differs from the
+ * saved ones, and no result or file waits under a question that is hidden now. `sent`: its answers were just saved,
+ * however Avni words them.
+ */
+export function allInAvni(woman: WomanCase, form: ClinicianFormKey, view: FormView, sent = false): boolean {
+  const [now, saved] = [view, openedView(woman, form)].map((v) => withPlaceNames(woman, form, v.answers));
+  return (sent || sameAnswers(now, saved)) && !unsentResults(woman.forms[form], view, savedView(woman, form));
 }

@@ -1,3 +1,4 @@
+import { stopSavers } from "@/breast/autosave";
 import { clearDrafts } from "@/breast/drafts";
 import { useEffect, useState, type ReactNode } from "react";
 import axios from "axios";
@@ -103,6 +104,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearListStates(window.sessionStorage); // sessionStorage survives the reload below
       // Her own unsaved breast forms are dropped on an explicit sign-out (not when a session runs out); the header has
       // warned her first. A colleague's on the same computer stay for that colleague.
+      stopSavers(); // the form still on the screen must not write its copy again
       clearDrafts(window.localStorage, { orgId: state.user.organisationId, userUuid: state.user.userUUID ?? "" });
       clearReviewDrafts(window.sessionStorage); // a review's unsent answers are not the next sign-in's (FW11)
       await state.idp.signOut();

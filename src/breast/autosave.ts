@@ -4,11 +4,20 @@
 import type { Answers } from "@/forms/engine/answers";
 import { sameAnswers } from "./drafts";
 
-/** "conflict": someone else saved the form meanwhile. Nothing more is sent for it until the page is loaded again. */
-export type SaveOutcome = "saved" | "failed" | "conflict";
-export type AutosaveState = "waiting" | "saving" | "saved" | "failed" | "conflict";
+/**
+ * How a save ended. "retry": Avni was not reached or had a fault, so it goes again by itself; `unsure`: it may be in all
+ * the same. "refused": Avni would only refuse it again, so nothing goes until an answer changes. "conflict": someone else
+ * saved the form meanwhile, and nothing more goes for it until the page is loaded again.
+ */
+export type SaveOutcome =
+  | { state: "saved" }
+  | { state: "retry"; unsure?: boolean }
+  | { state: "refused" | "conflict"; message: string };
+export type AutosaveState = "waiting" | "saving" | SaveOutcome["state"];
 
+/** After the last change; while she goes on typing, a save goes at least this often; and after one that failed. */
 export const AUTOSAVE_DELAY_MS = 20_000;
+export const AUTOSAVE_MAX_WAIT_MS = 60_000;
 export const AUTOSAVE_RETRY_MS = 60_000;
 
 interface Slot<P> {
@@ -17,7 +26,13 @@ interface Slot<P> {
   /** The answers Avni holds, as far as this page knows. */
   baseline: Answers;
   dirty: boolean;
+  /** A save got no answer, so Avni may hold something else than the baseline: one has to go in, even if the change was undone. */
+  unsure: boolean;
+  /** The answers Avni refused, and why it refused or the form conflicts. The reason is told until a save goes in. */
+  refused: Answers | null;
+  reason?: string;
   conflict: boolean;
+  told: string | null;
 }
 
 export interface Autosave<F extends string, P> {
@@ -35,19 +50,25 @@ export interface Autosave<F extends string, P> {
   latest: (form: F) => P | null;
   /** The page is read afresh: nothing here applies any more. */
   reset: () => void;
+  /** Nothing is waiting or being sent. */
+  idle: () => boolean;
+  /** Sends nothing ever again, and resolves when a running save has ended. */
+  stop: () => Promise<void>;
 }
 
 export function createAutosave<F extends string, P extends { answers: Answers }>(options: {
   save: (form: F, payload: P) => Promise<SaveOutcome>;
-  onState: (form: F, state: AutosaveState) => void;
-  delayMs?: number;
-  retryMs?: number;
+  /** The form's state when it changes, null when nothing waits any more, and why the last save was not taken. */
+  onState: (form: F, state: AutosaveState | null, reason?: string) => void;
 }): Autosave<F, P> {
-  const { save, onState, delayMs = AUTOSAVE_DELAY_MS, retryMs = AUTOSAVE_RETRY_MS } = options;
+  const { save, onState } = options;
   let slots = new Map<F, Slot<P>>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let running: Promise<void> | null = null;
   let paused = false;
+  let stopped = false;
+  // When the oldest change was made that no save has been tried for.
+  let since: number | null = null;
 
   const disarm = () => {
     if (timer !== null) clearTimeout(timer);
@@ -57,29 +78,41 @@ export function createAutosave<F extends string, P extends { answers: Answers }>
     disarm();
     if (!paused) timer = setTimeout(() => void flush(), ms);
   };
-  const waiting = () => [...slots].filter(([, s]) => s.dirty && !s.conflict);
+  const tell = (form: F, slot: Slot<P>, state: AutosaveState | null) => {
+    const told = `${state}|${slot.reason ?? ""}`;
+    if (slot.told === told) return;
+    slot.told = told;
+    onState(form, state, slot.reason);
+  };
+  const waits = (s: Slot<P>) => s.dirty && !s.conflict && !(s.refused && sameAnswers(s.latest.answers, s.refused));
+  const waiting = () => [...slots].filter(([, s]) => waits(s));
 
   // One save at a time, each form once: a form changed again while it was being sent waits for the next round.
   const round = async () => {
     let failed = false;
+    since = null;
     for (const [form, slot] of waiting()) {
       if (paused) break;
       if (slots.get(form) !== slot) continue; // reset while an earlier form was being sent
       const sent = slot.latest;
-      onState(form, "saving");
-      const outcome = await save(form, sent).catch((): SaveOutcome => "failed");
+      tell(form, slot, "saving");
+      const outcome = await save(form, sent).catch((): SaveOutcome => ({ state: "retry" }));
       if (slots.get(form) !== slot) continue; // reset while it was being sent
-      if (outcome === "saved") {
-        slot.baseline = sent.answers;
-        slot.dirty = !sameAnswers(slot.latest.answers, sent.answers);
-        onState(form, slot.dirty ? "waiting" : "saved");
+      if (outcome.state === "saved") {
+        Object.assign(slot, { baseline: sent.answers, unsure: false, refused: null, reason: undefined, dirty: !sameAnswers(slot.latest.answers, sent.answers) });
+        tell(form, slot, slot.dirty ? "waiting" : "saved");
+      } else if (outcome.state === "retry") {
+        failed = true;
+        if (outcome.unsure) slot.unsure = slot.dirty = true;
+        tell(form, slot, slot.dirty ? "retry" : null);
       } else {
-        slot.conflict = outcome === "conflict";
-        failed ||= outcome === "failed";
-        onState(form, outcome);
+        slot.reason = outcome.message;
+        if (outcome.state === "conflict") slot.conflict = true;
+        else slot.refused = sent.answers;
+        tell(form, slot, outcome.state);
       }
     }
-    if (waiting().length) arm(failed ? retryMs : delayMs);
+    if (waiting().length) arm(failed ? AUTOSAVE_RETRY_MS : AUTOSAVE_DELAY_MS);
   };
 
   const flush = async (): Promise<void> => {
@@ -98,18 +131,19 @@ export function createAutosave<F extends string, P extends { answers: Answers }>
 
   return {
     changed: (form, payload, baseline) => {
-      const known = slots.get(form);
-      const slot: Slot<P> = known ?? { latest: payload, baseline, dirty: false, conflict: false };
+      if (stopped) return;
+      const slot: Slot<P> = slots.get(form) ?? { latest: payload, baseline, dirty: false, unsure: false, refused: null, conflict: false, told: null };
       slot.latest = payload;
       slots.set(form, slot);
       if (slot.conflict) return;
-      const dirty = !sameAnswers(payload.answers, slot.baseline);
+      const dirty = slot.unsure || !sameAnswers(payload.answers, slot.baseline);
       if (!dirty && !slot.dirty) return; // redrawn, not changed
       slot.dirty = dirty;
-      if (dirty) {
-        // While a send runs, its end decides whether this change still has to go.
-        if (!running) onState(form, "waiting");
-        arm(delayMs);
+      // While a send runs, its end decides whether this change still has to go.
+      if (!running) tell(form, slot, !dirty ? null : waits(slot) ? "waiting" : "refused");
+      if (waits(slot)) {
+        since ??= Date.now();
+        arm(Math.min(AUTOSAVE_DELAY_MS, since + AUTOSAVE_MAX_WAIT_MS - Date.now()));
       } else if (!waiting().length) disarm();
     },
     flush,
@@ -119,37 +153,69 @@ export function createAutosave<F extends string, P extends { answers: Answers }>
       if (running) await running;
     },
     resume: () => {
-      paused = false;
-      if (waiting().length) arm(delayMs);
+      paused = stopped;
+      if (waiting().length) arm(AUTOSAVE_DELAY_MS);
     },
     holds: (form, answers) => {
       const slot = slots.get(form);
-      return !!slot && !slot.conflict && sameAnswers(answers, slot.baseline);
+      return !!slot && !slot.conflict && !slot.unsure && sameAnswers(answers, slot.baseline);
     },
     latest: (form) => slots.get(form)?.latest ?? null,
     reset: () => {
       disarm();
       slots = new Map();
-      paused = false;
+      since = null;
+      paused = stopped;
+    },
+    idle: () => !running && !waiting().length,
+    stop: async () => {
+      stopped = paused = true;
+      disarm();
+      if (running) await running;
     },
   };
 }
 
-// The header's Sign out sits outside the case page. The open page leaves its flush here, so signing out can send what
-// is waiting before it asks about anything left.
-let openPage: (() => Promise<void>) | null = null;
+/** What a page puts on the list below. `forget`: it also writes nothing down any more, not even how a running save ends. */
+export type Saver = Pick<Autosave<string, never>, "flush" | "stop" | "idle"> & { forget: () => void };
 
-export function registerOpenForms(flush: () => Promise<void>): () => void {
-  openPage = flush;
-  return () => {
-    if (openPage === flush) openPage = null;
+// The savers at work, by user and case: the open page's, and that of a page left with something still to send. Kept
+// outside the pages, so that a case opened again waits for the page before it, and signing out for them all.
+const savers = new Map<string, { saver: Saver }>();
+
+/** How long a page, or signing out, waits for a save on its way. */
+const GIVE_UP_MS = 10_000;
+
+async function givenUp(work: Promise<unknown>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([work.catch(() => undefined), new Promise<void>((done) => (timer = setTimeout(done, GIVE_UP_MS)))]);
+  clearTimeout(timer);
+}
+
+/**
+ * A page opens a case: its saver is the one that sends from now on, and an earlier page's stops. What that one had
+ * waiting is in the browser's copy, which the new page takes up. `ready`: nothing of it is on its way any more, so the
+ * case can be read, and the copy is the new page's. `leave`: the page is closed; what is waiting goes now, and later if
+ * it cannot.
+ */
+export function openCase(key: string, saver: Saver): { ready: Promise<void>; leave: () => void } {
+  const earlier = savers.get(key)?.saver;
+  const entry = { saver }; // one for each time a page is mounted, so an earlier `leave` does not strike out a later page
+  savers.set(key, entry);
+  return {
+    ready: earlier && earlier !== saver ? givenUp(earlier.stop()).then(earlier.forget) : Promise.resolve(),
+    leave: () =>
+      void saver.flush().then(() => {
+        if (savers.get(key) === entry && saver.idle()) savers.delete(key);
+      }),
   };
 }
 
-/** Sends what the open case page has waiting. Gives up waiting after `ms`: the caller then sees what is still unsaved. */
-export async function flushOpenForms(ms = 10_000): Promise<void> {
-  if (!openPage) return;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  await Promise.race([openPage().catch(() => undefined), new Promise<void>((done) => (timer = setTimeout(done, ms)))]);
-  clearTimeout(timer);
+/** Sends what is waiting in any case, before signing out asks about what is left. */
+export const flushOpenForms = (): Promise<void> => givenUp(Promise.all([...savers.values()].map(({ saver }) => saver.flush())));
+
+/** Signing out: nothing is sent from here on, nor written down in this browser. */
+export function stopSavers(): void {
+  for (const { saver } of savers.values()) saver.forget();
+  savers.clear();
 }
