@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { Answers } from "@/forms/engine/answers";
 import { coded, el, given, made, womanWith } from "./__fixtures__/womanCase";
 import { memoryStorage } from "./__fixtures__/memoryStorage";
-import { asideMarks, asideNote, asideRows, clearAsides, dropAside, loadAside, setAside, withAside, type Aside } from "./aside";
+import { asideNote, asideRows, withAside } from "./aside";
+import { asideMarks, clearAsides, dropAside, loadAside, setAside, type Aside } from "./asideStore";
 import type { Draft, DraftScope } from "./drafts";
 
 const me: DraftScope = { orgId: 1071, userUuid: "dr-a" };

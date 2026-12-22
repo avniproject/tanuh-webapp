@@ -1,5 +1,5 @@
 // What becomes of the copies this browser keeps of a case's forms (drafts.ts) when the case is opened.
-import { loadAside, setAside, type Asides } from "./aside";
+import { loadAside, setAside, type Asides } from "./asideStore";
 import { CLINICIAN_FORM_KEYS, type ClinicianFormKey } from "./breastConcepts";
 import { deleteDraft, loadDraft, restorableDraft, settleSent, type DraftScope } from "./drafts";
 import type { Sent } from "./lostReply";

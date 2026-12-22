@@ -5,7 +5,7 @@ import type { FormView } from "@/forms/engine/formState";
 import { answered, fakeAvni, lostReply } from "./__fixtures__/fakeAvni";
 import { memoryStorage } from "./__fixtures__/memoryStorage";
 import { coded, given, made, womanWith } from "./__fixtures__/womanCase";
-import { loadAside, type Aside } from "./aside";
+import { loadAside, type Aside } from "./asideStore";
 import { AUTOSAVE_DELAY_MS, AUTOSAVE_RETRY_MS } from "./autosave";
 import { BREAST_VISITS, CLINICIAN_FORM_KEYS, isDiscarded, type ClinicianFormKey } from "./breastConcepts";
 import { createCaseSaves } from "./caseSaves";

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { memoryStorage } from "@/breast/__fixtures__/memoryStorage";
-import { asideMarks, setAside } from "@/breast/aside";
+import { asideMarks, setAside } from "@/breast/asideStore";
 import { draftMarks, markSent, saveDraft, type DraftScope } from "@/breast/drafts";
 import { keepReviewDraft, reviewDraftKey } from "@/forms/reviewDrafts";
 import { emptyForm } from "@/forms/reviewPhotos";

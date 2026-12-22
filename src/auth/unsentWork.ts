@@ -1,5 +1,5 @@
 // What only this browser holds of the signed-in user's work. Signing out deletes it, after asking (SignOutButton.tsx).
-import { asideMarks, clearAsides } from "@/breast/aside";
+import { asideMarks, clearAsides } from "@/breast/asideStore";
 import { CLINICIAN_FORMS, type ClinicianFormKey } from "@/breast/breastConcepts";
 import { clearDrafts, keptDrafts, type Draft, type DraftScope } from "@/breast/drafts";
 import { clearReviewDrafts, unsentReviews } from "@/forms/reviewDrafts";

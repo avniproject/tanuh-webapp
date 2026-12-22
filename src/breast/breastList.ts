@@ -269,7 +269,7 @@ export function imagingWords(status: ImagingStatus, biopsy: BiopsyWait | null): 
  * The breast worklist: every woman by her newest completed screening that refers her, newest first
  * (a later screening that does not refer her does not take her off the list). Each
  * screening has its own forms (formVisitFor), so a woman referred again starts afresh. `drafts` are the copies kept in this
- * browser and `asides` what is set aside here, both by mark (drafts.ts, keptDrafts; aside.ts, asideMarks).
+ * browser and `asides` what is set aside here, both by mark (drafts.ts, keptDrafts; asideStore.ts, asideMarks).
  */
 export function buildBreastCases(
   screenings: EncounterApiResponse[],

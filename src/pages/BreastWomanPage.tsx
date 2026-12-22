@@ -41,7 +41,8 @@ import {
   type CaseStep,
 } from "@/breast/caseSteps";
 import { AsideAlert } from "@/breast/AsideAlert";
-import { asideNote, asideRows, type Asides } from "@/breast/aside";
+import { asideNote, asideRows } from "@/breast/aside";
+import type { Asides } from "@/breast/asideStore";
 import { auditEntries, screeningChange } from "@/breast/audit";
 import { AuditLog } from "@/breast/AuditLog";
 import { openCase, type AutosaveState } from "@/breast/autosave";

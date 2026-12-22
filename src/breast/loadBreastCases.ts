@@ -1,6 +1,6 @@
 import { getCatchmentLocations } from "@/api/impl";
 import { startQueueRefresh } from "@/components/usePendingQueue";
-import { asideMarks } from "./aside";
+import { asideMarks } from "./asideStore";
 import { BREAST_VISITS } from "./breastConcepts";
 import { buildBreastCases, inFacilities, type BreastCase } from "./breastList";
 import { readBreastVisits } from "./breastStore";
