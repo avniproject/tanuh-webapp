@@ -6,9 +6,11 @@
 import type { Answers } from "@/forms/engine/answers";
 import { isBlank } from "@/forms/engine/answers";
 import type { ClinicianFormKey } from "./breastConcepts";
-import { draftMark } from "./breastList";
 
 const PREFIX = "breast-draft|";
+
+/** The key a draft is listed under: the screening it belongs to and the form. */
+export const draftMark = (screeningUuid: string, form: ClinicianFormKey): string => `${screeningUuid}|${form}`;
 
 export interface DraftScope {
   orgId: number | undefined;
@@ -86,14 +88,12 @@ export function saveDraft(
   }
 }
 
-export function loadDraft(
-  storage: Storage,
-  scope: DraftScope,
-  screeningUuid: string,
-  form: ClinicianFormKey,
-): Draft | null {
+export const loadDraft = (storage: Storage, scope: DraftScope, screeningUuid: string, form: ClinicianFormKey): Draft | null =>
+  readDraft(storage, key(scope, screeningUuid, form));
+
+function readDraft(storage: Storage, k: string): Draft | null {
   try {
-    const raw = storage.getItem(key(scope, screeningUuid, form));
+    const raw = storage.getItem(k);
     if (!raw) return null;
     const draft = JSON.parse(raw) as Draft;
     return draft && typeof draft.answers === "object" && draft.answers ? draft : null;
@@ -133,7 +133,7 @@ function keysWith(storage: Storage, prefix: string): string[] {
   return keys;
 }
 
-/** The drafts this clinician has here, as `<screening uuid>|<form>` marks for the worklist. */
+/** The drafts this clinician has here, as `<screening uuid>|<form>` marks. */
 export function draftMarks(storage: Storage, scope: DraftScope): Set<string> {
   const prefix = scopePrefix(scope);
   try {
@@ -141,6 +141,16 @@ export function draftMarks(storage: Storage, scope: DraftScope): Set<string> {
   } catch {
     return new Set();
   }
+}
+
+/** The same drafts by mark, for the worklist: whether one still counts depends on the save it was begun from (restorableDraft). */
+export function keptDrafts(storage: Storage, scope: DraftScope): Map<string, Draft> {
+  const kept = new Map<string, Draft>();
+  for (const mark of draftMarks(storage, scope)) {
+    const draft = readDraft(storage, scopePrefix(scope) + mark);
+    if (draft) kept.set(mark, draft);
+  }
+  return kept;
 }
 
 /** Every clinician's drafts in this browser: called on sign-out. */

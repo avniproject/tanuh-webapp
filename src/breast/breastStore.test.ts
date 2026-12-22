@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { EncounterApiResponse } from "@/api/types";
-import { buildBreastCases, draftMark } from "./breastList";
+import { buildBreastCases } from "./breastList";
 import { BREAST_STORE_SCHEMA, trimBreastVisit } from "./breastStore";
+import { draftMark } from "./drafts";
 
 const day = (d: number) => new Date(Date.UTC(2026, 11, d, 10)).toISOString();
 const visit = (ID: string, type: string, subject: string, on: number, observations: Record<string, unknown>): EncounterApiResponse =>
@@ -64,7 +65,11 @@ const clinician = [
 
 describe("the breast visits this browser keeps", () => {
   it("make the same list as the visits Avni answers with", () => {
-    const drafts = new Set([draftMark("s2", "assessment")]);
+    const copy = (basedOn: string | null) => ({ answers: { a: 1 }, savedAt: day(6), basedOn });
+    const drafts = new Map([
+      [draftMark("s2", "assessment"), copy(null)],
+      [draftMark("s1", "imaging"), copy(day(4))], // changes to a submitted form, not sent
+    ]);
     const trim = (rows: EncounterApiResponse[]) => rows.map(trimBreastVisit);
     expect(buildBreastCases(trim(screenings), trim(assessments), trim(clinician), drafts, trim(imaging))).toEqual(
       buildBreastCases(screenings, assessments, clinician, drafts, imaging),

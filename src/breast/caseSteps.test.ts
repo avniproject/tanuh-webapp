@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { EncounterApiResponse } from "@/api/types";
 import { FORM_DRAFT, FORM_STATUS_OBS } from "./breastConcepts";
 import type { Draft } from "./drafts";
-import { caseNotes, formStatuses, openingStep, stepDone, submitShown, unsavedFormOf, type FormStatuses } from "./caseSteps";
+import { caseNotes, formStatuses, openingStep, stepDone, stepLine, submitShown, unsentForms, type FormStatuses } from "./caseSteps";
 
 const recorded = { "PS Imaging performed": "Mammogram", "PS Mammogram BI-RADS": "BI-RADS 1", "PS Breast density": "B · scattered fibroglandular" };
 const biopsyAwaited = { ...recorded, "PS Biopsy status": "Done – result awaited" };
@@ -161,26 +161,58 @@ describe("submitShown", () => {
 describe("formStatuses", () => {
   it("takes a saved form's own status and makes an unsaved form with a copy here a draft", () => {
     const submitted = { ...none, assessment: visit("t1"), imaging: visit("t2", { [FORM_STATUS_OBS.imaging]: FORM_DRAFT }) };
-    expect(formStatuses(submitted, (k) => k === "clinician")).toEqual({ assessment: "submitted", imaging: "draft", clinician: "draft" });
+    expect(formStatuses(submitted, (k) => (k === "clinician" ? copy(null) : null))).toEqual({ assessment: "submitted", imaging: "draft", clinician: "draft" });
   });
 
   it("leaves a form with neither a save nor a copy not started", () => {
-    expect(formStatuses(none, () => false)).toEqual({ assessment: "not_started", imaging: "not_started", clinician: "not_started" });
+    expect(formStatuses(none, () => null)).toEqual({ assessment: "not_started", imaging: "not_started", clinician: "not_started" });
+  });
+
+  it("does not call a form a draft for a copy of a saved form that is gone: the page would not bring it back", () => {
+    expect(formStatuses(none, () => copy("t1")).assessment).toBe("not_started");
   });
 });
 
-describe("unsavedFormOf", () => {
-  it("finds the first form whose copy here is still newer than what Avni holds", () => {
+describe("unsentForms", () => {
+  it("finds every form whose copy here is still newer than what Avni holds", () => {
     const submitted = { ...none, assessment: visit("t1"), imaging: visit("t2") };
-    const copies: Record<string, Draft | null> = { assessment: copy("t0"), imaging: copy("t2"), clinician: null };
-    expect(unsavedFormOf(submitted, (k) => copies[k])).toBe("imaging");
+    const copies: Record<string, Draft | null> = { assessment: copy("t0"), imaging: copy("t2"), clinician: copy(null) };
+    expect(unsentForms(submitted, (k) => copies[k])).toEqual(["imaging", "clinician"]);
   });
 
   it("finds nothing when every copy is stale or missing", () => {
-    expect(unsavedFormOf({ ...none, assessment: visit("t1") }, (k) => (k === "assessment" ? copy("t0") : null))).toBeNull();
+    expect(unsentForms({ ...none, assessment: visit("t1") }, (k) => (k === "assessment" ? copy("t0") : null))).toEqual([]);
+  });
+});
+
+describe("stepLine", () => {
+  const all = statuses({ assessment: "submitted", imaging: "submitted", clinician: "submitted" });
+  const line = (step: "assessment" | "imaging" | "clinician", imaging: Record<string, unknown>, review = {}, s = all, at = { inAvni: true, unsent: false }) =>
+    stepLine(step, s, imaging, review, at);
+
+  it("says where a form stands", () => {
+    expect(line("assessment", {}, {}, statuses({}))).toBe("Not started");
+    expect(line("clinician", {}, {}, statuses({}))).toBe("After imaging results");
+    expect(line("clinician", recorded, {}, statuses({}))).toBe("Not started");
+    expect(line("imaging", recorded, {}, statuses({ imaging: "draft" }))).toBe("Draft");
+    expect(line("imaging", {}, {}, statuses({ imaging: "draft" }), { inAvni: false, unsent: true })).toBe("Draft · in this browser");
+    expect(line("imaging", recorded)).toBe("Submitted");
   });
 
-  it("counts a copy of a form never saved", () => {
-    expect(unsavedFormOf(none, (k) => (k === "clinician" ? copy(null) : null))).toBe("clinician");
+  it("says what a submitted Imaging & reports still waits for of a biopsy", () => {
+    expect(line("imaging", { ...recorded, "PS Biopsy status": "Advised – not yet done" })).toBe("Submitted · biopsy to be done");
+    expect(line("imaging", biopsyAwaited)).toBe("Submitted · biopsy result awaited");
+    expect(line("imaging", { ...recorded, "PS Biopsy status": "Result available" })).toBe("Submitted · biopsy result not entered");
+    expect(line("imaging", recorded, reviewed("Suspicious – biopsy advised"))).toBe("Submitted · biopsy to be done");
+    expect(line("assessment", biopsyAwaited)).toBe("Submitted");
+  });
+
+  it("says that a submitted review advises a recall", () => {
+    expect(line("clinician", recorded, reviewed("Incomplete – recall advised"))).toBe("Submitted · recall advised");
+  });
+
+  it("says that changes to a submitted form were not submitted", () => {
+    expect(line("assessment", {}, {}, all, { inAvni: true, unsent: true })).toBe("Submitted · changes not submitted");
+    expect(line("imaging", biopsyAwaited, {}, all, { inAvni: true, unsent: true })).toBe("Submitted · biopsy result awaited · changes not submitted");
   });
 });

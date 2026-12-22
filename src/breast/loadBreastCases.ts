@@ -2,7 +2,7 @@ import { getCatchmentLocations } from "@/api/impl";
 import { BREAST_VISITS } from "./breastConcepts";
 import { buildBreastCases, inFacilities, type BreastCase } from "./breastList";
 import { readBreastVisits } from "./breastStore";
-import { draftMarks, type DraftScope } from "./drafts";
+import { keptDrafts, type DraftScope } from "./drafts";
 
 /**
  * The breast worklist of the signed-in user, read visit by visit from Avni and joined here. Each visit type is read
@@ -21,7 +21,7 @@ export async function loadBreastCases(scope: DraftScope): Promise<BreastCase[]> 
     screenings,
     riskAssessments,
     clinicianAssessments,
-    draftMarks(window.localStorage, scope),
+    keptDrafts(window.localStorage, scope),
     // An org that does not have the imaging visit type yet must not have other visits read as imaging:
     // Avni answers a visit type it does not know with visits of every type.
     imagingVisits.filter((v) => v["Encounter type"] === BREAST_VISITS.imaging.name),

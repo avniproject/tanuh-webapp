@@ -162,7 +162,7 @@ export function caseProgress(
   const items: ProgressItem[] = [{ label: "Detailed assessment", state: stepState(steps.assessment) }];
   const performed = answer(imaging, IMAGING_OBS.performed);
   if (!performed) {
-    items.push({ label: "Imaging results", state: "pending", note: "not yet recorded" });
+    items.push({ label: "Imaging results", state: "pending" });
   } else if (performed === IMAGING_PERFORMED.none) {
     items.push({ label: "Imaging", state: "na", note: "not performed" });
   } else {
@@ -184,10 +184,20 @@ export function caseProgress(
   return items;
 }
 
+const waitedFor = (i: ProgressItem): boolean => i.state === "pending" || i.state === "draft";
+
 /** How many items still stand between the case and "Mark case complete". */
-export const pendingItems = (items: ProgressItem[]): number =>
-  items.filter((i) => i.state === "pending" || i.state === "draft").length;
+export const pendingItems = (items: ProgressItem[]): number => items.filter(waitedFor).length;
+
+/** Those items by name, in order, with what a draft, a biopsy or a recall still needs. */
+export const pendingNames = (items: ProgressItem[]): string =>
+  items
+    .filter(waitedFor)
+    .map((i) => {
+      const needs = i.state === "draft" ? "draft" : i.note;
+      return needs ? `${i.label} (${needs})` : i.label;
+    })
+    .join(", ");
 
 /** The first thing the case waits for, for the list's "Next pending" column. */
-export const nextPending = (items: ProgressItem[]): ProgressItem | null =>
-  items.find((i) => i.state === "pending" || i.state === "draft") ?? null;
+export const nextPending = (items: ProgressItem[]): ProgressItem | null => items.find(waitedFor) ?? null;

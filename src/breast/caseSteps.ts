@@ -4,29 +4,59 @@ import type { EncounterApiResponse } from "@/api/types";
 import { CASE_OBS, CLINICIAN_FORM_KEYS, FORM_STATUS_OBS, type ClinicianFormKey } from "./breastConcepts";
 import { savedStatus, type FormStatus } from "./breastList";
 import { restorableDraft, type Draft } from "./drafts";
-import { IMAGING_OBS, biopsyPending, biopsyWait, caseComplete, imagingRecorded, recallAdvised, type Observations } from "./imaging";
+import {
+  BIOPSY_WAIT_WORDS,
+  IMAGING_OBS,
+  biopsyPending,
+  biopsyWait,
+  caseComplete,
+  imagingRecorded,
+  recallAdvised,
+  type Observations,
+} from "./imaging";
 
 /** The case page's steps: the field worker's screening, then the three clinician forms. */
 export type CaseStep = "responses" | ClinicianFormKey;
 export type FormStatuses = Record<ClinicianFormKey, FormStatus>;
 type SavedForms = Record<ClinicianFormKey, EncounterApiResponse | null>;
 
+/** The copy of a form this browser keeps for the signed-in user, or null. */
+type CopyOf = (form: ClinicianFormKey) => Draft | null;
+
 /** A form saved to Avni says itself whether it is a draft. Before the first save, a draft is what this browser holds. */
-export function formStatuses(submitted: SavedForms, keptHere: (form: ClinicianFormKey) => boolean): FormStatuses {
+export function formStatuses(submitted: SavedForms, copyOf: CopyOf): FormStatuses {
   const of = (k: ClinicianFormKey): FormStatus => {
     const saved = submitted[k];
     if (saved) return savedStatus(saved, FORM_STATUS_OBS[k]);
-    return keptHere(k) ? "draft" : "not_started";
+    return restorableDraft(copyOf(k), null) ? "draft" : "not_started";
   };
   return { assessment: of("assessment"), imaging: of("imaging"), clinician: of("clinician") };
 }
 
 /**
- * The first form with changes kept in this browser that Avni does not have, a submitted form's
- * included. Marking the case complete would close it without them.
+ * The forms with changes kept in this browser that Avni does not have, a submitted form's included.
+ * Marking the case complete would close it without them.
  */
-export function unsavedFormOf(submitted: SavedForms, copyOf: (form: ClinicianFormKey) => Draft | null): ClinicianFormKey | null {
-  return CLINICIAN_FORM_KEYS.find((k) => restorableDraft(copyOf(k), submitted[k]?.audit?.["Last modified at"]) !== null) ?? null;
+export function unsentForms(submitted: SavedForms, copyOf: CopyOf): ClinicianFormKey[] {
+  return CLINICIAN_FORM_KEYS.filter((k) => restorableDraft(copyOf(k), submitted[k]?.audit?.["Last modified at"]) !== null);
+}
+
+/** The line under a form's name on its step card. `inAvni`: the form is saved there; `unsent`: it has changes that are only here. */
+export function stepLine(
+  step: ClinicianFormKey,
+  statuses: FormStatuses,
+  imaging: Observations,
+  review: Observations,
+  { inAvni, unsent }: { inAvni: boolean; unsent: boolean },
+): string {
+  if (statuses[step] === "not_started") return step === "clinician" && !imagingRecorded(imaging) ? "After imaging results" : "Not started";
+  if (statuses[step] === "draft") return inAvni ? "Draft" : "Draft · in this browser";
+  const parts = ["Submitted"];
+  const wait = biopsyWait(imaging, review);
+  if (step === "imaging" && wait) parts.push(`biopsy ${BIOPSY_WAIT_WORDS[wait]}`);
+  if (step === "clinician" && recallAdvised(review)) parts.push("recall advised");
+  if (unsent) parts.push("changes not submitted");
+  return parts.join(" · ");
 }
 
 /**

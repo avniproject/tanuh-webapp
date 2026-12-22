@@ -4,6 +4,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { CR, TONES, type Tone } from "@/theme/tokens";
 import { HIGH_RISK } from "./breastConcepts";
 import type { FormStatus, ImagingStatus } from "./breastList";
+import { BIOPSY_WAIT_WORDS, type BiopsyWait } from "./imaging";
 
 // The breast screens' small parts, drawn with the oral review screens' own: StatusBadge for a
 // status, MUI's Button and outlined Paper for the rest (PE-316).
@@ -71,14 +72,44 @@ export function FormStatusPill({ status }: { status: FormStatus }) {
 const IMAGING: Record<ImagingStatus, { label: string; tone: "neutral" | "caution" | "good"; tooltip: string }> = {
   not_started: { label: "Not started", tone: "neutral", tooltip: "No imaging has been recorded." },
   results_pending: { label: "Results pending", tone: "caution", tooltip: "Imaging results are not all recorded." },
-  biopsy_pending: { label: "Biopsy pending", tone: "caution", tooltip: "A biopsy was advised or done and its result is not recorded." },
+  biopsy_pending: { label: "Biopsy pending", tone: "caution", tooltip: "A biopsy is advised or done and its result is not recorded." },
   draft: { label: "Draft", tone: "caution", tooltip: "Started and not yet submitted." },
   submitted: { label: "Submitted", tone: "good", tooltip: "Imaging and reports have been submitted." },
 };
 
-export function ImagingStatusPill({ status }: { status: ImagingStatus }) {
+const BIOPSY_TIP: Record<BiopsyWait, string> = {
+  to_be_done: "A biopsy is advised and not yet done.",
+  result_awaited: "The biopsy is done and its result is awaited.",
+  result_to_enter: "Biopsy status says the result is available, but no result is entered.",
+  advised_in_review: "The final diagnosis advises a biopsy. Biopsy status in Imaging & reports does not say so yet.",
+};
+
+/** Where Imaging & reports stands. A pending biopsy also says what it waits for. */
+export function ImagingStatusPill({ status, biopsy }: { status: ImagingStatus; biopsy: BiopsyWait | null }) {
   const s = IMAGING[status];
-  return <StatusBadge tone={s.tone} label={s.label} tooltip={s.tooltip} testId="breast-imaging-status" state={status} />;
+  const wait = status === "biopsy_pending" ? biopsy : null;
+  return (
+    <StatusBadge
+      tone={s.tone}
+      label={wait ? `${s.label} · ${BIOPSY_WAIT_WORDS[wait]}` : s.label}
+      tooltip={wait ? BIOPSY_TIP[wait] : s.tooltip}
+      testId="breast-imaging-status"
+      state={status}
+    />
+  );
+}
+
+/** Beside the status of a submitted form that was changed in this browser and left without Update. */
+export function UnsentPill() {
+  return (
+    <StatusBadge
+      tone="caution"
+      label="Changes not submitted"
+      tooltip="This submitted form was changed in this browser, and the changes were not submitted. Open the case and press Update."
+      testId="breast-form-unsent"
+      state="unsent"
+    />
+  );
 }
 
 /** The clinician assessment's place in the list: its own status, or that it waits for imaging. */

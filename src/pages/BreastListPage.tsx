@@ -19,6 +19,7 @@ import {
   IconButton,
   Tab,
   Tabs,
+  Tooltip,
   Typography,
   useMediaQuery,
 } from "@mui/material";
@@ -27,13 +28,29 @@ import { useTheme } from "@mui/material/styles";
 import ClearIcon from "@mui/icons-material/Clear";
 import SearchIcon from "@mui/icons-material/Search";
 import { format } from "date-fns";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
+import { breastListKey } from "@/api/listState";
 import { useAuth } from "@/auth/authContext";
 import { breastSubjectPath } from "@/auth/programmes";
-import { TILES, filterCases, inTab, tileCount, type BreastCase, type CaseTab, type CaseTile, keptHospital } from "@/breast/breastList";
+import {
+  ALL_TILE,
+  TAB_LABEL,
+  TILES,
+  emptyList,
+  filterCases,
+  inTab,
+  keptHospital,
+  listLine,
+  nextText,
+  tileCount,
+  type BreastCase,
+  type CaseTab,
+  type CaseTile,
+  type ListView,
+} from "@/breast/breastList";
 import { loadBreastCases } from "@/breast/loadBreastCases";
-import { ClinicianStatusPill, FormStatusPill, ImagingStatusPill, RiskPill } from "@/breast/ui";
+import { ClinicianStatusPill, FormStatusPill, ImagingStatusPill, RiskPill, UnsentPill } from "@/breast/ui";
 import { useAsync } from "@/hooks/useAsync";
 
 // Laid out as the oral review lists are (components/EncounterList.tsx): the same table, paging,
@@ -45,18 +62,11 @@ function referral(c: BreastCase): string {
   return c.hospital ? `${c.hospital} · ${c.reason}` : c.reason;
 }
 
-interface ListState {
-  tab: CaseTab;
-  tile: CaseTile | null;
-  search: string;
-  hospital: string;
-}
-
-function readListState(key: string): ListState {
-  const fresh: ListState = { tab: "open", tile: null, search: "", hospital: "" };
+function readListState(key: string): ListView {
+  const fresh: ListView = { tab: "open", tile: null, search: "", hospital: "" };
   try {
     const raw = window.sessionStorage.getItem(key);
-    const stored = raw ? (JSON.parse(raw) as Partial<ListState>) : {};
+    const stored = raw ? (JSON.parse(raw) as Partial<ListView>) : {};
     const tab: CaseTab = stored.tab === "completed" ? "completed" : "open";
     return {
       tab,
@@ -69,13 +79,17 @@ function readListState(key: string): ListState {
   }
 }
 
-/** What the case waits for next, or that it is ready to be marked complete. */
-function nextText(c: BreastCase): string {
-  if (c.completed) return "Completed";
-  return c.nextPending ? c.nextPending.label : "Nothing pending · ready to mark complete";
-}
-
 const screened = (c: BreastCase) => format(new Date(c.screenedOn), "dd MMM yyyy");
+
+/** One form's cell in the table: its status, and under it that changes to it were not submitted. */
+function FormCell({ unsent, children }: { unsent: boolean; children: ReactNode }) {
+  return (
+    <Stack spacing={0.5} alignItems="flex-start">
+      {children}
+      {unsent && <UnsentPill />}
+    </Stack>
+  );
+}
 
 export function BreastListPage() {
   const { state } = useAuth();
@@ -85,7 +99,7 @@ export function BreastListPage() {
   const user = state.status === "ready" ? state.user : null;
   // As on the oral lists: the tab, tile, search and hospital are kept for the session, so they are
   // still there when the user comes back from a case.
-  const storeKey = `breast-list|${user?.organisationId ?? "org"}|${user?.userUUID ?? ""}`;
+  const storeKey = breastListKey(user?.organisationId, user?.userUUID);
   const kept = useMemo(() => readListState(storeKey), [storeKey]);
   const [tab, setTab] = useState<CaseTab>(kept.tab);
   // At most one tile filters the list; null is the tab's own "all" tile.
@@ -123,8 +137,10 @@ export function BreastListPage() {
   const rows = useMemo(() => filterCases(inView, tile, search), [inView, tile, search]);
   // A narrower list starts again from its first page.
   useEffect(() => setPage(0), [tab, tile, search, hospital]);
-  const tiles: Array<{ key: CaseTile | null; label: string; count: number }> = [
-    { key: null, label: tab === "open" ? "All open cases" : "Completed cases", count: inView.length },
+  const view: ListView = { tab, tile, hospital, search };
+  const empty = data && data.length > 0 && rows.length === 0 ? emptyList(data, view) : null;
+  const tiles: Array<{ key: CaseTile | null; label: string; means?: string; count: number }> = [
+    { key: null, label: ALL_TILE[tab], count: inView.length },
     ...TILES[tab].map((t) => ({ ...t, count: tileCount(inView, t.key) })),
   ];
   const shown = rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
@@ -150,8 +166,8 @@ export function BreastListPage() {
         aria-label="Open or completed cases"
         sx={{ mb: 2 }}
       >
-        <Tab value="open" label="Open cases" sx={{ textTransform: "none" }} />
-        <Tab value="completed" label="Completed cases" sx={{ textTransform: "none" }} />
+        <Tab value="open" label={TAB_LABEL.open} sx={{ textTransform: "none" }} />
+        <Tab value="completed" label={TAB_LABEL.completed} sx={{ textTransform: "none" }} />
       </Tabs>
 
       <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
@@ -159,39 +175,42 @@ export function BreastListPage() {
           {tiles.map((t) => {
             const on = tile === t.key;
             return (
-              <ButtonBase
-                key={t.key ?? "all"}
-                aria-pressed={on}
-                onClick={() => setTile(t.key)}
-                data-testid={`breast-tile-${t.key ?? "all"}`}
-                sx={{
-                  flex: "1 1 120px",
-                  display: "block",
-                  textAlign: "left",
-                  p: 1.5,
-                  borderRadius: 1.5,
-                  border: 1.5,
-                  borderColor: on ? "primary.main" : "divider",
-                  bgcolor: on ? "action.selected" : "background.paper",
-                  "&:focus-visible": { outline: 2, outlineColor: "primary.main", outlineOffset: 2 },
-                }}
-              >
-                <Typography variant="body2" color="text.secondary">
-                  {t.label}
-                </Typography>
-                <Typography
-                  variant="h5"
-                  component="div"
-                  sx={{ mt: 0.5, color: t.key === "high" ? "error.dark" : "text.primary" }}
+              // The tooltip describes the tile and does not name it, so a screen reader still reads its label and number.
+              <Tooltip key={t.key ?? "all"} title={t.means ? `Cases where ${t.means}.` : ""} arrow describeChild>
+                <ButtonBase
+                  aria-pressed={on}
+                  onClick={() => setTile(t.key)}
+                  data-testid={`breast-tile-${t.key ?? "all"}`}
+                  sx={{
+                    flex: "1 1 120px",
+                    display: "block",
+                    textAlign: "left",
+                    p: 1.5,
+                    borderRadius: 1.5,
+                    border: 1.5,
+                    borderColor: on ? "primary.main" : "divider",
+                    bgcolor: on ? "action.selected" : "background.paper",
+                    "&:focus-visible": { outline: 2, outlineColor: "primary.main", outlineOffset: 2 },
+                  }}
                 >
-                  {data ? t.count : "–"}
-                </Typography>
-              </ButtonBase>
+                  <Typography variant="body2" color="text.secondary">
+                    {t.label}
+                  </Typography>
+                  <Typography
+                    variant="h5"
+                    component="div"
+                    sx={{ mt: 0.5, color: t.key === "high" ? "error.dark" : "text.primary" }}
+                  >
+                    {data ? t.count : "–"}
+                  </Typography>
+                </ButtonBase>
+              </Tooltip>
             );
           })}
         </Stack>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1, mb: 2 }}>
-          Select a tile to filter the list.
+          {/* The tiles count whatever the search leaves out, so a search that hides rows is named here. */}
+          {data ? listLine(view, rows.length, inView.length) : "Select a tile to filter the list."}
         </Typography>
         <Stack direction={{ xs: "column", md: "row" }} spacing={2} alignItems={{ md: "center" }}>
           {hospitals.length === 1 && (
@@ -267,16 +286,21 @@ export function BreastListPage() {
             {NO_TOKEN.has(error) || /status code 401$/.test(error) ? SIGN_IN_ENDED : `The list could not be loaded: ${error}. Reload to try again.`}
           </Alert>
         )}
-        {data && rows.length === 0 && (
+        {data?.length === 0 && (
           <Typography color="text.secondary" sx={{ p: 5, textAlign: "center" }}>
-            {data.length === 0
-              ? "No woman has been referred to a hospital in your area yet. Referrals to a hospital typed in by name are not listed here."
-              : inView.length === 0 && tab === "completed"
-                ? hospital
-                  ? "No case at this hospital has been marked complete yet."
-                  : "No case has been marked complete yet."
-                : "No case matches this filter."}
+            No woman has been referred to a hospital in your area yet. Referrals to a hospital typed in by name are not listed here.
           </Typography>
+        )}
+        {empty && (
+          <Stack alignItems="center" spacing={1} sx={{ p: 5, textAlign: "center" }}>
+            <Typography color="text.secondary">{empty.text}</Typography>
+            {empty.found && <Typography color="text.secondary">{empty.found}</Typography>}
+            {search.trim() && (
+              <Button size="small" variant="outlined" onClick={() => setSearch("")}>
+                Clear search
+              </Button>
+            )}
+          </Stack>
         )}
         {data && rows.length > 0 && isMobile && (
           <Stack spacing={1} sx={{ p: 1.5 }}>
@@ -300,8 +324,9 @@ export function BreastListPage() {
                 </Typography>
                 <Stack direction="row" spacing={1} sx={{ mt: 1, flexWrap: "wrap", rowGap: 0.5 }}>
                   <FormStatusPill status={c.assessment} />
-                  <ImagingStatusPill status={c.imaging} />
+                  <ImagingStatusPill status={c.imaging} biopsy={c.biopsyWait} />
                   <ClinicianStatusPill status={c.clinician} waitsForImaging={c.clinicianWaitsForImaging} />
+                  {c.unsent.length > 0 && <UnsentPill />}
                 </Stack>
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
                   {nextText(c)}
@@ -340,13 +365,19 @@ export function BreastListPage() {
                     </TableCell>
                     <TableCell>{referral(c)}</TableCell>
                     <TableCell>
-                      <FormStatusPill status={c.assessment} />
+                      <FormCell unsent={c.unsent.includes("assessment")}>
+                        <FormStatusPill status={c.assessment} />
+                      </FormCell>
                     </TableCell>
                     <TableCell>
-                      <ImagingStatusPill status={c.imaging} />
+                      <FormCell unsent={c.unsent.includes("imaging")}>
+                        <ImagingStatusPill status={c.imaging} biopsy={c.biopsyWait} />
+                      </FormCell>
                     </TableCell>
                     <TableCell>
-                      <ClinicianStatusPill status={c.clinician} waitsForImaging={c.clinicianWaitsForImaging} />
+                      <FormCell unsent={c.unsent.includes("clinician")}>
+                        <ClinicianStatusPill status={c.clinician} waitsForImaging={c.clinicianWaitsForImaging} />
+                      </FormCell>
                     </TableCell>
                     <TableCell>{nextText(c)}</TableCell>
                     <TableCell align="right">

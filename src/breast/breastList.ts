@@ -3,6 +3,7 @@ import type { EncounterApiResponse } from "@/api/types";
 import {
   BREAST_OBS,
   BREAST_VISITS,
+  CLINICIAN_FORM_KEYS,
   FORM_DRAFT,
   FORM_STATUS_OBS,
   HIGH_RISK,
@@ -10,6 +11,7 @@ import {
   type ClinicianFormKey,
 } from "./breastConcepts";
 import { codedAnswerName } from "@/constants/tanuhConcepts";
+import { draftMark, restorableDraft, type Draft } from "./drafts";
 import { biopsyWait, caseComplete, caseProgress, imagingRecorded, nextPending, type BiopsyWait, type ProgressItem } from "./imaging";
 
 export type FormStatus = "not_started" | "draft" | "submitted";
@@ -44,6 +46,8 @@ export interface BreastCase {
   /** Everything the case needs, in order, and the first of them still waited for. */
   progress: ProgressItem[];
   nextPending: ProgressItem | null;
+  /** Submitted forms with changes kept in this browser and not sent with Update: the list would show nothing of them otherwise. */
+  unsent: ClinicianFormKey[];
   /** Someone pressed "Mark case complete", and no biopsy or recall is pending since. */
   completed: boolean;
 }
@@ -51,9 +55,6 @@ export interface BreastCase {
 export type ImagingStatus = "not_started" | "results_pending" | "biopsy_pending" | "draft" | "submitted";
 export type CaseTab = "open" | "completed";
 export type CaseTile = "assessment" | "imaging" | "biopsy" | "clinician" | "drafts" | "high";
-
-/** The key a browser draft is listed under: the screening it belongs to and the form. */
-export const draftMark = (screeningUuid: string, form: ClinicianFormKey): string => `${screeningUuid}|${form}`;
 
 const done = (e: EncounterApiResponse): boolean => !e.Voided && e["Encounter date time"] != null;
 const text = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
@@ -107,42 +108,30 @@ export function formVisitFor(screening: EncounterApiResponse, visits: EncounterA
   return hits[0] ?? null;
 }
 
-function status(
-  screening: EncounterApiResponse,
-  visits: EncounterApiResponse[],
-  form: ClinicianFormKey,
-  drafts: ReadonlySet<string>,
-): FormStatus {
-  const visit = formVisitFor(screening, visits);
-  if (visit) return savedStatus(visit, FORM_STATUS_OBS[form]);
-  return drafts.has(draftMark(screening.ID, form)) ? "draft" : "not_started";
-}
-
 /** A saved form is a draft only when it says so; one saved before drafts were kept in Avni says nothing. */
 export function savedStatus(visit: EncounterApiResponse, statusName: string): FormStatus {
   const raw = visit.observations?.[statusName];
   return (Array.isArray(raw) ? raw[0] : raw) === FORM_DRAFT ? "draft" : "submitted";
 }
 
-/** `keptHere`: an imaging form begun in this browser and not yet saved to Avni. */
-function imagingStatus(visit: EncounterApiResponse | null, keptHere: boolean, biopsy: BiopsyWait | null): ImagingStatus {
-  if (!visit) return keptHere ? "draft" : "not_started";
+/** `step`: where the form itself stands, a draft kept only in this browser included. */
+function imagingStatus(visit: EncounterApiResponse | null, step: FormStatus, biopsy: BiopsyWait | null): ImagingStatus {
+  if (!visit) return step;
   if (!imagingRecorded(visit.observations ?? {})) return "results_pending";
-  if (biopsy) return "biopsy_pending";
-  return savedStatus(visit, FORM_STATUS_OBS.imaging) === "draft" ? "draft" : "submitted";
+  return biopsy ? "biopsy_pending" : step;
 }
 
 /**
  * The breast worklist: every woman by her newest completed screening that refers her, newest first
  * (a later screening that does not refer her does not take her off the list). A
  * form counts as submitted only when it was completed at or after that screening, so a woman
- * screened again starts afresh.
+ * screened again starts afresh. `drafts` are the copies kept in this browser, by mark (drafts.ts, keptDrafts).
  */
 export function buildBreastCases(
   screenings: EncounterApiResponse[],
   riskAssessments: EncounterApiResponse[],
   clinicianAssessments: EncounterApiResponse[],
-  drafts: ReadonlySet<string>,
+  drafts: ReadonlyMap<string, Draft>,
   imagingVisits: EncounterApiResponse[] = [],
 ): BreastCase[] {
   const newest = new Map<string, EncounterApiResponse>();
@@ -156,21 +145,25 @@ export function buildBreastCases(
     .map((s) => {
       const obs = s.observations ?? {};
       const age = obs[BREAST_OBS.age];
-      const assessment = status(s, riskAssessments, "assessment", drafts);
-      const clinician = status(s, clinicianAssessments, "clinician", drafts);
-      const imagingVisit = formVisitFor(s, imagingVisits);
-      const imagingObs = imagingVisit?.observations ?? {};
-      // A draft saved to Avni, or one kept only in this browser before anything was saved.
-      const imagingDraft = imagingVisit
-        ? savedStatus(imagingVisit, FORM_STATUS_OBS.imaging) === "draft"
-        : drafts.has(draftMark(s.ID, "imaging"));
-      const reviewObs = formVisitFor(s, clinicianAssessments)?.observations ?? {};
+      const saved: Record<ClinicianFormKey, EncounterApiResponse | null> = {
+        assessment: formVisitFor(s, riskAssessments),
+        imaging: formVisitFor(s, imagingVisits),
+        clinician: formVisitFor(s, clinicianAssessments),
+      };
+      // A copy here counts while the case page would bring it back, and no longer.
+      const keptHere = (k: ClinicianFormKey): boolean =>
+        restorableDraft(drafts.get(draftMark(s.ID, k)) ?? null, saved[k]?.audit?.["Last modified at"]) !== null;
+      // A form saved to Avni says itself whether it is a draft; before the first save, a copy here makes it one.
+      const statusOf = (k: ClinicianFormKey): FormStatus => {
+        const visit = saved[k];
+        if (visit) return savedStatus(visit, FORM_STATUS_OBS[k]);
+        return keptHere(k) ? "draft" : "not_started";
+      };
+      const steps = { assessment: statusOf("assessment"), imaging: statusOf("imaging"), clinician: statusOf("clinician") };
+      const imagingObs = saved.imaging?.observations ?? {};
+      const reviewObs = saved.clinician?.observations ?? {};
       const biopsy = biopsyWait(imagingObs, reviewObs);
-      const progress = caseProgress(
-        { assessment, imaging: imagingDraft ? "draft" : imagingVisit ? "submitted" : "not_started", clinician },
-        imagingObs,
-        reviewObs,
-      );
+      const progress = caseProgress(steps, imagingObs, reviewObs);
       return {
         screeningUuid: s.ID,
         subjectUuid: s["Subject ID"],
@@ -182,14 +175,15 @@ export function buildBreastCases(
         hospital: placeName(obs[BREAST_OBS.facility]) ?? text(obs[BREAST_OBS.otherFacility]),
         facilityPath: placePath(obs[BREAST_OBS.facility]),
         reason: reasonOf(obs),
-        assessment,
-        clinician,
-        imaging: imagingStatus(imagingVisit, drafts.has(draftMark(s.ID, "imaging")), biopsy),
-        imagingDraft,
-        clinicianWaitsForImaging: clinician === "not_started" && !imagingRecorded(imagingObs),
+        assessment: steps.assessment,
+        clinician: steps.clinician,
+        imaging: imagingStatus(saved.imaging, steps.imaging, biopsy),
+        imagingDraft: steps.imaging === "draft",
+        clinicianWaitsForImaging: steps.clinician === "not_started" && !imagingRecorded(imagingObs),
         biopsyWait: biopsy,
         progress,
         nextPending: nextPending(progress),
+        unsent: CLINICIAN_FORM_KEYS.filter((k) => steps[k] === "submitted" && keptHere(k)),
         completed: caseComplete(imagingObs, reviewObs),
       };
     });
@@ -267,17 +261,23 @@ export const keptHospital = (saved: string | null, hospitals: readonly string[])
 export const inTab = (cases: BreastCase[], tab: CaseTab): BreastCase[] =>
   cases.filter((c) => (tab === "completed") === c.completed);
 
-/** The filter tiles of each tab, in the order they are shown, after the tab's own "all" tile. */
-export const TILES: Record<CaseTab, Array<{ key: CaseTile; label: string }>> = {
+export const TAB_LABEL: Record<CaseTab, string> = { open: "Open cases", completed: "Completed cases" };
+/** Each tab's first tile, which filters nothing. */
+export const ALL_TILE: Record<CaseTab, string> = { open: "All open cases", completed: "Completed cases" };
+
+const HIGH_TILE = { key: "high", label: "High risk (AI)", means: "the risk model rated the screening High risk" } as const;
+
+/** The filter tiles of each tab, in the order they are shown, after the tab's own "all" tile. `means` says what one counts. */
+export const TILES: Record<CaseTab, ReadonlyArray<{ key: CaseTile; label: string; means: string }>> = {
   open: [
-    { key: "assessment", label: "Detailed assessment pending" },
-    { key: "imaging", label: "Imaging pending" },
-    { key: "biopsy", label: "Biopsy pending" },
-    { key: "clinician", label: "Clinician review pending" },
-    { key: "drafts", label: "Drafts in progress" },
-    { key: "high", label: "High risk (AI)" },
+    { key: "assessment", label: "Detailed assessment pending", means: "the Detailed assessment is not submitted" },
+    { key: "imaging", label: "Imaging pending", means: "imaging results are not all in, or the form is not submitted" },
+    { key: "biopsy", label: "Biopsy pending", means: "a biopsy is advised or done, and no result is recorded" },
+    { key: "clinician", label: "Clinician review pending", means: "the Clinician review is not submitted" },
+    { key: "drafts", label: "Drafts in progress", means: "a form was started or changed, and not submitted" },
+    HIGH_TILE,
   ],
-  completed: [{ key: "high", label: "High risk (AI)" }],
+  completed: [HIGH_TILE],
 };
 
 const MATCHES: Record<CaseTile, (c: BreastCase) => boolean> = {
@@ -285,7 +285,7 @@ const MATCHES: Record<CaseTile, (c: BreastCase) => boolean> = {
   imaging: (c) => c.imaging === "not_started" || c.imaging === "results_pending" || c.imaging === "draft",
   biopsy: (c) => c.biopsyWait !== null,
   clinician: (c) => c.clinician !== "submitted",
-  drafts: (c) => c.assessment === "draft" || c.clinician === "draft" || c.imagingDraft,
+  drafts: (c) => c.assessment === "draft" || c.clinician === "draft" || c.imagingDraft || c.unsent.length > 0,
   high: (c) => c.risk === HIGH_RISK,
 };
 
@@ -295,6 +295,64 @@ export const tileCount = (cases: BreastCase[], tile: CaseTile): number => cases.
 export function filterCases(cases: BreastCase[], tile: CaseTile | null, search: string): BreastCase[] {
   const q = search.trim().toLowerCase();
   return cases.filter((c) => (!tile || MATCHES[tile](c)) && (!q || (c.caseId ?? "").toLowerCase().includes(q)));
+}
+
+/** What narrows the list: the tab, at most one tile, a hospital and a Case ID search ("" for none). */
+export interface ListView {
+  tab: CaseTab;
+  tile: CaseTile | null;
+  hospital: string;
+  search: string;
+}
+
+const cases = (n: number, tab?: CaseTab): string => `${n}${tab ? ` ${tab}` : ""} case${n === 1 ? "" : "s"}`;
+const tileOf = (tab: CaseTab, tile: CaseTile | null) => TILES[tab].find((t) => t.key === tile);
+
+/** The line under the tiles: what the rows shown are, out of how many of the tab's cases at the chosen hospital. */
+export function listLine({ tab, tile, hospital, search }: ListView, shown: number, of: number): string {
+  const q = search.trim();
+  const chosen = tileOf(tab, tile);
+  if (!chosen && !hospital && !q) return "Select a tile to filter the list.";
+  const parts = [`Showing ${shown} of ${cases(of, tab)}${hospital ? ` at ${hospital}` : ""}`];
+  if (chosen) parts.push(`${chosen.label}: ${chosen.means}`);
+  if (q) parts.push(`Case ID contains “${q}”`);
+  return parts.join(" · ");
+}
+
+/**
+ * What an empty list says, given every case of the user's area: which filter leaves it empty, and for a search,
+ * where it would find the case. A search typed earlier stays in its box, and hid the one case a tile counted.
+ */
+export function emptyList(all: BreastCase[], { tab, tile, hospital, search }: ListView): { text: string; found: string | null } {
+  const q = search.trim();
+  const chosen = tileOf(tab, tile);
+  const at = hospital ? ` at ${hospital}` : "";
+  if (q) {
+    const matches = filterCases(all, null, q);
+    if (!matches.length) return { text: `No case matches Case ID “${q}”.`, found: null };
+    const other: CaseTab = tab === "open" ? "completed" : "open";
+    const here = matches.filter((c) => !hospital || c.hospital === hospital);
+    const places: Array<[number, string]> = [
+      [inTab(here, tab).length, `under ${ALL_TILE[tab]}`],
+      [inTab(here, other).length, `under ${TAB_LABEL[other]}`],
+      [matches.length, "at another hospital"],
+    ];
+    const [count, where] = places.find(([n]) => n > 0)!;
+    return {
+      text: `No case under ${chosen?.label ?? TAB_LABEL[tab]}${at} matches Case ID “${q}”.`,
+      found: `It matches ${cases(count)} ${where}.`,
+    };
+  }
+  if (chosen) return { text: `No case is under ${chosen.label}${at}.`, found: null };
+  const here = hospital ? " at this hospital" : "";
+  return { text: tab === "open" ? `No open case${here}.` : `No case${here} has been marked complete yet.`, found: null };
+}
+
+/** The "Next pending" column: what the case waits for, or that it is ready to be marked complete. */
+export function nextText(c: BreastCase): string {
+  if (c.completed) return "Completed";
+  if (c.nextPending) return c.nextPending.label;
+  return c.unsent.length ? "Changes not submitted" : "Nothing pending · ready to mark complete";
 }
 
 /** The number beside the module's name: open cases in the user's hospitals. */

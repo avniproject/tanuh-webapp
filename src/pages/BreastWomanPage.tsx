@@ -21,11 +21,11 @@ import {
   type ClinicianFormKey,
 } from "@/breast/breastConcepts";
 import { formVisitFor, placeName, referredForCare, riskClassOf, type FormStatus } from "@/breast/breastList";
-import { caseNotes, formStatuses, openingStep, stepDone, submitShown, unsavedFormOf, type CaseStep } from "@/breast/caseSteps";
+import { caseNotes, formStatuses, openingStep, stepDone, stepLine, submitShown, unsentForms, type CaseStep } from "@/breast/caseSteps";
 import { auditEntries } from "@/breast/audit";
 import { AuditLog } from "@/breast/AuditLog";
 import { CompleteDialog } from "@/breast/CompleteDialog";
-import { IMAGING_OBS, biopsyPending, caseComplete, caseProgress, groundTruth, imagingRecorded, pendingItems } from "@/breast/imaging";
+import { IMAGING_OBS, caseComplete, caseProgress, groundTruth, imagingRecorded, pendingItems, pendingNames } from "@/breast/imaging";
 import { deleteDraft, loadDraft, rebaseDraft, restorableDraft, sameAnswers, saveDraft, type DraftScope } from "@/breast/drafts";
 import { prefillPlaces } from "@/breast/places";
 import { SelfExamVideo } from "@/breast/SelfExamVideo";
@@ -139,10 +139,9 @@ export function BreastWomanPage() {
         if (openedOn.current === screeningUuid) return;
         openedOn.current = screeningUuid;
         const copyOf = (k: ClinicianFormKey) => loadDraft(window.localStorage, scope, screeningUuid, k);
-        const statuses = formStatuses(w.submitted, (k) => !!copyOf(k));
-        setStep(
-          openingStep(statuses, w.submitted.imaging?.observations ?? {}, w.submitted.clinician?.observations ?? {}, unsavedFormOf(w.submitted, copyOf)),
-        );
+        const [unsent = null] = unsentForms(w.submitted, copyOf);
+        const [imaging, review] = [w.submitted.imaging, w.submitted.clinician].map((v) => v?.observations ?? {});
+        setStep(openingStep(formStatuses(w.submitted, copyOf), imaging, review, unsent));
       })
       .catch(
         (e: unknown) =>
@@ -219,23 +218,20 @@ export function BreastWomanPage() {
   const caseId = encounterId || null;
   // Unsaved changes on any of the three forms (a file added to a submitted Imaging & reports form
   // included): marking the case complete would close it without them, so it waits for a save first.
-  const unsavedForm = unsavedFormOf(woman.submitted, (k) => loadDraft(window.localStorage, scope, screeningUuid, k));
+  const copyOf = (k: ClinicianFormKey) => loadDraft(window.localStorage, scope, screeningUuid, k);
+  const unsent = unsentForms(woman.submitted, copyOf);
+  const unsavedForm = unsent[0] ?? null;
   const hospital = placeName(obs[BREAST_OBS.facility]) ?? (obs[BREAST_OBS.otherFacility] as string | undefined) ?? null;
   const screenedOn = format(new Date(woman.screening["Encounter date time"]!), "d MMM yyyy");
 
-  const statuses = formStatuses(woman.submitted, (k) => !!draftSaved[k] || !!loadDraft(window.localStorage, scope, screeningUuid, k));
+  const statuses = formStatuses(woman.submitted, copyOf);
   const statusOf = (formKey: ClinicianFormKey): FormStatus => statuses[formKey];
   const imagingObs = woman.submitted.imaging?.observations ?? {};
   const clinicianObs = woman.submitted.clinician?.observations ?? {};
   const imagingIn = imagingRecorded(imagingObs);
   // Who saved what, and when, is in the audit log at the foot of the page; a step says only where it stands.
-  const stepLine = (formKey: ClinicianFormKey): string => {
-    const s = statusOf(formKey);
-    // A pending biopsy is the one thing still open that is not a step of its own.
-    if (s === "submitted") return formKey === "imaging" && biopsyPending(imagingObs, clinicianObs) ? "Submitted · biopsy result pending" : "Submitted";
-    if (s === "draft") return woman.submitted[formKey] ? "Draft" : "Draft · in this browser";
-    return formKey === "clinician" && !imagingIn ? "After imaging results" : "Not started";
-  };
+  const lineOf = (formKey: ClinicianFormKey): string =>
+    stepLine(formKey, statuses, imagingObs, clinicianObs, { inAvni: !!woman.submitted[formKey], unsent: unsent.includes(formKey) });
   const progress = caseProgress(
     { assessment: statusOf("assessment"), imaging: statusOf("imaging"), clinician: statusOf("clinician") },
     imagingObs,
@@ -492,9 +488,9 @@ export function BreastWomanPage() {
   const steps: Array<{ key: Step; title: string; line: string }> = [
     // Filled by the field worker on the phone; nothing here can change it.
     { key: "responses", title: SCREENING_STEP, line: SCREENING_SOURCE },
-    { key: "assessment", title: CLINICIAN_FORMS.assessment.title, line: stepLine("assessment") },
-    { key: "imaging", title: CLINICIAN_FORMS.imaging.title, line: stepLine("imaging") },
-    { key: "clinician", title: CLINICIAN_FORMS.clinician.title, line: stepLine("clinician") },
+    { key: "assessment", title: CLINICIAN_FORMS.assessment.title, line: lineOf("assessment") },
+    { key: "imaging", title: CLINICIAN_FORMS.imaging.title, line: lineOf("imaging") },
+    { key: "clinician", title: CLINICIAN_FORMS.clinician.title, line: lineOf("clinician") },
   ];
 
   return (
@@ -521,6 +517,9 @@ export function BreastWomanPage() {
               {typeof obs[BREAST_OBS.age] === "number" ? `${obs[BREAST_OBS.age] as number} years · ` : ""}
               Screened {screenedOn}
             </Typography>
+            {!completed && stillPending > 0 && (
+              <Typography sx={{ mt: 0.5, fontFamily: CR.font, fontSize: 14, color: CR.textSecondary }}>Pending: {pendingNames(progress)}</Typography>
+            )}
           </Box>
           {ready && (
             <Tooltip title={completeHeld ?? ""}>

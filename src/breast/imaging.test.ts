@@ -8,6 +8,7 @@ import {
   imagingRecorded,
   nextPending,
   pendingItems,
+  pendingNames,
   recallAdvised,
 } from "./imaging";
 
@@ -215,6 +216,14 @@ describe("caseProgress", () => {
       note: "result awaited",
     });
     expect(pendingItems(items)).toBe(1);
+  });
+
+  it("names what is pending, in the order it is done, with what a draft or a biopsy still needs", () => {
+    const names = (steps: Parameters<typeof caseProgress>[0], imaging: Record<string, unknown>, reviewed = {}) => pendingNames(caseProgress(steps, imaging, reviewed));
+    expect(names({ assessment: "draft", imaging: "not_started", clinician: "not_started" }, {})).toBe("Detailed assessment (draft), Imaging results, Clinician review");
+    expect(names(submitted, mammogram({ "PS Biopsy status": "Done – result awaited" }))).toBe("Biopsy result (result awaited)");
+    expect(names(submitted, mammogram(), review(RECALL))).toBe("Recall visit (advised in the final diagnosis)");
+    expect(names(submitted, mammogram())).toBe("");
   });
 
   it("counts a draft as still pending", () => {

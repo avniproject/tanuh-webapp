@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { clearDrafts, deleteDraft, draftMarks, loadDraft, rebaseDraft, restorableDraft, sameAnswers, saveDraft, type DraftScope } from "./drafts";
+import {
+  clearDrafts,
+  deleteDraft,
+  draftMark,
+  draftMarks,
+  keptDrafts,
+  loadDraft,
+  rebaseDraft,
+  restorableDraft,
+  sameAnswers,
+  saveDraft,
+  type DraftScope,
+} from "./drafts";
 
 function memoryStorage(): Storage {
   const map = new Map<string, string>();
@@ -38,6 +50,18 @@ describe("drafts", () => {
     saveDraft(s, me, "scr-1", "assessment", { c1: "a1" });
     saveDraft(s, me, "scr-2", "clinician", { c1: "a1" });
     expect([...draftMarks(s, me)].sort()).toEqual(["scr-1|assessment", "scr-2|clinician"]);
+  });
+
+  it("gives the worklist each draft with the saved version it was begun from", () => {
+    const s = memoryStorage();
+    saveDraft(s, me, "scr-1", "assessment", { c1: "a1" });
+    saveDraft(s, me, "scr-2", "imaging", { c1: "a1" }, "2026-12-07T10:00:00.000Z");
+    saveDraft(s, other, "scr-3", "imaging", { c1: "a1" });
+    s.setItem("breast-draft|1071|dr-a|scr-4|imaging", "{not json");
+    const kept = keptDrafts(s, me);
+    expect([...kept.keys()].sort()).toEqual([draftMark("scr-1", "assessment"), draftMark("scr-2", "imaging")]);
+    expect(kept.get(draftMark("scr-1", "assessment"))?.basedOn).toBeNull();
+    expect(kept.get(draftMark("scr-2", "imaging"))?.basedOn).toBe("2026-12-07T10:00:00.000Z");
   });
 
   it("does not keep an empty draft", () => {

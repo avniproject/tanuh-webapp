@@ -1,7 +1,22 @@
 import { describe, expect, it } from "vitest";
 import type { EncounterApiResponse } from "@/api/types";
 import type { CatchmentLocationNode } from "@/api/impl";
-import { buildBreastCases, filterCases, inFacilities, inTab, keptHospital, mayOpenCase, referredInArea, openCount, tileCount } from "./breastList";
+import {
+  TILES,
+  buildBreastCases,
+  emptyList,
+  filterCases,
+  inFacilities,
+  inTab,
+  keptHospital,
+  listLine,
+  mayOpenCase,
+  nextText,
+  openCount,
+  referredInArea,
+  tileCount,
+} from "./breastList";
+import type { Draft } from "./drafts";
 
 let n = 0;
 const visit = (
@@ -35,7 +50,10 @@ const referred = (extra: Record<string, unknown> = {}) => ({
 });
 const screening = (subject: string, daysAgo: number | null, obs: Record<string, unknown> = referred()) =>
   visit("Breast Cancer Screening", subject, daysAgo, obs);
-const none = new Set<string>();
+/** Copies of forms kept in this browser: each mark with the saved version it was begun from, or null for a form never saved. */
+const copies = (marks: Record<string, string | null>): Map<string, Draft> =>
+  new Map(Object.entries(marks).map(([mark, basedOn]) => [mark, { answers: { a: 1 }, savedAt: "2026-11-23T00:00:00.000Z", basedOn }]));
+const none = copies({});
 const build = (
   s: EncounterApiResponse[],
   r: EncounterApiResponse[] = [],
@@ -67,10 +85,11 @@ describe("buildBreastCases", () => {
         biopsyWait: null,
         progress: [
           { label: "Detailed assessment", state: "pending" },
-          { label: "Imaging results", state: "pending", note: "not yet recorded" },
+          { label: "Imaging results", state: "pending" },
           { label: "Clinician review", state: "pending" },
         ],
         nextPending: { label: "Detailed assessment", state: "pending" },
+        unsent: [],
         completed: false,
       },
     ]);
@@ -127,7 +146,7 @@ describe("buildBreastCases", () => {
 
   it("shows a draft kept in this browser, until the form is submitted", () => {
     const s = screening("w1", 10);
-    const drafts = new Set([`${s.ID}|assessment`, `${s.ID}|clinician`]);
+    const drafts = copies({ [`${s.ID}|assessment`]: null, [`${s.ID}|clinician`]: null });
     const done = visit("Breast Cancer Risk Assessment", "w1", 2);
     const c = build([s], [done], [], drafts)[0];
     expect([c.assessment, c.clinician]).toEqual(["submitted", "draft"]);
@@ -135,11 +154,37 @@ describe("buildBreastCases", () => {
 
   it("counts an imaging form kept only in this browser under Drafts in progress, and shows it as a draft", () => {
     const s = screening("w1", 10);
-    const cases = build([s], [], [], new Set([`${s.ID}|imaging`]));
+    const cases = build([s], [], [], copies({ [`${s.ID}|imaging`]: null }));
     expect(cases[0].imagingDraft).toBe(true);
     expect(cases[0].imaging).toBe("draft");
     expect(tileCount(cases, "drafts")).toBe(1);
     expect(tileCount(cases, "imaging")).toBe(1); // still pending
+  });
+
+  // A biopsy marked as advised on a submitted form, and left without Update, showed nowhere on the list (22 Dec 2026).
+  describe("changes to a submitted form that were not sent with Update", () => {
+    const s = screening("w1", 10);
+    const saved = visit("Breast Cancer Risk Assessment", "w1", 2, {}, { audit: { "Last modified at": "t1" } });
+    const caseWith = (basedOn: string | null) => build([s], [saved], [], copies({ [`${s.ID}|assessment`]: basedOn }));
+
+    it("are marked on the form and counted under Drafts in progress", () => {
+      const cases = caseWith("t1");
+      expect(cases[0].assessment).toBe("submitted");
+      expect(cases[0].unsent).toEqual(["assessment"]);
+      expect(tileCount(cases, "drafts")).toBe(1);
+      expect(tileCount(cases, "assessment")).toBe(0);
+    });
+
+    it("are not marked once somebody has saved the form again: the page would not bring them back", () => {
+      expect(caseWith("t0")[0].unsent).toEqual([]);
+      expect(tileCount(caseWith("t0"), "drafts")).toBe(0);
+    });
+
+    it("are not a draft of a form that is gone", () => {
+      const cases = build([s], [], [], copies({ [`${s.ID}|assessment`]: "t1" }));
+      expect(cases[0].assessment).toBe("not_started");
+      expect(tileCount(cases, "drafts")).toBe(0);
+    });
   });
 
   it("names the reason: a symptom first, then the model, else the field worker's decision", () => {
@@ -277,6 +322,14 @@ describe("imaging, drafts kept in Avni, and completion", () => {
 
   it("is not ready to mark complete while Imaging & reports is a draft", () => {
     expect(one({ ...mammogram, "PS Imaging form status": "Draft" }, {}).nextPending).toEqual({ label: "Imaging & reports", state: "draft" });
+  });
+
+  it("words the next step for the list's own column", () => {
+    expect(nextText(one(null))).toBe("Imaging results");
+    expect(nextText(one(mammogram, {}))).toBe("Nothing pending · ready to mark complete");
+    expect(nextText(one(mammogram, { "PS Case status": "Completed" }))).toBe("Completed");
+    expect(nextText({ ...one(mammogram, {}), unsent: ["imaging"] })).toBe("Changes not submitted");
+    expect(nextText({ ...one(null), unsent: ["assessment"] })).toBe("Imaging results");
   });
 
   it("is completed only once the case is marked complete", () => {
@@ -423,5 +476,67 @@ describe("tabs, tiles, search and the facility limit", () => {
     expect(filterCases(cases, null, "p4003").map((c) => c.subjectUuid)).toEqual(["w3"]);
     expect(filterCases(cases, "high", "p4003")).toEqual([]);
     expect(filterCases(cases, null, "bcs001")).toHaveLength(4);
+  });
+
+  describe("the line under the tiles", () => {
+    const all = { tab: "open", tile: null, hospital: "", search: "" } as const;
+
+    it("asks for a tile while nothing narrows the list", () => {
+      expect(listLine(all, 30, 30)).toBe("Select a tile to filter the list.");
+      expect(listLine({ ...all, search: "  " }, 30, 30)).toBe("Select a tile to filter the list.");
+    });
+
+    it("says what the chosen tile counts", () => {
+      expect(listLine({ ...all, tile: "biopsy" }, 1, 30)).toBe(
+        "Showing 1 of 30 open cases · Biopsy pending: a biopsy is advised or done, and no result is recorded",
+      );
+    });
+
+    it("names the hospital and the search that narrow it", () => {
+      expect(listLine({ ...all, hospital: "KMCH", search: "p291 " }, 0, 12)).toBe("Showing 0 of 12 open cases at KMCH · Case ID contains “p291”");
+      expect(listLine({ tab: "completed", tile: "high", hospital: "", search: "" }, 2, 9)).toMatch(/^Showing 2 of 9 completed cases · High risk \(AI\): /);
+    });
+
+    it("has a meaning for every tile", () => {
+      for (const t of [...TILES.open, ...TILES.completed]) expect(t.means.length).toBeGreaterThan(10);
+    });
+  });
+
+  describe("an empty list", () => {
+    const view = { tab: "open", tile: null, hospital: "", search: "" } as const;
+
+    // 22 Dec 2026: the tile read 1 over an empty list, because of a search typed earlier.
+    it("names the search, and says where it would find the case", () => {
+      // w1 is open and has no biopsy pending; w2 is completed, at JSS Hospital; w3 is at KMCH.
+      expect(emptyList(cases, { ...view, tile: "biopsy", search: "p4001" })).toEqual({
+        text: "No case under Biopsy pending matches Case ID “p4001”.",
+        found: "It matches 1 case under All open cases.",
+      });
+      expect(emptyList(cases, { ...view, search: "P4002" })).toEqual({
+        text: "No case under Open cases matches Case ID “P4002”.",
+        found: "It matches 1 case under Completed cases.",
+      });
+      expect(emptyList(cases, { ...view, hospital: "JSS Hospital", search: "p4003" })).toEqual({
+        text: "No case under Open cases at JSS Hospital matches Case ID “p4003”.",
+        found: "It matches 1 case at another hospital.",
+      });
+      expect(emptyList(inTab(cases, "open"), { ...view, tab: "completed", search: "bcs001" }).found).toBe("It matches 3 cases under Open cases.");
+    });
+
+    it("says so when the search finds nothing anywhere", () => {
+      expect(emptyList(cases, { ...view, tile: "biopsy", search: "p9999" })).toEqual({ text: "No case matches Case ID “p9999”.", found: null });
+    });
+
+    it("names the tile when nothing is under it", () => {
+      expect(emptyList(cases, { ...view, tile: "biopsy" })).toEqual({ text: "No case is under Biopsy pending.", found: null });
+      expect(emptyList(cases, { ...view, tile: "biopsy", hospital: "KMCH" }).text).toBe("No case is under Biopsy pending at KMCH.");
+    });
+
+    it("says that a tab has no cases yet", () => {
+      expect(emptyList(cases, view).text).toBe("No open case.");
+      expect(emptyList(cases, { ...view, hospital: "KMCH" }).text).toBe("No open case at this hospital.");
+      expect(emptyList(cases, { ...view, tab: "completed" }).text).toBe("No case has been marked complete yet.");
+      expect(emptyList(cases, { ...view, tab: "completed", hospital: "KMCH" }).text).toBe("No case at this hospital has been marked complete yet.");
+    });
   });
 });

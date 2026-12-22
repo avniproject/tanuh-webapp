@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_LIST_STATE, clearListStates, loadListState, saveListState } from "./listState";
+import { DEFAULT_LIST_STATE, breastListKey, clearListStates, loadListState, saveListState } from "./listState";
 
 function fakeStorage() {
   const m = new Map<string, string>();
@@ -25,6 +25,15 @@ describe("list state", () => {
     saveListState(s, "1071:u1", "pending", { ...DEFAULT_LIST_STATE, sort: "date" });
     clearListStates(s);
     expect(loadListState(s, "1071:u1", "pending")).toEqual(DEFAULT_LIST_STATE);
+  });
+  // 22 Dec 2026: a search left in the breast list's box came back after signing out and in, and hid the case looked for.
+  it("clears the breast list's tab, tile, search and hospital at sign-out too, and nothing else", () => {
+    const s = fakeStorage();
+    s.setItem(breastListKey(1071, "u1"), JSON.stringify({ search: "p291" }));
+    s.setItem("something-else", "kept");
+    clearListStates(s);
+    expect(s.getItem(breastListKey(1071, "u1"))).toBeNull();
+    expect(s.getItem("something-else")).toBe("kept");
   });
   it("ignores a damaged entry", () => {
     const s = fakeStorage();

@@ -26,6 +26,11 @@ const QUEUE_GROUP_FILTERS: string[] = ["all", "both", "flw", "ai", "safety"];
 type Mode = "pending" | "completed";
 type StateStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 const PREFIX = "list-state:";
+const BREAST_PREFIX = "breast-list|";
+
+/** Where the breast list keeps its tab, tile, search and hospital (BreastListPage.tsx). */
+export const breastListKey = (orgId: number | undefined, userUuid: string | undefined): string =>
+  `${BREAST_PREFIX}${orgId ?? "org"}|${userUuid ?? ""}`;
 
 function read(storage: StateStorage, scope: string): Partial<Record<Mode, Partial<ListState>>> {
   try {
@@ -52,12 +57,12 @@ export function saveListState(storage: StateStorage, scope: string | null, mode:
   }
 }
 
-// sessionStorage survives the reload sign-out does, so sign-out clears every scope's entry.
+// sessionStorage survives the reload sign-out does, so sign-out clears every scope's entry, the breast list's included.
 export function clearListStates(storage: StateStorage): void {
   const keys: string[] = [];
   for (let i = 0; i < storage.length; i++) {
     const k = storage.key(i);
-    if (k?.startsWith(PREFIX)) keys.push(k);
+    if (k?.startsWith(PREFIX) || k?.startsWith(BREAST_PREFIX)) keys.push(k);
   }
   keys.forEach((k) => storage.removeItem(k));
 }
