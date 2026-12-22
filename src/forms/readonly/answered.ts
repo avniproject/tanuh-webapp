@@ -25,9 +25,29 @@ export function readable(element: ElementDef, value: FieldValue | undefined): st
   return `${String(value)}${concept.unit ? ` ${concept.unit}` : ""}`;
 }
 
+type FieldText = { element: ElementDef; text: string };
+
+/** The records of a question group, each as its answered fields. */
+const recordsOf = (form: FormDef, group: ElementDef, value: AnswerValue | undefined): FieldText[][] =>
+  ((value as Row[] | undefined) ?? [])
+    .map((row) =>
+      childrenOf(form, group)
+        .map((k) => ({ element: k, text: readable(k, row[k.concept.uuid]) }))
+        .filter((f) => f.text !== ""),
+    )
+    .filter((r) => r.length > 0);
+
+/** A question's answer in one line: the records of a group apart by a semicolon, the fields of each by a comma. */
+export const answerText = (form: FormDef, element: ElementDef, value: AnswerValue | undefined): string =>
+  isQuestionGroup(element)
+    ? recordsOf(form, element, value)
+        .map((fields) => fields.map((f) => f.text).join(", "))
+        .join("; ")
+    : readable(element, value as FieldValue | undefined);
+
 export interface AnsweredSection {
   name: string;
-  rows: Array<{ element: ElementDef; text: string } | { element: ElementDef; records: Array<Array<{ element: ElementDef; text: string }>> }>;
+  rows: Array<FieldText | { element: ElementDef; records: FieldText[][] }>;
 }
 
 /**
@@ -43,13 +63,7 @@ export function answeredSections(form: FormDef, answers: Answers, skip: Readonly
         .map((e) => {
           const value = answers[e.concept.uuid] as AnswerValue | undefined;
           if (isQuestionGroup(e)) {
-            const records = ((value as Row[] | undefined) ?? [])
-              .map((row) =>
-                childrenOf(form, e)
-                  .map((k) => ({ element: k, text: readable(k, row[k.concept.uuid]) }))
-                  .filter((f) => f.text !== ""),
-              )
-              .filter((r) => r.length > 0);
+            const records = recordsOf(form, e, value);
             return records.length ? { element: e, records } : null;
           }
           const text = readable(e, value as FieldValue | undefined);

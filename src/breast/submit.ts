@@ -9,7 +9,7 @@ import { SignInEnded } from "@/auth/signInEnded";
 import type { ScheduleEncounterBody } from "@/api/scheduledVisit";
 import type { EncounterApiResponse, SubjectApiResponse } from "@/api/types";
 import { ENCOUNTER_ID_CONCEPT, PATIENT_ID_CONCEPT, readObs } from "@/constants/tanuhConcepts";
-import { buildObservations, type ReadAnswers } from "@/forms/engine/answers";
+import { buildObservations, type Answers, type ReadAnswers } from "@/forms/engine/answers";
 import type { ElementDef, FormDef } from "@/forms/engine/formDef";
 import { allElements } from "@/forms/engine/formDef";
 import type { FormView } from "@/forms/engine/formState";
@@ -26,6 +26,7 @@ import {
 } from "./breastConcepts";
 import { savedStatus } from "./breastList";
 import { GROUND_TRUTH_INPUTS, IMAGING_OBS, followUpPending, groundTruth, imagingChanges, markedComplete, type Observations } from "./imaging";
+import { closedQuestions, hiddenResults, leavingOf, type Leaving } from "./leaving";
 
 export interface SubmitInput {
   formKey: ClinicianFormKey;
@@ -51,6 +52,10 @@ export interface SubmitInput {
   placeUuids: ReadonlySet<string>;
   /** The saved visit's answers as they were read, and which questions were not read in full. */
   loaded: ReadAnswers;
+  /** Those answers as the form's rules show them today; null for a form never saved. */
+  saved: FormView | null;
+  /** The clinician's word on what the submit would otherwise have asked about (SubmitResult, leaving). */
+  leaving?: "remove" | "keep";
   now: Date;
 }
 
@@ -76,15 +81,36 @@ export type SubmitResult =
   | { ok: true; warning: string | null }
   /**
    * `stale`: Avni holds a submission the page did not know of; the page should reload. `imagingNow`: the imaging
-   * results changed under a review; the page should show these, and leave the review as it is typed.
+   * results changed under a review; the page should show these, and leave the review as it is typed. `leaving`: nothing
+   * was sent, because these would go off the case; the page asks, and submits again with the answer.
    */
-  | { ok: false; message: string; stale?: boolean; imagingNow?: EncounterApiResponse | null };
+  | { ok: false; message: string; stale?: boolean; imagingNow?: EncounterApiResponse | null; leaving?: Leaving };
 
 export type Submission =
   | { kind: "create"; body: UpsertEncounterBody }
   | { kind: "patch"; uuid: string; body: PatchEncounterBody };
 
 const isLocation = (e: ElementDef): boolean => e.concept.dataType === "Location";
+
+const sameAs =
+  (a: Answers, b: Answers) =>
+  (e: ElementDef): boolean =>
+    JSON.stringify(a[e.concept.uuid] ?? null) === JSON.stringify(b[e.concept.uuid] ?? null);
+
+/**
+ * A question whose saved answer the app did not read in full (a record field or an option the form does not know, a
+ * kind of value the app does not handle) is left exactly as Avni has it, unless the clinician changed it here.
+ */
+const untouchable =
+  ({ view, loaded }: SubmitInput) =>
+  (e: ElementDef): boolean =>
+    loaded.unmapped.has(e.concept.uuid) && sameAs(view.answers, loaded.answers)(e);
+
+/** A question no save clears: such a one, a Location, and one whose rule failed. */
+const neverCleared =
+  (input: SubmitInput) =>
+  (e: ElementDef): boolean =>
+    isLocation(e) || untouchable(input)(e) || !!input.view.statuses.get(statusKey(e.uuid))?.failed;
 
 /** The form was submitted before this save, as against never saved or saved only as a draft. */
 export function wasSubmitted(input: Pick<SubmitInput, "existing" | "formKey">): boolean {
@@ -116,23 +142,34 @@ function reopensCase(input: SubmitInput, saved: Observations): boolean {
   return before || after;
 }
 
+/**
+ * The questions an update says nothing of, so Avni keeps what it has. Nobody pressed a button for a draft: it sends only
+ * what was changed since Avni was read, and leaves a result or a file whose question is hidden now until the form is
+ * submitted, when the clinician is asked. A submit leaves the answers she was asked about and chose to keep.
+ */
+function leftOut(input: SubmitInput): (e: ElementDef) => boolean {
+  const { form, view, saved } = input;
+  if (input.mode === "draft") {
+    const results = hiddenResults(form, view);
+    const unchanged = sameAs(view.answers, (saved ?? input.loaded).answers);
+    return (e) => unchanged(e) || results.includes(e);
+  }
+  const kept = input.leaving === "keep" ? closedQuestions(form, view, saved) : [];
+  return (e) => kept.includes(e);
+}
+
 export function buildSubmission(input: SubmitInput): Submission {
   const visit = BREAST_VISITS[input.formKey];
   const { existing, form, view } = input;
   const submitted = existing?.["Encounter date time"] ?? null;
+  const questions = allElements(form).filter((e) => !e.parentUuid);
   const observations = buildObservations(form, (element, row) => isVisible(view.statuses, element, row), view.answers);
-  const same = (e: ElementDef): boolean =>
-    JSON.stringify(view.answers[e.concept.uuid] ?? null) === JSON.stringify(input.loaded.answers[e.concept.uuid] ?? null);
-  // A question whose saved answer the app did not read in full (a record field or an option the
-  // form does not know, a kind of value the app does not handle) is left exactly as Avni has it,
-  // unless the clinician changed it here.
-  const untouchable = (e: ElementDef): boolean => input.loaded.unmapped.has(e.concept.uuid) && same(e);
-  for (const e of allElements(form)) {
-    if (e.parentUuid) continue;
+  const notRead = untouchable(input);
+  for (const e of questions) {
     // A Location is stored as an address uuid. A value that is not one of the listed places is the
     // name Avni displayed for the saved answer, and is never sent.
     const notAPlace = isLocation(e) && !input.placeUuids.has(String(observations[e.concept.name]));
-    if (notAPlace || untouchable(e)) delete observations[e.concept.name];
+    if (notAPlace || notRead(e)) delete observations[e.concept.name];
   }
   const encounterId =
     (submitted ? readObs<string>(existing?.observations ?? {}, ENCOUNTER_ID_CONCEPT) : undefined) ??
@@ -148,7 +185,7 @@ export function buildSubmission(input: SubmitInput): Submission {
   // The ground truth is worked out from the imaging answers on every save, so it never lags them,
   // unless one of them is a saved answer the app could not read: that answer is not sent, so the
   // outcome cannot be worked out here, and the saved one is left as Avni has it.
-  const unreadInput = allElements(form).some((e) => !e.parentUuid && GROUND_TRUTH_INPUTS.includes(e.concept.name) && untouchable(e));
+  const unreadInput = questions.some((e) => GROUND_TRUTH_INPUTS.includes(e.concept.name) && notRead(e));
   if (input.formKey === "imaging" && !unreadInput) {
     const outcome = groundTruth(observations);
     if (outcome) observations[IMAGING_OBS.groundTruth] = outcome;
@@ -170,12 +207,13 @@ export function buildSubmission(input: SubmitInput): Submission {
   }
   // A partial update: Avni keeps every answer this body does not name (a question since removed
   // from the form, anything filled elsewhere) and the visit's schedule dates. A question of the
-  // form that is now hidden or emptied is sent as null, which removes its saved answer — except a
-  // Location, and a question whose rule failed, which are left as they are.
-  for (const e of allElements(form)) {
-    if (e.parentUuid || e.concept.name in observations || isLocation(e) || untouchable(e)) continue;
-    if (view.statuses.get(statusKey(e.uuid))?.failed) continue;
-    observations[e.concept.name] = null;
+  // form that is now hidden or emptied is sent as null, which removes its saved answer — except
+  // those no save clears.
+  const unsaid = leftOut(input);
+  const uncleared = neverCleared(input);
+  for (const e of questions) {
+    if (unsaid(e)) delete observations[e.concept.name];
+    else if (!(e.concept.name in observations) && !uncleared(e)) observations[e.concept.name] = null;
   }
   // The case's status is kept on the review, so a review that opens the case again says so in the same save.
   if (input.formKey === "clinician" && reopensCase(input, observations)) observations[CASE_OBS.status] = CASE_OPEN;
@@ -253,6 +291,10 @@ async function reopenCase(review: EncounterApiResponse, deps: SubmitDeps): Promi
 }
 
 export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps): Promise<SubmitResult> {
+  if (input.mode === "submit" && !input.leaving) {
+    const leaving = leavingOf(input.form, input.view, input.saved, neverCleared(input));
+    if (leaving) return { ok: false, message: "", leaving };
+  }
   let submission = buildSubmission(input);
   let closesUnseen = false;
   try {

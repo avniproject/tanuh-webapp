@@ -7,8 +7,14 @@ import { allElements, breaksFormat, breaksRange, childrenOf, isQuestionGroup, is
 import { isVisible, runFormRules, statusKey, type Statuses, type Subject, type VisitDraft } from "./ruleRunner";
 
 export interface FormView {
+  /** The answers of the questions shown now: what counts, and what is sent. */
   answers: Answers;
   statuses: Statuses;
+  /**
+   * Those answers, and beside them what was given to questions hidden since. The screen holds these, so an answer or a
+   * file taken off the form by a wrong tap is back once its question is.
+   */
+  kept: Answers;
 }
 
 function computed(element: ElementDef, value: unknown): FieldValue | undefined {
@@ -41,79 +47,88 @@ function withoutSkipped(element: ElementDef, statuses: Statuses, value: AnswerVa
   return left.length ? left : undefined;
 }
 
+const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+const sameValues = (a: Answers, b: Answers): boolean =>
+  [...new Set([...Object.keys(a), ...Object.keys(b)])].every((key) => same(a[key], b[key]));
+
 /**
- * The answers without those of questions that are not shown, and without the choices a shown
- * question no longer offers: at the top of the form and in each group row.
+ * What the rules leave of `from`: no answer of a question that is not shown, no choice a shown question no longer
+ * offers, and the value of every question a rule computes. At the top of the form and in each group row.
  */
-function withoutHidden(form: FormDef, statuses: Statuses, answers: Answers): { answers: Answers; changed: boolean } {
-  const next: Answers = { ...answers };
-  let changed = false;
+function shownOf(form: FormDef, statuses: Statuses, from: Answers): Answers {
+  const next: Answers = { ...from };
+  const put = (e: ElementDef, value: AnswerValue | undefined) => {
+    if (value === undefined) delete next[e.concept.uuid];
+    else next[e.concept.uuid] = value;
+  };
   for (const e of allElements(form)) {
     if (e.parentUuid) continue;
     if (!isVisible(statuses, e)) {
-      if (next[e.concept.uuid] !== undefined) {
-        delete next[e.concept.uuid];
-        changed = true;
-      }
+      put(e, undefined);
       continue;
     }
     if (!isQuestionGroup(e)) {
-      const had = next[e.concept.uuid];
-      const left = withoutSkipped(e, statuses, had);
-      if (left !== had) {
-        if (left === undefined) delete next[e.concept.uuid];
-        else next[e.concept.uuid] = left;
-        changed = true;
-      }
+      put(e, computed(e, statuses.get(statusKey(e.uuid))?.value) ?? withoutSkipped(e, statuses, next[e.concept.uuid]));
       continue;
     }
-    const rows = rowsOf(next, e);
+    if (next[e.concept.uuid] === undefined) continue;
     const children = childrenOf(form, e);
-    const kept = rows.map((row, i) => {
-      let copy: Row | null = null;
-      for (const c of children) {
-        const had = row[c.concept.uuid];
-        if (had === undefined) continue;
-        const left = isVisible(statuses, c, i) ? (withoutSkipped(c, statuses, had as AnswerValue, i) as typeof had | undefined) : undefined;
-        if (left === had) continue;
-        copy ??= { ...row };
-        if (left === undefined) delete copy[c.concept.uuid];
-        else copy[c.concept.uuid] = left;
-      }
-      if (!copy) return row;
-      changed = true;
-      return copy;
-    });
-    if (kept.some((row, i) => row !== rows[i])) next[e.concept.uuid] = kept;
+    put(
+      e,
+      rowsOf(next, e).map((row, i) => {
+        const copy: Row = { ...row };
+        for (const c of children) {
+          const left = isVisible(statuses, c, i) ? withoutSkipped(c, statuses, row[c.concept.uuid], i) : undefined;
+          if (left === undefined) delete copy[c.concept.uuid];
+          else copy[c.concept.uuid] = left as FieldValue;
+        }
+        return copy;
+      }),
+    );
   }
-  return { answers: next, changed };
+  return next;
+}
+
+/** The answers the screen holds on to: the shown ones as they now stand, and those of hidden questions and hidden row fields as they were given. */
+function keptOf(form: FormDef, statuses: Statuses, given: Answers, shown: Answers): Answers {
+  const kept: Answers = { ...shown };
+  for (const e of allElements(form)) {
+    const before = given[e.concept.uuid];
+    if (e.parentUuid || before === undefined) continue;
+    if (!isVisible(statuses, e)) kept[e.concept.uuid] = before;
+    else if (isQuestionGroup(e)) {
+      const rows = rowsOf(given, e);
+      const hidden = childrenOf(form, e);
+      kept[e.concept.uuid] = rowsOf(shown, e).map((row, i) => ({
+        ...row,
+        ...Object.fromEntries(
+          hidden.filter((c) => !isVisible(statuses, c, i) && rows[i]?.[c.concept.uuid] !== undefined).map((c) => [c.concept.uuid, rows[i][c.concept.uuid]]),
+        ),
+      }));
+    }
+  }
+  return kept;
 }
 
 /**
- * Runs the form's rules, writes any value a rule computes into the answers, and drops the answer of
- * every question that is not shown. A computed value can decide another question, and a dropped
- * answer can hide the questions it had opened, so the rules run again until nothing changes (ten
- * passes at most). Avni's own data entry does the same: a hidden answer is never kept or sent.
+ * Runs the form's rules, writes any value a rule computes into the answers, and leaves out the answer of every question
+ * that is not shown. A computed value can decide another question, and an answer left out can hide the questions it had
+ * opened, so the rules run again until nothing changes. Avni's own data entry does the same: a hidden answer is never
+ * counted or sent. Each round starts again from everything given, so a question that only a hidden answer had hidden
+ * has its own answer back. Should two rules keep undoing each other, answers are only taken away after ten rounds.
  */
-export function evaluate(form: FormDef, answers: Answers, subject: Subject, draft: VisitDraft): FormView {
-  let current = answers;
-  let statuses = runFormRules(form, current, subject, draft);
-  for (let pass = 0; pass < 10; pass++) {
-    let changed = false;
-    const next: Answers = { ...current };
-    for (const e of allElements(form)) {
-      if (e.parentUuid) continue;
-      const value = computed(e, statuses.get(statusKey(e.uuid))?.value);
-      if (value === undefined || JSON.stringify(next[e.concept.uuid]) === JSON.stringify(value)) continue;
-      next[e.concept.uuid] = value;
-      changed = true;
-    }
-    const shown = withoutHidden(form, statuses, next);
-    if (!changed && !shown.changed) break;
-    current = shown.answers;
-    statuses = runFormRules(form, current, subject, draft);
+export function evaluate(form: FormDef, given: Answers, subject: Subject, draft: VisitDraft): FormView {
+  let shown = given;
+  let statuses = runFormRules(form, shown, subject, draft);
+  for (let round = 0; round < 20; round++) {
+    const next = shownOf(form, statuses, round < 10 ? given : shown);
+    if (sameValues(next, shown)) break;
+    shown = next;
+    statuses = runFormRules(form, shown, subject, draft);
   }
-  return { answers: current, statuses };
+  const answers = shownOf(form, statuses, shown);
+  return { answers, statuses, kept: keptOf(form, statuses, given, answers) };
 }
 
 export interface Missing {

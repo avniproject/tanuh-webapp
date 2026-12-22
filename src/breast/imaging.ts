@@ -117,7 +117,9 @@ export function biopsyWait(imaging: Observations, review: Observations): BiopsyW
   const status = answer(imaging, IMAGING_OBS.biopsyStatus);
   if (status === BIOPSY_STATUS.advised) return "to_be_done";
   if (status === BIOPSY_STATUS.awaited) return "result_awaited";
-  if (answer(imaging, IMAGING_OBS.biopsyResult)) return null;
+  // A draft may still hold a result whose status was changed since (submit.ts): there it counts under its own status only.
+  const draft = answer(imaging, FORM_STATUS_OBS.imaging) === FORM_DRAFT;
+  if (answer(imaging, IMAGING_OBS.biopsyResult) && (!draft || status === BIOPSY_STATUS.available)) return null;
   if (status === BIOPSY_STATUS.available) return "result_to_enter";
   if (status && status !== BIOPSY_STATUS.notAdvised) return null;
   // Read by its words: the dash in the answer differs between sites.
@@ -147,11 +149,6 @@ const biradsNumber = (value: string | null): number | null => {
   return match ? Number(match[1]) : null;
 };
 
-/**
- * The ground truth outcome: High when any BI-RADS is 3, 4 or 5, or breast density is C or D; Low
- * otherwise; null until the results of every test performed are recorded. The rule is the wireframe's and awaits PinkShield's
- * confirmation (PE-317, open decisions), so it lives in this one function.
- */
 /** The answers the ground truth is worked out from. */
 export const GROUND_TRUTH_INPUTS: readonly string[] = [
   IMAGING_OBS.performed,
@@ -160,11 +157,19 @@ export const GROUND_TRUTH_INPUTS: readonly string[] = [
   IMAGING_OBS.density,
 ];
 
+/**
+ * The ground truth outcome: High when any BI-RADS is 3, 4 or 5, or breast density is C or D; Low
+ * otherwise; null until the results of every test performed are recorded. Only the tests performed count: a draft may
+ * hold the results of one that is no longer named (submit.ts). The rule is the wireframe's and awaits PinkShield's
+ * confirmation (PE-317, open decisions), so it lives in this one function.
+ */
 export function groundTruth(obs: Observations): GroundTruth | null {
   // Not until every test that was performed has its results: a half-filled draft has no outcome yet.
   if (!imagingRecorded(obs)) return null;
-  const birads = [answer(obs, IMAGING_OBS.mammogramBirads), answer(obs, IMAGING_OBS.ultrasoundBirads)].map(biradsNumber);
-  const density = answer(obs, IMAGING_OBS.density);
+  const performed = answer(obs, IMAGING_OBS.performed);
+  const mammogram = (name: string) => (hadMammogram(performed) ? answer(obs, name) : null);
+  const birads = [mammogram(IMAGING_OBS.mammogramBirads), hadUltrasound(performed) ? answer(obs, IMAGING_OBS.ultrasoundBirads) : null].map(biradsNumber);
+  const density = mammogram(IMAGING_OBS.density);
   const high = birads.some((n) => n !== null && n >= 3 && n <= 5) || (!!density && /^[CD]\b/.test(density));
   return high ? "High" : "Low";
 }

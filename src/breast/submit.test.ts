@@ -1,18 +1,19 @@
 import { addDays, endOfDay, startOfDay } from "date-fns";
 import { describe, expect, it, vi } from "vitest";
 import type { EncounterApiResponse, SubjectApiResponse } from "@/api/types";
+import riskJson from "@/forms/engine/__fixtures__/breast-cancer-risk-assessment-form.json";
+import screeningJson from "@/forms/engine/__fixtures__/breast-cancer-screening-questionnaire.json";
 import clinicianJson from "@/forms/engine/__fixtures__/breast-clinician-assessment-form.json";
 import imagingJson from "@/forms/engine/__fixtures__/breast-imaging-and-reports-form.json";
-import { allElements, parseForm } from "@/forms/engine/formDef";
-import type { FormView } from "@/forms/engine/formState";
+import { allElements, parseForm, type FormDef } from "@/forms/engine/formDef";
+import { evaluate, type FormView } from "@/forms/engine/formState";
 import { buildSubmission, completeFailure, submitClinicianForm, type SubmitDeps, type SubmitInput } from "./submit";
 
 const form = parseForm(clinicianJson);
 const [classification, notes, finalDiagnosis] = allElements(form);
-const view: FormView = {
-  answers: { [classification.concept.uuid]: classification.concept.answers[0].uuid, [notes.concept.uuid]: "Seen today." },
-  statuses: new Map(),
-};
+/** A form as the screen hands it over: every question shown, unless `statuses` says otherwise. */
+const viewOf = (answers: FormView["answers"], statuses: FormView["statuses"] = new Map()): FormView => ({ answers, statuses, kept: answers });
+const view = viewOf({ [classification.concept.uuid]: classification.concept.answers[0].uuid, [notes.concept.uuid]: "Seen today." });
 const enc = (over: Partial<EncounterApiResponse>): EncounterApiResponse => ({
   ID: "x",
   "Subject ID": "woman",
@@ -45,6 +46,7 @@ const input = (over: Partial<SubmitInput> = {}): SubmitInput => ({
   reviewVisit: null,
   placeUuids: new Set<string>(),
   loaded: { answers: {}, unmapped: new Set<string>() },
+  saved: null,
   now,
   ...over,
 });
@@ -99,7 +101,7 @@ describe("buildSubmission", () => {
       "Encounter date time": "2026-11-21T09:00:00.000Z",
       observations: { "PS Clinician case notes": "Old notes", "A question since removed from the form": "kept in Avni" },
     });
-    const emptied: FormView = { answers: { [classification.concept.uuid]: classification.concept.answers[0].uuid }, statuses: new Map() };
+    const emptied = viewOf({ [classification.concept.uuid]: classification.concept.answers[0].uuid });
     const { body } = buildSubmission(input({ existing: done, siblings: [done], view: emptied }));
     expect(body.observations["PS Clinician case notes"]).toBeNull();
     expect(body.observations).not.toHaveProperty("A question since removed from the form");
@@ -107,10 +109,10 @@ describe("buildSubmission", () => {
 
   it("on an update, does not clear the saved answer of a question whose rule failed", () => {
     const done = enc({ ID: "done", "Encounter date time": "2026-11-21T09:00:00.000Z", observations: { "PS Clinician case notes": "Old notes" } });
-    const failed: FormView = {
-      answers: { [classification.concept.uuid]: classification.concept.answers[0].uuid },
-      statuses: new Map([[notes.uuid, { visible: false, value: null, hiddenAnswers: [], errors: [], failed: true }]]),
-    };
+    const failed = viewOf(
+      { [classification.concept.uuid]: classification.concept.answers[0].uuid },
+      new Map([[notes.uuid, { visible: false, value: null, hiddenAnswers: [], errors: [], failed: true }]]),
+    );
     const { body } = buildSubmission(input({ existing: done, siblings: [done], view: failed }));
     expect(body.observations).not.toHaveProperty("PS Clinician case notes");
   });
@@ -118,10 +120,10 @@ describe("buildSubmission", () => {
   it("on an update, leaves alone a question whose saved answer the portal could not read in full, unless she changed it", () => {
     const done = enc({ ID: "done", "Encounter date time": "2026-11-21T09:00:00.000Z" });
     const loaded = { answers: { [notes.concept.uuid]: "Seen today." }, unmapped: new Set([notes.concept.uuid, classification.concept.uuid]) };
-    const untouched = buildSubmission(input({ existing: done, siblings: [done], loaded, view: { answers: { [notes.concept.uuid]: "Seen today." }, statuses: new Map() } }));
+    const untouched = buildSubmission(input({ existing: done, siblings: [done], loaded, view: viewOf({ [notes.concept.uuid]: "Seen today." }) }));
     expect(untouched.body.observations).not.toHaveProperty("PS Clinician case notes");
     expect(untouched.body.observations).not.toHaveProperty("PS Clinician risk classification");
-    const changed = buildSubmission(input({ existing: done, siblings: [done], loaded, view: { answers: { [notes.concept.uuid]: "Seen again." }, statuses: new Map() } }));
+    const changed = buildSubmission(input({ existing: done, siblings: [done], loaded, view: viewOf({ [notes.concept.uuid]: "Seen again." }) }));
     expect(changed.body.observations["PS Clinician case notes"]).toBe("Seen again.");
   });
 
@@ -130,11 +132,9 @@ describe("buildSubmission", () => {
     const withPlace = { ...form, pages: [{ ...form.pages[0], elements: [...form.pages[0].elements, place] }] };
     const answers = { ...view.answers };
     const done = enc({ ID: "done", "Encounter date time": "2026-11-21T09:00:00.000Z" });
-    const shown = buildSubmission(input({ form: withPlace, existing: done, view: { answers: { ...answers, loc: "Devanahalli MC" }, statuses: new Map() } }));
+    const shown = buildSubmission(input({ form: withPlace, existing: done, view: viewOf({ ...answers, loc: "Devanahalli MC" }) }));
     expect(shown.body.observations).not.toHaveProperty("PS Institution");
-    const picked = buildSubmission(
-      input({ form: withPlace, existing: done, placeUuids: new Set(["h1"]), view: { answers: { ...answers, loc: "h1" }, statuses: new Map() } }),
-    );
+    const picked = buildSubmission(input({ form: withPlace, existing: done, placeUuids: new Set(["h1"]), view: viewOf({ ...answers, loc: "h1" }) }));
     expect(picked.body.observations["PS Institution"]).toBe("h1");
   });
 
@@ -338,9 +338,8 @@ describe("the imaging form", () => {
   const el = (name: string) => allElements(imagingForm).find((e) => e.concept.name === name)!;
   const coded = (name: string, answer: string) => ({ [el(name).concept.uuid]: el(name).concept.answers.find((a) => a.name === answer)!.uuid });
   const file = "https://bucket.s3.ap-south-1.amazonaws.com/org/left.dcm";
-  const imagingView = (answers: FormView["answers"]): FormView => ({ answers, statuses: new Map() });
   const imaging = (answers: FormView["answers"], over: Partial<SubmitInput> = {}) =>
-    buildSubmission(input({ formKey: "imaging", form: imagingForm, view: imagingView(answers), ...over })).body.observations;
+    buildSubmission(input({ formKey: "imaging", form: imagingForm, view: viewOf(answers), ...over })).body.observations;
 
   it("does not show the answers the app writes itself", () => {
     const names = allElements(imagingForm).map((e) => e.concept.name);
@@ -424,7 +423,7 @@ describe("an update to a case marked complete", () => {
     input({
       formKey: "imaging",
       form: imagingForm,
-      view: { answers: imagingAnswers(to), statuses: new Map() },
+      view: viewOf(imagingAnswers(to)),
       existing: imagingVisit(from),
       imagingVisit: imagingVisit(from),
       reviewVisit: review,
@@ -467,7 +466,7 @@ describe("an update to a case marked complete", () => {
     const reviewUpdate = (from: string, to: string) => {
       const saved = reviewVisit(from);
       const answers = { ...view.answers, ...coded(allElements(form), finalDiagnosis.concept.name, to) };
-      return input({ view: { answers, statuses: new Map() }, existing: saved, reviewVisit: saved, imagingVisit: imagingVisit(NOT_ADVISED) });
+      return input({ view: viewOf(answers), existing: saved, reviewVisit: saved, imagingVisit: imagingVisit(NOT_ADVISED) });
     };
     for (const [from, to, status] of [
       ["Benign", "Suspicious – biopsy advised", "Open"],
@@ -514,6 +513,135 @@ describe("an update to a case marked complete", () => {
     const onReopened = vi.fn();
     await submitClinicianForm(imagingUpdate(NOT_ADVISED, ADVISED, reviewVisit("Benign")), saving({ onReopened }));
     expect(onReopened).toHaveBeenCalledWith(expect.objectContaining({ ID: "rev", audit: { "Last modified at": "2026-11-23T08:00:01.000Z" } }));
+  });
+});
+
+// 22 Dec 2026: results, files and answers went from Avni without anybody having said so.
+describe("answers a save would take off the case", () => {
+  const imagingForm = parseForm(imagingJson);
+  const by = (name: string) => allElements(imagingForm).find((e) => e.concept.name === name)!;
+  const coded = (name: string, answer: string) => ({ [by(name).concept.uuid]: by(name).concept.answers.find((a) => a.name === answer)!.uuid });
+  const nobody = { uuid: "woman", gender: "Female", dateOfBirth: "1980-01-01", earlier: [] };
+  const at = { uuid: "img", encounterType: "Breast Imaging and Reports", encounterDateTime: new Date("2026-11-22T00:00:00.000Z") };
+  const read = (answers: FormView["answers"]) => evaluate(imagingForm, answers, nobody, at);
+  const left = by("PS Left CC mammogram DICOM").concept.uuid;
+  const mammogram = { ...coded("PS Imaging performed", "Mammogram"), ...coded("PS Mammogram BI-RADS", "BI-RADS 4"), ...coded("PS Breast density", "B · scattered fibroglandular"), [left]: ["https://b/1.dcm"] };
+  const status = coded("PS Biopsy status", "Not advised");
+  const existing = (formStatus: "Draft" | "Submitted") =>
+    enc({ ID: "img", "Encounter type": "Breast Imaging and Reports", "Encounter date time": "2026-11-22T00:00:00.000Z", observations: { "PS Imaging form status": formStatus, "Encounter ID": "P4001BIR001" } });
+  /** The mammogram's results saved, then "Ultrasound" tapped and its BI-RADS given. */
+  const changed = (formStatus: "Draft" | "Submitted", over: Partial<SubmitInput> = {}) => {
+    const saved = read({ ...mammogram, ...status });
+    const view = read({ ...saved.kept, ...coded("PS Imaging performed", "Ultrasound"), ...coded("PS Ultrasound BI-RADS", "BI-RADS 2") });
+    const loaded = { answers: saved.kept, unmapped: new Set<string>() };
+    return input({ formKey: "imaging", form: imagingForm, view, saved, loaded, existing: existing(formStatus), ...over });
+  };
+
+  it("are asked about first, before anything is read or sent", async () => {
+    const d = deps();
+    const result = await submitClinicianForm(changed("Submitted"), d);
+    expect(result).toEqual({
+      ok: false,
+      message: "",
+      leaving: {
+        kind: "results",
+        answers: [
+          { label: by("PS Mammogram BI-RADS").name, text: "BI-RADS 4" },
+          { label: by("PS Breast density").name, text: "B · scattered fibroglandular" },
+          { label: by("PS Left CC mammogram DICOM").name, text: "1 file" },
+        ],
+      },
+    });
+    for (const call of [d.patch, d.findSubmitted, d.imagingNow, d.onSaved]) expect(call).not.toHaveBeenCalled();
+  });
+
+  it("are removed once the clinician says so", async () => {
+    const d = deps();
+    expect(await submitClinicianForm(changed("Submitted", { leaving: "remove" }), d)).toEqual({ ok: true, warning: null });
+    expect(vi.mocked(d.patch).mock.calls[0][1].observations).toMatchObject({
+      "PS Imaging performed": "Ultrasound",
+      "PS Mammogram BI-RADS": null,
+      "PS Breast density": null,
+      "PS Left CC mammogram DICOM": null,
+      "PS Ground truth outcome": "Low",
+    });
+  });
+
+  it("stay in Avni at an automatic save, which nobody pressed a button for", async () => {
+    const d = deps();
+    expect(await submitClinicianForm(changed("Draft", { mode: "draft" }), d)).toEqual({ ok: true, warning: null });
+    expect(vi.mocked(d.patch).mock.calls[0][1].observations).toEqual({
+      "Encounter ID": "P4001BIR001",
+      "PS Imaging form status": "Draft",
+      "PS Imaging performed": "Ultrasound",
+      "PS Ultrasound BI-RADS": "BI-RADS 2",
+      "PS Ground truth outcome": "Low",
+    });
+  });
+
+  it("go at an automatic save when the clinician cleared them on the form", () => {
+    const saved = read({ ...mammogram, ...status });
+    const view = read({ ...saved.kept, [left]: undefined });
+    const draft = input({ mode: "draft", formKey: "imaging", form: imagingForm, view, saved, loaded: { answers: saved.kept, unmapped: new Set() }, existing: existing("Draft") });
+    expect(buildSubmission(draft).body.observations).toEqual({
+      "Encounter ID": "P4001BIR001",
+      "PS Imaging form status": "Draft",
+      "PS Left CC mammogram DICOM": null,
+      "PS Ground truth outcome": "High",
+    });
+  });
+
+  describe("because the screening was corrected", () => {
+    const [riskForm, screeningForm] = [riskJson, screeningJson].map((json) => parseForm(json));
+    const named = (of: FormDef, name: string) => allElements(of).find((e) => e.concept.name === name)!;
+    const pick = (of: FormDef, name: string, answer: string) => ({ [named(of, name).concept.uuid]: named(of, name).concept.answers.find((a) => a.name === answer)!.uuid });
+    const woman = {
+      ...nobody,
+      earlier: [
+        {
+          uuid: "scr-1",
+          encounterType: "Breast Cancer Screening",
+          encounterDateTime: "2026-11-20T05:00:00.000Z",
+          cancelDateTime: null,
+          answers: pick(screeningForm, "PS PCOS diagnosed", "No"),
+          concepts: allElements(screeningForm).map((e) => e.concept),
+        },
+      ],
+    };
+    const readRisk = (answers: FormView["answers"]) =>
+      evaluate(riskForm, answers, woman, { uuid: "a", encounterType: "Breast Cancer Risk Assessment", encounterDateTime: new Date("2026-11-22T00:00:00.000Z") });
+    const inAvni = {
+      [named(riskForm, "PS Age at PCOS diagnosis years").concept.uuid]: 24,
+      ...pick(riskForm, "PS Thyroid disease", "Yes"),
+      ...pick(riskForm, "PS Thyroid medication", "Yes"),
+    };
+    const assessment = (over: Partial<SubmitInput>) => {
+      const saved = readRisk(inAvni);
+      return input({
+        formKey: "assessment",
+        form: riskForm,
+        saved,
+        loaded: { answers: inAvni, unmapped: new Set() },
+        view: readRisk({ ...saved.kept, ...pick(riskForm, "PS Thyroid disease", "No") }),
+        existing: enc({ ID: "a", "Encounter type": "Breast Cancer Risk Assessment", "Encounter date time": "2026-11-22T00:00:00.000Z", observations: { "PS Assessment form status": over.mode === "draft" ? "Draft" : "Submitted" } }),
+        ...over,
+      });
+    };
+    const PCOS = "PS Age at PCOS diagnosis years";
+
+    it("are asked about, and kept or removed as the clinician says", async () => {
+      expect(await submitClinicianForm(assessment({}), deps())).toMatchObject({ ok: false, leaving: { kind: "closed", answers: [{ label: named(riskForm, PCOS).name }] } });
+      expect(buildSubmission(assessment({ leaving: "remove" })).body.observations[PCOS]).toBeNull();
+      const kept = buildSubmission(assessment({ leaving: "keep" })).body.observations;
+      expect(kept).not.toHaveProperty(PCOS);
+      expect(kept["PS Thyroid medication"]).toBeNull();
+    });
+
+    it("are left alone at an automatic save, which still clears what the clinician's own change closed", () => {
+      const sent = buildSubmission(assessment({ mode: "draft" })).body.observations;
+      expect(sent).not.toHaveProperty(PCOS);
+      expect(sent).toMatchObject({ "PS Thyroid disease": "No", "PS Thyroid medication": null });
+    });
   });
 });
 

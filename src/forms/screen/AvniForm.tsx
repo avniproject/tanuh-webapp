@@ -1,13 +1,13 @@
 import { Alert, Box, Button, ButtonBase, Stack, Typography } from "@mui/material";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import type { AnswerValue, Answers, FieldValue, Row } from "@/forms/engine/answers";
+import type { Answers, FieldValue, Row } from "@/forms/engine/answers";
 import type { ElementDef, FormDef, PageDef } from "@/forms/engine/formDef";
 import { childrenOf, isQuestionGroup, keyValue } from "@/forms/engine/formDef";
 import { evaluate, formProgress, misformedAnswers, missingMandatory, sectionProgress, type FormView } from "@/forms/engine/formState";
 import { isVisible, statusKey, type Subject, type VisitDraft } from "@/forms/engine/ruleRunner";
 import { uploadsEnabled } from "@/api/mediaUpload";
 import { CR } from "@/theme/tokens";
-import { applyUpdate, uploadingNote, withRowChange, type FieldChange, type FieldUpdate } from "./fieldUpdate";
+import { applyUpdate, uploadingNote, withNewRow, withoutRow, withRowChange, type FieldUpdate } from "./fieldUpdate";
 import { Field, type PlaceOption } from "./fields";
 
 interface Props {
@@ -134,9 +134,10 @@ export function AvniForm({
   below,
   onUploadingChange,
 }: Props) {
-  const [answers, setAnswers] = useState<Answers>(initialAnswers);
+  // What was given to a question that is hidden now is held here too, so it comes back with its question (formState.ts, kept).
+  const [given, setGiven] = useState<Answers>(initialAnswers);
   const [attempted, setAttempted] = useState(false);
-  const view = useMemo(() => evaluate(form, answers, subject, draft), [form, answers, subject, draft]);
+  const view = useMemo(() => evaluate(form, given, subject, draft), [form, given, subject, draft]);
   const missing = useMemo(() => missingMandatory(form, view.statuses, view.answers), [form, view]);
   const missingKeys = useMemo(() => new Set(missing.map((m) => statusKey(m.element.uuid, m.row))), [missing]);
   const progress = formProgress(form, view);
@@ -150,24 +151,17 @@ export function AvniForm({
     if (touched.current) onChangeRef.current(view);
   }, [view]);
 
-  // A file question's change is applied to the answer as it stands then, not as it was drawn (fieldUpdate.ts).
-  // PE-414: what a change hides is dropped from the kept answers too, not only from what is shown and
-  // sent, so an answer or a choice taken away does not come back when its question or choice returns.
-  const settled = (next: Answers): Answers => evaluate(form, next, subject, draft).answers;
-  const set = (conceptUuid: string, value: AnswerValue | undefined | FieldChange) => {
+  // A change is made to the answers as they stand then, not as they were drawn: an upload finishes in its own time (fieldUpdate.ts).
+  // PE-414: a choice its question no longer offers is dropped from what is held too, so it does not come back later.
+  const change = (to: (current: Answers) => Answers) => {
     touched.current = true;
-    setAnswers((a) =>
-      settled({
-        ...a,
-        [conceptUuid]: typeof value === "function" ? applyUpdate(a[conceptUuid] as FieldValue | undefined, value) : value,
-      }),
-    );
+    setGiven((current) => evaluate(form, to(current), subject, draft).kept);
   };
+  const set = (conceptUuid: string, value: FieldUpdate) =>
+    change((a) => ({ ...a, [conceptUuid]: applyUpdate(a[conceptUuid] as FieldValue | undefined, value) }));
   const rowsOf = (group: ElementDef): Row[] => (view.answers[group.concept.uuid] as Row[] | undefined) ?? [];
-  const setRow = (group: ElementDef, index: number, conceptUuid: string, value: FieldUpdate) => {
-    touched.current = true;
-    setAnswers((a) => settled(withRowChange(a, group.concept.uuid, index, conceptUuid, value)));
-  };
+  const setRow = (group: ElementDef, index: number, conceptUuid: string, value: FieldUpdate) =>
+    change((a) => withRowChange(a, group.concept.uuid, index, conceptUuid, value));
 
   // PE-317: a file is on the form only once its upload has finished. Until then nothing may save the
   // form or take it off the screen, or the file is left in storage with nothing pointing to it.
@@ -242,12 +236,7 @@ export function AvniForm({
                 </Typography>
                 {!readOnly && (
                   <ButtonBase
-                    onClick={() =>
-                      set(
-                        element.concept.uuid,
-                        rows.filter((__, k) => k !== i),
-                      )
-                    }
+                    onClick={() => change((a) => withoutRow(a, element.concept.uuid, i))}
                     sx={{ px: 1.5, py: 0.5, borderRadius: CR.radius.pill, fontFamily: CR.font, fontSize: 13, color: CR.error }}
                   >
                     Remove
@@ -260,7 +249,7 @@ export function AvniForm({
         </Stack>
         {!readOnly && (repeatable || rows.length === 0) && (
           <ButtonBase
-            onClick={() => set(element.concept.uuid, [...rows, {}])}
+            onClick={() => change((a) => withNewRow(a, element.concept.uuid))}
             sx={{
               mt: 1.5,
               px: 2,

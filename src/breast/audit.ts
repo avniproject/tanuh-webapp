@@ -37,6 +37,12 @@ function formEntries(step: string, visit: EncounterApiResponse | null, statusCon
   ];
 }
 
+/** Who last changed a screening and when, or null for one that is as it was first recorded. A correction can change the risk and close questions the hospital has answered. */
+export function screeningChange({ audit }: Pick<EncounterApiResponse, "audit">): { who: string | null; when: string } | null {
+  const when = text(audit?.["Last modified at"]);
+  return when && when !== audit?.["Created at"] ? { who: text(audit?.["Last modified by"]), when } : null;
+}
+
 /** The audit rows of a case, in the order of its steps. */
 export function auditEntries(woman: Pick<WomanCase, "screening" | "submitted">, screeningStep: string): AuditEntry[] {
   const rows: AuditEntry[] = [
@@ -47,6 +53,8 @@ export function auditEntries(woman: Pick<WomanCase, "screening" | "submitted">, 
       when: text(woman.screening["Encounter date time"]),
     },
   ];
+  const corrected = screeningChange(woman.screening);
+  if (corrected) rows.push({ step: screeningStep, event: "Last changed", ...corrected });
   for (const k of CLINICIAN_FORM_KEYS) rows.push(...formEntries(CLINICIAN_FORMS[k].title, woman.submitted[k], FORM_STATUS_OBS[k]));
   const clinicianObs = woman.submitted.clinician?.observations ?? {};
   // Who marked it complete stays recorded when an update opens the case again (submit.ts).

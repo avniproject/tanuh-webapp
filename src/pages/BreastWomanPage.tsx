@@ -24,13 +24,14 @@ import {
 } from "@/breast/breastConcepts";
 import { formVisitFor, placeName, referredForCare, riskClassOf, savedStatus, type FormStatus } from "@/breast/breastList";
 import { caseNotes, formStatuses, openingStep, stepDone, stepLine, submitShown, unsentForms, type CaseStep } from "@/breast/caseSteps";
-import { auditEntries } from "@/breast/audit";
+import { auditEntries, screeningChange } from "@/breast/audit";
 import { AuditLog } from "@/breast/AuditLog";
 import { createAutosave, registerOpenForms, type AutosaveState, type SaveOutcome } from "@/breast/autosave";
 import { CompleteDialog } from "@/breast/CompleteDialog";
 import { BIOPSY_WAIT_WORDS, IMAGING_OBS, caseComplete, caseProgress, groundTruth, imagingRecorded, pendingItems, pendingNames } from "@/breast/imaging";
 import { deleteDraft, loadDraft, rebaseDraft, restorableDraft, sameAnswers, saveDraft, type DraftScope } from "@/breast/drafts";
-import { prefillPlaces } from "@/breast/places";
+import { LeavingDialog, LeavingNote } from "@/breast/LeavingDialog";
+import { leavingOf, unsentResults, type Leaving } from "@/breast/leaving";
 import { SelfExamVideo } from "@/breast/SelfExamVideo";
 import { completeFailure, submitClinicianForm } from "@/breast/submit";
 import { Card, FormStatusPill, Pill, PillButton, RiskPill } from "@/breast/ui";
@@ -39,15 +40,17 @@ import {
   bookedVisitFor,
   changedSince,
   loadWomanCase,
+  openedView,
   registryOf,
   ruleSubject,
+  savedView,
   visitAnswers,
   withFresh,
+  withHospital,
   withSaved,
   type WomanCase,
 } from "@/breast/womanCase";
 import { codedAnswerName } from "@/constants/tanuhConcepts";
-import type { Answers } from "@/forms/engine/answers";
 import { allElements } from "@/forms/engine/formDef";
 import type { FormView } from "@/forms/engine/formState";
 import type { VisitDraft } from "@/forms/engine/ruleRunner";
@@ -157,6 +160,8 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   // The load at which to ask whether to mark the case complete: the one after a submit or an update, or the
   // one on screen when the header's button is pressed. Any later load makes it stale, so it is asked once.
   const [askCompleteAt, setAskCompleteAt] = useState<number | null>(null);
+  // A submit that would take something off the case, waiting for the clinician's word (leaving.ts).
+  const [asking, setAsking] = useState<{ formKey: ClinicianFormKey; view: FormView; leaving: Leaving } | null>(null);
   // Looking for imaging results under a review that waits for them, and when they were last looked for.
   const [checking, setChecking] = useState(false);
   const [checkedAt, setCheckedAt] = useState<string | null>(null);
@@ -248,17 +253,21 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   // Each copy records the saved version it was begun from, so it is brought back only while nobody
   // has saved the form since (drafts.ts, restorableDraft).
   // A change undone by hand leaves the form as saved: then there is no copy to keep, so nothing holds
-  // Mark case complete and no "restored" note follows.
+  // Mark case complete and no "restored" note follows. A result or a file that Avni does not have is
+  // kept even while its question is hidden (leaving.ts): after a wrong tap it is nowhere else.
   const keepDraft = useCallback(
-    (formKey: ClinicianFormKey, answers: Answers, basedOn: string | null, saved: Answers | null) => {
-      const same = (!!saved && sameAnswers(answers, saved)) || autosave.holds(formKey, answers);
+    (woman: WomanCase, formKey: ClinicianFormKey, view: FormView) => {
+      const same =
+        (sameAnswers(view.answers, openedView(woman, formKey).answers) || autosave.holds(formKey, view.answers)) &&
+        !unsentResults(woman.forms[formKey], view, savedView(woman, formKey));
       setChanged((c) => (c[formKey] === !same ? c : { ...c, [formKey]: !same }));
       if (same) {
         deleteDraft(window.localStorage, scope, screeningUuid, formKey);
         setDraftSaved((d) => (d[formKey] ? { ...d, [formKey]: "" } : d));
         return;
       }
-      const kept = saveDraft(window.localStorage, scope, screeningUuid, formKey, answers, basedOn);
+      const basedOn = woman.submitted[formKey]?.audit?.["Last modified at"] ?? null;
+      const kept = saveDraft(window.localStorage, scope, screeningUuid, formKey, view.kept, basedOn);
       setDraftSaved((d) => (!!d[formKey] === kept ? d : { ...d, [formKey]: kept ? new Date().toISOString() : "" }));
     },
     [scope, screeningUuid, autosave],
@@ -413,7 +422,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   };
 
   /** Sends one form of `woman` to Avni, as a draft or as submitted. */
-  const send = (woman: WomanCase, formKey: ClinicianFormKey, view: FormView, mode: "draft" | "submit", onSaved: () => void) =>
+  const send = (woman: WomanCase, formKey: ClinicianFormKey, view: FormView, mode: "draft" | "submit", onSaved: () => void, leaving?: "remove" | "keep") =>
     submitClinicianForm(
       {
         formKey,
@@ -433,6 +442,8 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
             .flatMap((e) => woman.placesOf(e).map((p) => p.uuid)),
         ),
         loaded: visitAnswers(woman.submitted[formKey], registryOf(woman)),
+        saved: savedView(woman, formKey),
+        leaving,
         now: new Date(),
       },
       {
@@ -471,9 +482,10 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
     if (!result.ok) return result.stale ? "conflict" : "failed";
     const visit = await savedVisit(before, formKey).catch(() => null);
     if (!visit) return "failed"; // saved, but its version is not known: the next try finds it
-    const latest = autosave.latest(formKey)?.answers ?? view.answers;
-    if (sameAnswers(latest, view.answers)) deleteDraft(window.localStorage, scope, caseUuid, formKey);
-    else saveDraft(window.localStorage, scope, caseUuid, formKey, latest, visit.audit?.["Last modified at"] ?? null);
+    const latest = autosave.latest(formKey) ?? view;
+    const inAvni = savedView(withSaved(before, formKey, visit), formKey);
+    if (sameAnswers(latest.answers, view.answers) && !unsentResults(before.forms[formKey], latest, inAvni)) deleteDraft(window.localStorage, scope, caseUuid, formKey);
+    else saveDraft(window.localStorage, scope, caseUuid, formKey, latest.kept, visit.audit?.["Last modified at"] ?? null);
     const now = womanRef.current;
     if (now?.screening.ID === caseUuid) {
       const next = withSaved(now, formKey, visit);
@@ -486,20 +498,26 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
     return "saved";
   };
 
-  const submit = async (formKey: ClinicianFormKey, view: FormView) => {
+  const submit = async (formKey: ClinicianFormKey, view: FormView, leaving?: "remove" | "keep") => {
+    setAsking(null);
     setSubmitting(true);
     setError(null);
     setNotice(null);
     // A draft on its way is waited for; the submit then builds on the visit it saved.
     await autosave.pause();
-    const result = await send(womanRef.current ?? woman, formKey, view, "submit", () => {
+    const onSaved = () => {
       deleteDraft(window.localStorage, scope, screeningUuid, formKey);
       setDraftSaved((d) => ({ ...d, [formKey]: "" }));
       invalidateEncounterSweeps();
-    });
+    };
+    const result = await send(womanRef.current ?? woman, formKey, view, "submit", onSaved, leaving);
     setSubmitting(false);
     if (!result.ok) {
       autosave.resume();
+      if (result.leaving) {
+        setAsking({ formKey, view, leaving: result.leaving });
+        return;
+      }
       setError(result.message);
       const { imagingNow } = result;
       // With the imaging form gone altogether the case is read afresh; a review typed so far comes back from this browser.
@@ -527,10 +545,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   const formStep = (formKey: ClinicianFormKey) => {
     const submitted = woman.submitted[formKey];
     const savedVersion = submitted?.audit?.["Last modified at"] ?? null;
-    // The saved form's answers, so a change undone by hand leaves no copy behind (keepDraft).
-    const savedAnswers = submitted ? visitAnswers(submitted, registry).answers : null;
     const kept = restorableDraft(loadDraft(window.localStorage, scope, screeningUuid, formKey), savedVersion);
-    const referredTo = placeName(woman.screening.observations?.[BREAST_OBS.facility]);
     const visit = (drafts.current[formKey] ??= {
       uuid: submitted?.ID ?? woman.booked[formKey]?.ID ?? `new-${formKey}`,
       encounterType: BREAST_VISITS[formKey].name,
@@ -546,7 +561,9 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
       if (kept) return `Kept in this browser, not in Avni yet · last change ${format(new Date(kept.savedAt), "d MMM yyyy, HH:mm")}`;
       return savedVersion ? `Draft in Avni · last saved ${format(new Date(savedVersion), "d MMM yyyy, HH:mm")}` : null;
     };
-    const opened = submitted ? savedAnswers! : prefillPlaces(allElements(woman.forms[formKey]), woman.placesOf, {}, referredTo);
+    const opened = openedView(woman, formKey);
+    // Saved answers that are not on the screen: hidden results a colleague's draft still holds, and answers the screening has closed since.
+    const offScreen = submitted ? leavingOf(woman.forms[formKey], opened, opened, () => false) : null;
     return (
       <AvniForm
         // A reload after a save, or another form, starts the screen from what Avni now holds.
@@ -555,12 +572,8 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
         form={woman.forms[formKey]}
         subject={subject}
         draft={visit}
-        initialAnswers={
-          // A draft kept from before her institution was filled in for her gets it now.
-          kept
-            ? prefillPlaces(allElements(woman.forms[formKey]), woman.placesOf, kept.answers, referredTo)
-            : opened
-        }
+        // A draft kept from before her institution was filled in for her gets it now.
+        initialAnswers={kept ? withHospital(woman, formKey, kept.answers) : opened.kept}
         // Answers a form in progress was left with, never sent: opening it sends them, with no further change needed.
         startsChanged={!!kept && status !== "submitted"}
         placesOf={woman.placesOf}
@@ -612,7 +625,9 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
                 </Typography>
               </Stack>
             </Card>
-          ) : undefined
+          ) : (
+            offScreen && <LeavingNote leaving={offScreen} screeningChange={screeningChange(woman.screening)} />
+          )
         }
         readOnly={false}
         submitting={submitting}
@@ -623,9 +638,9 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
             : null)
         }
         onChange={(view) => {
-          keepDraft(formKey, view.answers, savedVersion, savedAnswers);
+          keepDraft(woman, formKey, view);
           // A submitted form is changed only by Update, never by a half-made edit.
-          if (status !== "submitted") autosave.changed(formKey, view, opened);
+          if (status !== "submitted") autosave.changed(formKey, view, opened.answers);
         }}
         onUploadingChange={setUploading}
         onSubmit={(view) => void submit(formKey, view)}
@@ -817,6 +832,13 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
 
       <AuditLog entries={auditEntries(woman, SCREENING_STEP)} />
 
+      <LeavingDialog
+        leaving={asking?.leaving ?? null}
+        update={!!asking && statusOf(asking.formKey) === "submitted"}
+        screeningChange={screeningChange(woman.screening)}
+        onAnswer={(answer) => asking && void submit(asking.formKey, asking.view, answer)}
+        onClose={() => setAsking(null)}
+      />
       <CompleteDialog
         open={askCompleteAt === reload && ready && !unsavedForm && !submitting && uploading === 0}
         caseId={caseId}

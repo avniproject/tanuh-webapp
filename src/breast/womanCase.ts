@@ -4,13 +4,14 @@ import { getCatchmentLocations, type CatchmentLocationNode } from "@/api/impl";
 import { http } from "@/auth/httpClient";
 import { getSubject } from "@/api/subjects";
 import type { EncounterApiResponse, SubjectApiResponse } from "@/api/types";
-import { ConceptRegistry, answersFromApi, type ReadAnswers } from "@/forms/engine/answers";
+import { ConceptRegistry, answersFromApi, type Answers, type ReadAnswers } from "@/forms/engine/answers";
 import { allElements, type ElementDef, type FormDef } from "@/forms/engine/formDef";
+import { evaluate, type FormView } from "@/forms/engine/formState";
 import type { EarlierVisit, Subject } from "@/forms/engine/ruleRunner";
 import type { PlaceOption } from "@/forms/screen/fields";
-import { BREAST_VISITS, CLINICIAN_FORM_KEYS, type ClinicianFormKey } from "./breastConcepts";
-import { earlierBiopsy, formVisitFor, mayOpenCase, nextReferralAt, pathInArea, referredInArea, type EarlierCase } from "./breastList";
-import { placesFor, type AddressLevelType } from "./places";
+import { BREAST_OBS, BREAST_VISITS, CLINICIAN_FORM_KEYS, type ClinicianFormKey } from "./breastConcepts";
+import { earlierBiopsy, formVisitFor, mayOpenCase, nextReferralAt, pathInArea, placeName, referredInArea, type EarlierCase } from "./breastList";
+import { placesFor, prefillPlaces, type AddressLevelType } from "./places";
 
 type VisitKey = "screening" | ClinicianFormKey;
 
@@ -113,13 +114,13 @@ export async function loadWomanCase(screeningUuid: string): Promise<WomanCase> {
 }
 
 /**
- * Whether any of the three saved forms differs from what a page holds: saved again, newly there, or gone.
- * Mark case complete checks this on a fresh read, so a colleague's later save (a biopsy marked as
- * advised, say) is never completed over.
+ * Whether the screening or any of the three saved forms differs from what a page holds: saved again, newly there, or
+ * gone. Mark case complete checks this on a fresh read, so a colleague's later save (a biopsy marked as advised, say)
+ * or a health worker's correction, which can change the risk, is never completed over.
  */
-export function changedSince(opened: Pick<WomanCase, "submitted">, now: Pick<WomanCase, "submitted">): boolean {
+export function changedSince(opened: Pick<WomanCase, "screening" | "submitted">, now: Pick<WomanCase, "screening" | "submitted">): boolean {
   const version = (v: EncounterApiResponse | null) => (v ? `${v.ID}|${v.audit?.["Last modified at"] ?? ""}` : "");
-  return CLINICIAN_FORM_KEYS.some((k) => version(opened.submitted[k]) !== version(now.submitted[k]));
+  return version(opened.screening) !== version(now.screening) || CLINICIAN_FORM_KEYS.some((k) => version(opened.submitted[k]) !== version(now.submitted[k]));
 }
 
 /** The case with one form's visit as Avni now holds it: a draft just saved, on the visit booked for it or a new one. */
@@ -182,4 +183,35 @@ export function ruleSubject(woman: WomanCase, registry: ConceptRegistry): Subjec
 /** A submitted visit's answers, as the form screen takes them, with what could not be read in full. */
 export function visitAnswers(visit: EncounterApiResponse | null, registry: ConceptRegistry): ReadAnswers {
   return visit ? answersFromApi(visit.observations ?? {}, registry) : { answers: {}, unmapped: new Set() };
+}
+
+/** Answers with the form's hospital question filled in where her area or the referral settles it (places.ts). */
+export const withHospital = (woman: WomanCase, form: ClinicianFormKey, answers: Answers): Answers =>
+  prefillPlaces(allElements(woman.forms[form]), woman.placesOf, answers, placeName(woman.screening.observations?.[BREAST_OBS.facility]));
+
+const opened = new WeakMap<WomanCase, Partial<Record<ClinicianFormKey, FormView>>>();
+
+/**
+ * A form as the page opens it, with nothing changed yet: the saved answers, read by the form's rules as they stand
+ * today, or a form never saved. What the clinician changes is judged against this. Every reading of the case and
+ * every save makes a new WomanCase, so it is worked out once for each.
+ */
+export function openedView(woman: WomanCase, form: ClinicianFormKey): FormView {
+  const views = opened.get(woman) ?? {};
+  opened.set(woman, views);
+  return (views[form] ??= evaluateForm(woman, form));
+}
+
+/** What Avni holds of a form, read the same way; null for one never saved. */
+export const savedView = (woman: WomanCase, form: ClinicianFormKey): FormView | null => (woman.submitted[form] ? openedView(woman, form) : null);
+
+function evaluateForm(woman: WomanCase, form: ClinicianFormKey): FormView {
+  const registry = registryOf(woman);
+  const visit = woman.submitted[form];
+  const answers = visit ? visitAnswers(visit, registry).answers : withHospital(woman, form, {});
+  return evaluate(woman.forms[form], answers, ruleSubject(woman, registry), {
+    uuid: visit?.ID ?? `new-${form}`,
+    encounterType: BREAST_VISITS[form].name,
+    encounterDateTime: new Date(visit?.["Encounter date time"] ?? Date.now()),
+  });
 }

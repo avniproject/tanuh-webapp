@@ -30,6 +30,17 @@ describe("auditEntries", () => {
     ]);
   });
 
+  it("says who changed the screening since, and when", () => {
+    const at = { "Created by": "flw.one", "Created at": "2026-12-01T09:00:00.000Z", "Last modified by": "flw.two" };
+    const rows = (changedAt: string) =>
+      auditEntries({ screening: { ...screening, audit: { ...at, "Last modified at": changedAt } }, submitted: { assessment: null, imaging: null, clinician: null } }, "Initial screening");
+    expect(rows("2026-12-08T10:00:00.000Z").slice(0, 2)).toEqual([
+      { step: "Initial screening", event: "Recorded on the phone", who: "flw.one", when: "2026-12-01T05:00:00.000Z" },
+      { step: "Initial screening", event: "Last changed", who: "flw.two", when: "2026-12-08T10:00:00.000Z" },
+    ]);
+    expect(rows("2026-12-01T09:00:00.000Z")).toHaveLength(4);
+  });
+
   it("gives one row to a form saved once, and two to one changed since", () => {
     const once = visit("Breast Cancer Risk Assessment", {}, {
       "Created by": "nurse.a",

@@ -151,6 +151,82 @@ describe("an answer whose question is hidden", () => {
   });
 });
 
+// 22 Dec 2026: one wrong tap on a question cleared the answers and files of every question it hid, and tapping back
+// did not bring them back. The screen keeps them while the form is open; they are never shown or sent.
+describe("what is kept of a question that is hidden", () => {
+  const disease = byConcept("PS Thyroid disease");
+  const medication = byConcept("PS Thyroid medication");
+  const taken = byConcept("PS Thyroid medications taken");
+  const duration = byConcept("PS Thyroid medication duration");
+  const filled: Answers = {
+    [disease.concept.uuid]: answer(disease, "Yes"),
+    [medication.concept.uuid]: answer(medication, "Yes"),
+    [taken.concept.uuid]: [taken.concept.answers[0].uuid],
+    [duration.concept.uuid]: duration.concept.answers[0].uuid,
+  };
+
+  it("comes back, with the follow-ups it had opened, once the question is shown again", () => {
+    const open = evaluate(risk, filled, woman(), draft);
+    const closed = evaluate(risk, { ...open.kept, [disease.concept.uuid]: answer(disease, "No") }, woman(), draft);
+    expect(closed.kept[medication.concept.uuid]).toBe(filled[medication.concept.uuid]);
+    expect(closed.answers[medication.concept.uuid]).toBeUndefined();
+
+    const again = evaluate(risk, { ...closed.kept, [disease.concept.uuid]: answer(disease, "Yes") }, woman(), draft);
+    expect(again.answers).toEqual(open.answers);
+  });
+
+  it("holds for a field hidden in one record of a group, and for the records of a hidden group", () => {
+    const history = byConcept("PS Family cancer history", screening);
+    const relatives = byConcept("PS Relatives with cancer", screening);
+    const relationship = byConcept("PS Relative relationship", screening);
+    const which = byConcept("PS Other relationship details", screening);
+    const other = answer(relationship, "Other");
+    const notOther = relationship.concept.answers.find((a) => a.name !== "Other")!.uuid;
+    const at = { ...draft, encounterType: "Breast Cancer Screening" };
+    const alone = { ...woman(), earlier: [] };
+    const row = (who: string) => ({ [relationship.concept.uuid]: who, [which.concept.uuid]: "half-sister" });
+    const form = (yesNo: string, who: string): Answers => ({ [history.concept.uuid]: answer(history, yesNo), [relatives.concept.uuid]: [row(who)] });
+
+    const inRow = evaluate(screening, form("Yes", notOther), alone, at);
+    expect(inRow.answers[relatives.concept.uuid]).toEqual([{ [relationship.concept.uuid]: notOther }]);
+    expect(inRow.kept[relatives.concept.uuid]).toEqual([row(notOther)]);
+
+    const noGroup = evaluate(screening, form("No", other), alone, at);
+    expect(noGroup.answers[relatives.concept.uuid]).toBeUndefined();
+    expect(noGroup.kept[relatives.concept.uuid]).toEqual([row(other)]);
+  });
+
+  // Two questions of the form are given rules on whether another one is answered.
+  const shownUnless = (e: ElementDef) =>
+    `'use strict'; ({params, imports}) => { const answered = new imports.rulesConfig.RuleCondition({encounter: params.entity, formElement: params.formElement}).when.valueInEncounter("${e.concept.uuid}").defined.matches(); return new imports.rulesConfig.FormElementStatus(params.formElement.uuid, !answered); };`;
+  const size = byConcept("PS Lump size");
+  const height = byConcept("PS Height cm");
+  const withRules = (rules: Record<string, string>) =>
+    parseForm({
+      ...riskJson,
+      formElementGroups: riskJson.formElementGroups.map((g) => ({
+        ...g,
+        formElements: g.formElements.map((e) => (rules[e.uuid] ? { ...e, rule: rules[e.uuid] } : e)),
+      })),
+    });
+
+  it("leaves a question its answer when only a hidden answer would have hidden it", () => {
+    const form = withRules({ [size.uuid]: shownUnless(medication) });
+    const small = size.concept.answers[0].uuid;
+    const view = evaluate(form, { ...filled, [disease.concept.uuid]: answer(disease, "No"), [size.concept.uuid]: small }, woman(), draft);
+    expect(isVisible(view.statuses, medication)).toBe(false);
+    expect(isVisible(view.statuses, size)).toBe(true);
+    expect(view.answers[size.concept.uuid]).toBe(small);
+  });
+
+  it("settles even when two questions keep hiding each other, and sends no hidden answer", () => {
+    const form = withRules({ [size.uuid]: shownUnless(height), [height.uuid]: shownUnless(size) });
+    const view = evaluate(form, { [size.concept.uuid]: size.concept.answers[0].uuid, [height.concept.uuid]: 158 }, woman(), draft);
+    for (const e of [size, height]) if (!isVisible(view.statuses, e)) expect(view.answers[e.concept.uuid], e.concept.name).toBeUndefined();
+    expect(evaluate(form, view.kept, woman(), draft).answers).toEqual(view.answers);
+  });
+});
+
 describe("a choice the question no longer offers", () => {
   // PE-414 (18 Dec): the ethnicity sub-category kept the earlier group's choice after the ethnicity
   // changed, while the field showed "Select". Avni's own library drops a choice a rule takes away.
@@ -185,9 +261,9 @@ describe("a choice the question no longer offers", () => {
     expect(after.answers[multi.concept.uuid]).toEqual([keptMulti]);
   });
 
-  it("does not come back when the choice is offered again, once the screen keeps the settled answers", () => {
+  it("does not come back when the choice is offered again, since the screen no longer keeps it", () => {
     const chosen = { [single.concept.uuid]: goneSingle, [multi.concept.uuid]: [goneMulti, keptMulti] };
-    const taken = evaluate(form, withEthnicity(other.uuid, chosen), woman(), draft).answers;
+    const taken = evaluate(form, withEthnicity(other.uuid, chosen), woman(), draft).kept;
     const back = evaluate(form, { ...taken, [ethnicity.concept.uuid]: notOther.uuid }, woman(), draft);
     expect(back.answers[single.concept.uuid]).toBeUndefined();
     expect(back.answers[multi.concept.uuid]).toEqual([keptMulti]);

@@ -1,11 +1,18 @@
 import { describe, expect, it } from "vitest";
-import type { EncounterApiResponse } from "@/api/types";
-import { bookedVisitFor, changedSince, withFresh, withSaved, type WomanCase } from "./womanCase";
+import type { EncounterApiResponse, SubjectApiResponse } from "@/api/types";
+import riskJson from "@/forms/engine/__fixtures__/breast-cancer-risk-assessment-form.json";
+import screeningJson from "@/forms/engine/__fixtures__/breast-cancer-screening-questionnaire.json";
+import clinicianJson from "@/forms/engine/__fixtures__/breast-clinician-assessment-form.json";
+import imagingJson from "@/forms/engine/__fixtures__/breast-imaging-and-reports-form.json";
+import { allElements, parseForm } from "@/forms/engine/formDef";
+import { isVisible } from "@/forms/engine/ruleRunner";
+import { bookedVisitFor, changedSince, openedView, withFresh, withSaved, type WomanCase } from "./womanCase";
 
 // Mark case complete reads the case again first: it must not complete a case a colleague has changed
 // since this page was opened (a biopsy marked as advised keeps the case open).
 const visit = (id: string, modified: string) => ({ ID: id, audit: { "Last modified at": modified } }) as unknown as EncounterApiResponse;
-const forms = (over: Partial<Record<"assessment" | "imaging" | "clinician", EncounterApiResponse | null>> = {}) => ({
+const forms = (over: Partial<Record<"assessment" | "imaging" | "clinician", EncounterApiResponse | null>> = {}, screening = visit("s", "t1")) => ({
+  screening,
   submitted: { assessment: visit("a", "t1"), imaging: visit("i", "t1"), clinician: visit("c", "t1"), ...over },
 });
 
@@ -19,6 +26,10 @@ describe("changedSince", () => {
     expect(changedSince(forms(), forms({ clinician: visit("c2", "t1") }))).toBe(true);
     expect(changedSince(forms({ imaging: null }), forms())).toBe(true);
     expect(changedSince(forms(), forms({ assessment: null }))).toBe(true);
+  });
+
+  it("is true when the screening was corrected on the phone, which can change the risk the case was judged on", () => {
+    expect(changedSince(forms(), forms({}, visit("s", "t2")))).toBe(true);
   });
 });
 
@@ -97,5 +108,49 @@ describe("bookedVisitFor", () => {
   it("takes any open visit for her newest case, and none that is done or cancelled", () => {
     expect(bookedVisitFor([older], null)?.ID).toBe("older");
     expect(bookedVisitFor([booked("x", "2026-11-20T00:00:00.000Z", { "Cancel date time": "2026-11-21T00:00:00.000Z" })], null)).toBeNull();
+  });
+});
+
+// The form as the page opens it, by which a change, an unsent copy and an automatic save are judged.
+describe("openedView", () => {
+  const forms = { screening: parseForm(screeningJson), assessment: parseForm(riskJson), imaging: parseForm(imagingJson), clinician: parseForm(clinicianJson) };
+  const el = (form: keyof typeof forms, name: string) => allElements(forms[form]).find((e) => e.concept.name === name)!;
+  const made = (ID: string, type: string, on: string, observations: Record<string, unknown>) =>
+    ({ ID, "Encounter type": type, "Encounter date time": on, "Cancel date time": null, observations }) as unknown as EncounterApiResponse;
+  const screening = (observations: Record<string, unknown>) => made("s", "Breast Cancer Screening", "2026-12-01T05:00:00.000Z", observations);
+  const assessment = made("a", "Breast Cancer Risk Assessment", "2026-12-02T05:00:00.000Z", { "PS Height cm": 158, "PS Age at PCOS diagnosis years": 24 });
+  const woman = (s: EncounterApiResponse, a: EncounterApiResponse | null): WomanCase => ({
+    screening: s,
+    subject: { ID: "w", observations: { Gender: "Female", "Date of birth": "1980-01-01" } } as unknown as SubjectApiResponse,
+    forms,
+    visits: { screening: [s], assessment: a ? [a] : [], imaging: [], clinician: [] },
+    submitted: { assessment: a, imaging: null, clinician: null },
+    booked: { assessment: null, imaging: null, clinician: null },
+    nextReferralAt: null,
+    earlierBiopsy: null,
+    newerScreening: false,
+    placesOf: () => [{ uuid: "h1", name: "Devanahalli MC", type: "Mammography Centre" }],
+    placesFailed: false,
+  });
+  const [height, pcosAge, institution] = ["PS Height cm", "PS Age at PCOS diagnosis years", "PS Institution"].map((n) => el("assessment", n));
+
+  it("reads the saved answers by the rules as they stand now, and keeps the ones the screening has closed since", () => {
+    const yes = openedView(woman(screening({ "PS PCOS diagnosed": "Yes" }), assessment), "assessment");
+    expect(yes.answers).toMatchObject({ [height.concept.uuid]: 158, [pcosAge.concept.uuid]: 24 });
+    const no = openedView(woman(screening({ "PS PCOS diagnosed": "No" }), assessment), "assessment");
+    expect(isVisible(no.statuses, pcosAge)).toBe(false);
+    expect(no.answers[pcosAge.concept.uuid]).toBeUndefined();
+    expect(no.kept[pcosAge.concept.uuid]).toBe(24);
+  });
+
+  it("starts a form never saved with the only hospital of the area filled in", () => {
+    expect(openedView(woman(screening({}), null), "assessment").answers[institution.concept.uuid]).toBe("h1");
+  });
+
+  it("is worked out once for each reading of the case, and again after a save", () => {
+    const w = woman(screening({}), assessment);
+    expect(openedView(w, "assessment")).toBe(openedView(w, "assessment"));
+    const later = withSaved(w, "assessment", { ...assessment, observations: { "PS Height cm": 160 } });
+    expect(openedView(later, "assessment").answers[height.concept.uuid]).toBe(160);
   });
 });

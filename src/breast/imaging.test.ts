@@ -124,6 +124,14 @@ describe("biopsyWait", () => {
     expect(biopsyPending({ "PS Biopsy status": "Not advised" }, review("Benign"))).toBe(false);
     expect(biopsyPending({}, {})).toBe(false);
   });
+
+  it("does not take a result left in a draft, under a status changed since, for the end of the wait", () => {
+    const left = { "PS Biopsy result": "Benign", "PS Imaging form status": "Draft" };
+    expect(biopsyWait(mammogram(left), review(SUSPICIOUS))).toBe("advised_in_review");
+    expect(biopsyWait(mammogram({ ...left, "PS Biopsy status": "Not advised" }), review(SUSPICIOUS))).toBe("advised_in_review");
+    expect(biopsyWait(mammogram({ ...left, "PS Biopsy status": "Result available" }), review(SUSPICIOUS))).toBeNull();
+    expect(biopsyWait(mammogram({ ...left, "PS Imaging form status": "Submitted" }), review(SUSPICIOUS))).toBeNull();
+  });
 });
 
 describe("recallAdvised", () => {
@@ -192,6 +200,14 @@ describe("groundTruth", () => {
 
   it("reads an answer a rule wrote as a list of one", () => {
     expect(groundTruth(mammogram({ "PS Mammogram BI-RADS": ["BI-RADS 5"] }))).toBe("High");
+  });
+
+  // A draft may still hold the results of a test that is no longer named (submit.ts): they decide nothing.
+  it("counts only the tests that were performed", () => {
+    const ultrasound = { "PS Imaging performed": "Ultrasound", "PS Ultrasound BI-RADS": "BI-RADS 2" };
+    expect(groundTruth({ ...mammogram({ "PS Mammogram BI-RADS": "BI-RADS 5", "PS Breast density": "D · extremely dense" }), ...ultrasound })).toBe("Low");
+    expect(groundTruth(mammogram({ "PS Ultrasound BI-RADS": "BI-RADS 5" }))).toBe("Low");
+    expect(groundTruth(mammogram({ "PS Mammogram BI-RADS": "BI-RADS 5", "PS Imaging performed": "Not performed" }))).toBe("Low");
   });
 });
 

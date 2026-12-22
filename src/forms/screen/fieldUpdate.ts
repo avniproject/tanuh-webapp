@@ -13,6 +13,8 @@ export type FieldUpdate = FieldValue | undefined | FieldChange;
 export const applyUpdate = (current: FieldValue | undefined, update: FieldUpdate): FieldValue | undefined =>
   typeof update === "function" ? update(current) : update;
 
+const rowsOf = (answers: Answers, groupUuid: string): Row[] => (answers[groupUuid] as Row[] | undefined) ?? [];
+
 const files = (current: FieldValue | undefined): string[] => (Array.isArray(current) ? current : []);
 
 /** Adds an uploaded file's stored link to a file answer. */
@@ -45,6 +47,15 @@ export function uploadingNote(count: number): string | null {
  * finishing together in rows of one group are both kept, as at the top of the form.
  */
 export function withRowChange(answers: Answers, groupUuid: string, index: number, conceptUuid: string, change: FieldUpdate): Answers {
-  const rows = (answers[groupUuid] as Row[] | undefined) ?? [];
+  const rows = rowsOf(answers, groupUuid);
   return { ...answers, [groupUuid]: rows.map((row, i) => (i === index ? { ...row, [conceptUuid]: applyUpdate(row[conceptUuid], change) } : row)) };
 }
+
+/** A group with one more record, still empty. */
+export const withNewRow = (answers: Answers, groupUuid: string): Answers => ({ ...answers, [groupUuid]: [...rowsOf(answers, groupUuid), {}] });
+
+/** A group without one of its records. The others stay whole, with what is hidden in them. */
+export const withoutRow = (answers: Answers, groupUuid: string, index: number): Answers => ({
+  ...answers,
+  [groupUuid]: rowsOf(answers, groupUuid).filter((_, i) => i !== index),
+});
