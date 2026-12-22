@@ -23,9 +23,7 @@ export async function loadBreastCases(scope: DraftScope): Promise<BreastCase[]> 
     riskAssessments,
     clinicianAssessments,
     keptDrafts(window.localStorage, scope),
-    // An org that does not have the imaging visit type yet must not have other visits read as imaging:
-    // Avni answers a visit type it does not know with visits of every type.
-    imagingVisits.filter((v) => v["Encounter type"] === BREAST_VISITS.imaging.name),
+    imagingVisits,
   );
   // PE-317: a user sees the women referred to the hospitals in her own area, and no others. If her
   // area cannot be read the load fails, so that nothing outside it is shown by mistake.

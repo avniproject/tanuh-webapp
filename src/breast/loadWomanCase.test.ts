@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // A fake Avni: one woman's visits, her forms and a catchment of one hospital.
-const { server } = vi.hoisted(() => ({ server: { visits: [] as Record<string, unknown>[], forms: new Map<string, unknown>() } }));
+const { server } = vi.hoisted(() => ({ server: { visits: [] as Record<string, unknown>[], forms: new Map<string, unknown>(), types: [] as string[] } }));
 vi.mock("@/auth/httpClient", () => ({
   http: {
     get: async (url: string, options?: { params?: Record<string, string> }) => {
@@ -19,7 +19,11 @@ vi.mock("@/auth/httpClient", () => ({
         };
       }
       if (url === "/web/addressLevelType") return { data: [] };
-      if (url.startsWith("/web/form/")) return { data: server.forms.get(last) };
+      if (url === "/web/encounterType/v2") return { data: server.types.map((name) => ({ name, uuid: name })) };
+      if (url.startsWith("/web/form/")) {
+        if (!server.forms.has(last)) throw new Error("Request failed with status code 500");
+        return { data: server.forms.get(last) };
+      }
       if (url.startsWith("/api/subject/")) return { data: { ID: last, observations: {} } };
       if (url.startsWith("/api/encounter/")) return { data: server.visits.find((v) => v.ID === last) };
       if (url === "/api/encounters") {
@@ -39,6 +43,8 @@ import screeningForm from "@/forms/engine/__fixtures__/breast-cancer-screening-q
 import { allElements } from "@/forms/engine/formDef";
 import { evaluate } from "@/forms/engine/formState";
 import { isVisible } from "@/forms/engine/ruleRunner";
+import { bindEncounterCacheScope, clearEncounterCacheScope } from "@/api/encounters";
+import type { MeResponse } from "@/auth/authContext";
 import { BREAST_VISITS } from "./breastConcepts";
 import { loadWomanCase, registryOf, ruleSubject, rulesDate, visitsOf } from "./womanCase";
 
@@ -60,6 +66,23 @@ const referred = (caseId: string) => ({
   "PS Breast referral facility": { "Mammography Centre": "JSS Hospital", District: "Mysuru" },
 });
 const biopsyAdvised = { "PS Imaging performed": "Not performed", "PS Biopsy status": "Advised – not yet done" };
+
+beforeEach(() => {
+  server.types = Object.values(BREAST_VISITS).map((v) => v.name);
+});
+
+// LS020: at a site without the imaging visit every case failed with "Request failed with status code 500".
+describe("a case at a site that lacks one of the four visits", () => {
+  it("is not opened, and the visit that is missing is named", async () => {
+    clearEncounterCacheScope();
+    bindEncounterCacheScope({ organisationId: 1187, userUUID: "staging-user" } as MeResponse);
+    server.types = [BREAST_VISITS.screening.name, BREAST_VISITS.assessment.name, BREAST_VISITS.clinician.name];
+    server.visits = [visit("screening", "first", "11-01", referred("P1BCS001"))];
+    server.forms = new Map();
+    await expect(loadWomanCase("first")).rejects.toThrow('"Breast Imaging and Reports" is not set up in Avni for this organisation. Ask your administrator to add it.');
+    clearEncounterCacheScope();
+  });
+});
 
 describe("a case of a woman who was screened and referred again", () => {
   beforeEach(() => {

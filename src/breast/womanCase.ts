@@ -4,6 +4,7 @@ import { getCatchmentLocations, type CatchmentLocationNode } from "@/api/impl";
 import { http } from "@/auth/httpClient";
 import { getSubject } from "@/api/subjects";
 import type { EncounterApiResponse, SubjectApiResponse } from "@/api/types";
+import { visitTypes } from "@/api/visitTypes";
 import { ConceptRegistry, answersFromApi, type Answers, type ReadAnswers } from "@/forms/engine/answers";
 import { allElements, type ElementDef, type FormDef } from "@/forms/engine/formDef";
 import { evaluate, type FormView } from "@/forms/engine/formState";
@@ -87,11 +88,17 @@ export class OutsideArea extends Error {}
 export async function loadWomanCase(screeningUuid: string): Promise<WomanCase> {
   // Her area is read with the screening and before anything else of the woman's. If it cannot be
   // read the load fails, as the list's does, so that nothing outside it is shown by mistake.
-  const [screening, catchment] = await Promise.all([getEncounter(screeningUuid), getCatchmentLocations()]);
+  const [screening, catchment, types] = await Promise.all([getEncounter(screeningUuid), getCatchmentLocations(), visitTypes()]);
   if (screening["Encounter type"] !== BREAST_VISITS.screening.name) {
     throw new Error("This is not a Breast Cancer Screening.");
   }
   if (!referredInArea(screening.observations, catchment.nodes)) throw new OutsideArea();
+  const missing = KEYS.map((k) => BREAST_VISITS[k].name).filter((name) => !types.has(name));
+  if (missing.length) {
+    throw new Error(
+      `${missing.map((name) => `"${name}"`).join(" and ")} ${missing.length === 1 ? "is" : "are"} not set up in Avni for this organisation. Ask your administrator to add ${missing.length === 1 ? "it" : "them"}.`,
+    );
+  }
   // Her screenings are read next, and nothing else of hers until the check passes: a woman screened
   // again and referred elsewhere is the other hospital's case now (mayOpenCase).
   const subjectUuid = screening["Subject ID"];

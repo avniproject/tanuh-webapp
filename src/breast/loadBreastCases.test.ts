@@ -3,7 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // A fake Avni: visits by type, answered the way /api/encounters answers (changed strictly after `lastModifiedDateTime`
 // and before `now`, oldest change first, in pages), and a catchment of one hospital. No programme visits.
 const { server, idb } = vi.hoisted(() => ({
-  server: { visits: [] as Record<string, unknown>[], requests: [] as { url: string; type?: string; since?: string; size?: number }[], unknown: [] as string[] },
+  server: {
+    visits: [] as Record<string, unknown>[],
+    requests: [] as { url: string; type?: string; since?: string; size?: number }[],
+    types: [] as string[],
+    typesFail: false,
+  },
   idb: new Map<string, unknown>(),
 }));
 vi.mock("@/auth/httpClient", () => ({
@@ -22,13 +27,17 @@ vi.mock("@/auth/httpClient", () => ({
           },
         };
       }
+      if (url === "/web/encounterType/v2") {
+        if (server.typesFail) throw new Error("Request failed with status code 503");
+        return { data: server.types.map((name) => ({ name, uuid: name })) };
+      }
       if (url !== "/api/encounters") return { data: { content: [], totalElements: 0, totalPages: 0, pageSize: 100 } };
       const from = Date.parse(p.lastModifiedDateTime as string);
       const to = Date.parse(p.now as string);
       const lm = (v: Record<string, unknown>) => Date.parse((v.audit as Record<string, string>)["Last modified at"]);
       const hits = server.visits
         // A type Avni does not know is answered with visits of every type.
-        .filter((v) => (server.unknown.includes(p.encounterType as string) || v["Encounter type"] === p.encounterType) && lm(v) > from && lm(v) < to)
+        .filter((v) => (!server.types.includes(p.encounterType as string) || v["Encounter type"] === p.encounterType) && lm(v) > from && lm(v) < to)
         .sort((a, b) => lm(a) - lm(b));
       const size = Number(p.size);
       const page = Number(p.page);
@@ -103,14 +112,15 @@ const replace = (v: ReturnType<typeof visit>) => {
 const scope = { orgId: 1, userUuid: "u1" };
 const signIn = (userUUID: string) => bindEncounterCacheScope({ organisationId: 1, userUUID } as unknown as MeResponse);
 // The one-visit question "does this organisation have the imaging visit type?" is not a read of the list.
-const visitReads = () => server.requests.filter((r) => r.url === "/api/encounters" && r.size !== 1);
+const visitReads = () => server.requests.filter((r) => r.url === "/api/encounters");
 
 describe("the breast list, read from this browser's copy", () => {
   beforeEach(() => {
     idb.clear();
     server.visits = [];
     server.requests = [];
-    server.unknown = [];
+    server.types = Object.values(BREAST_VISITS).map((v) => v.name);
+    server.typesFail = false;
     vi.stubGlobal("window", { localStorage: { length: 0, key: () => null, getItem: () => null } });
     clearCatchmentCache();
     signIn("u1");
@@ -248,17 +258,39 @@ describe("the breast list, read from this browser's copy", () => {
     expect((await loadBreastCases(scope)).map((c) => c.caseId)).toEqual(["P1BCS001"]);
   });
 
-  it("reads and stores no imaging visits where Avni does not know the type, and asks only once", async () => {
+  const typeReads = () => server.requests.filter((r) => r.url === "/web/encounterType/v2");
+
+  it("reads and stores no visits of a type the organisation does not have, and asks for its types only once", async () => {
     clearEncounterCacheScope();
     signIn("staging-user"); // the answer is remembered per sign-in
-    server.unknown = [BREAST_VISITS.imaging.name];
+    server.types = [BREAST_VISITS.screening.name, BREAST_VISITS.assessment.name];
     server.visits = [visit("screening", "w1", 120, referredToJss("P1BCS001"))];
     const [only] = await loadBreastCases({ orgId: 1, userUuid: "staging-user" });
     expect([only.caseId, only.imaging]).toEqual(["P1BCS001", "not_started"]);
     invalidateEncounterSweeps();
     await loadBreastCases({ orgId: 1, userUuid: "staging-user" });
-    expect(visitReads().some((r) => r.type === BREAST_VISITS.imaging.name)).toBe(false);
-    expect(server.requests.filter((r) => r.size === 1)).toHaveLength(1);
+    expect(new Set(visitReads().map((r) => r.type))).toEqual(new Set(server.types));
+    expect(typeReads()).toHaveLength(1);
     expect([...idb.keys()].some((k) => k.includes(BREAST_VISITS.imaging.name))).toBe(false);
+  });
+
+  // Tanuh staging: every breast visit sits inside a programme, so asking for one visit answered with none, which read as yes.
+  it("does so where no visit of any type sits outside a programme", async () => {
+    clearEncounterCacheScope();
+    signIn("staging-user-2");
+    server.types = [BREAST_VISITS.screening.name, BREAST_VISITS.assessment.name, BREAST_VISITS.clinician.name];
+    server.visits = [];
+    expect(await loadBreastCases({ orgId: 1, userUuid: "staging-user-2" })).toEqual([]);
+    expect(visitReads().some((r) => r.type === BREAST_VISITS.imaging.name)).toBe(false);
+  });
+
+  it("fails when the types cannot be read, instead of showing every case without its imaging, and asks again on the next load", async () => {
+    clearEncounterCacheScope();
+    signIn("other-user");
+    server.visits = [visit("screening", "w1", 120, referredToJss("P1BCS001"))];
+    server.typesFail = true;
+    await expect(loadBreastCases({ orgId: 1, userUuid: "other-user" })).rejects.toThrow("503");
+    server.typesFail = false;
+    expect(await loadBreastCases({ orgId: 1, userUuid: "other-user" })).toHaveLength(1);
   });
 });
