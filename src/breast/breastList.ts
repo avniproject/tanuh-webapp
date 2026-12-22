@@ -12,7 +12,7 @@ import {
   type ClinicianFormKey,
 } from "./breastConcepts";
 import { codedAnswerName } from "@/constants/tanuhConcepts";
-import { biopsyPending, caseProgress, imagingRecorded, nextPending, type ProgressItem } from "./imaging";
+import { biopsyWait, caseProgress, imagingRecorded, nextPending, type BiopsyWait, type ProgressItem } from "./imaging";
 
 export type FormStatus = "not_started" | "draft" | "submitted";
 export type ReferralReason = "Red-flag symptom" | "AI high risk" | "FLW decision";
@@ -41,8 +41,8 @@ export interface BreastCase {
   imagingDraft: boolean;
   /** The clinician assessment has not been started and cannot be submitted yet: imaging results are not in. */
   clinicianWaitsForImaging: boolean;
-  /** A biopsy was advised or done and its result is not recorded. */
-  biopsyPending: boolean;
+  /** What the case waits for of a biopsy that was advised or done, or null: what Biopsy pending counts (imaging.ts). */
+  biopsyWait: BiopsyWait | null;
   /** Everything the case needs, in order, and the first of them still waited for. */
   progress: ProgressItem[];
   nextPending: ProgressItem | null;
@@ -127,11 +127,10 @@ export function savedStatus(visit: EncounterApiResponse, statusName: string): Fo
 }
 
 /** `keptHere`: an imaging form begun in this browser and not yet saved to Avni. */
-function imagingStatus(visit: EncounterApiResponse | null, keptHere = false): ImagingStatus {
+function imagingStatus(visit: EncounterApiResponse | null, keptHere: boolean, biopsy: BiopsyWait | null): ImagingStatus {
   if (!visit) return keptHere ? "draft" : "not_started";
-  const obs = visit.observations ?? {};
-  if (!imagingRecorded(obs)) return "results_pending";
-  if (biopsyPending(obs)) return "biopsy_pending";
+  if (!imagingRecorded(visit.observations ?? {})) return "results_pending";
+  if (biopsy) return "biopsy_pending";
   return savedStatus(visit, FORM_STATUS_OBS.imaging) === "draft" ? "draft" : "submitted";
 }
 
@@ -167,11 +166,14 @@ export function buildBreastCases(
       const imagingDraft = imagingVisit
         ? savedStatus(imagingVisit, FORM_STATUS_OBS.imaging) === "draft"
         : drafts.has(draftMark(s.ID, "imaging"));
+      const reviewObs = formVisitFor(s, clinicianAssessments)?.observations ?? {};
+      const biopsy = biopsyWait(imagingObs, reviewObs);
       const progress = caseProgress(
         { assessment, imaging: imagingDraft ? "draft" : imagingVisit ? "submitted" : "not_started", clinician },
         imagingObs,
+        reviewObs,
       );
-      const caseStatus = formVisitFor(s, clinicianAssessments)?.observations?.[CASE_OBS.status];
+      const caseStatus = reviewObs[CASE_OBS.status];
       return {
         screeningUuid: s.ID,
         subjectUuid: s["Subject ID"],
@@ -185,10 +187,10 @@ export function buildBreastCases(
         reason: reasonOf(obs),
         assessment,
         clinician,
-        imaging: imagingStatus(imagingVisit, drafts.has(draftMark(s.ID, "imaging"))),
+        imaging: imagingStatus(imagingVisit, drafts.has(draftMark(s.ID, "imaging")), biopsy),
         imagingDraft,
         clinicianWaitsForImaging: clinician === "not_started" && !imagingRecorded(imagingObs),
-        biopsyPending: biopsyPending(imagingObs),
+        biopsyWait: biopsy,
         progress,
         nextPending: nextPending(progress),
         completed: (Array.isArray(caseStatus) ? caseStatus[0] : caseStatus) === CASE_COMPLETED,
@@ -284,7 +286,7 @@ export const TILES: Record<CaseTab, Array<{ key: CaseTile; label: string }>> = {
 const MATCHES: Record<CaseTile, (c: BreastCase) => boolean> = {
   assessment: (c) => c.assessment !== "submitted",
   imaging: (c) => c.imaging === "not_started" || c.imaging === "results_pending" || c.imaging === "draft",
-  biopsy: (c) => c.biopsyPending,
+  biopsy: (c) => c.biopsyWait !== null,
   clinician: (c) => c.clinician !== "submitted",
   drafts: (c) => c.assessment === "draft" || c.clinician === "draft" || c.imagingDraft,
   high: (c) => c.risk === HIGH_RISK,

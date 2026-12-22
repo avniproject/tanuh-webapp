@@ -85,6 +85,12 @@ export const FORM_STATUS_OBS = {
 export const FORM_DRAFT = "Draft";
 export const FORM_SUBMITTED = "Submitted";
 
+// The clinician's own conclusion, on the Clinician review. Two of its answers say that something is still
+// to happen, a biopsy or a recall (imaging.ts, biopsyWait and recallAdvised).
+export const REVIEW_OBS = {
+  finalDiagnosis: "PS Final diagnosis",
+} as const;
+
 export const CASE_OBS = {
   status: "PS Case status",
   completedBy: "PS Case completed by",

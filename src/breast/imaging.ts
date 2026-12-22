@@ -1,6 +1,7 @@
 // PE-317: what the Imaging & reports step records, and the rules the case page and the list read
 // from it. The names mirror the "Breast Imaging and Reports" form of the bundle round that adds
 // it; the option texts are exact answer names, so casing or dash drift silently breaks a rule.
+import { FORM_DRAFT, FORM_STATUS_OBS, REVIEW_OBS } from "./breastConcepts";
 
 export const IMAGING_OBS = {
   performed: "PS Imaging performed",
@@ -67,12 +68,43 @@ export function imagingRecorded(obs: Observations): boolean {
   return (!hadMammogram(performed) || mammogramRecorded(obs)) && (!hadUltrasound(performed) || ultrasoundRecorded(obs));
 }
 
-/** A biopsy that was advised or done and whose result is not recorded yet. */
-export function biopsyPending(obs: Observations): boolean {
-  const status = answer(obs, IMAGING_OBS.biopsyStatus);
-  if (status === BIOPSY_STATUS.advised || status === BIOPSY_STATUS.awaited) return true;
-  return status === BIOPSY_STATUS.available && !answer(obs, IMAGING_OBS.biopsyResult);
+/** What a submitted review concludes; a draft concludes nothing yet. A review saved before forms kept a status is submitted. */
+const submittedDiagnosis = (review: Observations): string =>
+  answer(review, FORM_STATUS_OBS.clinician) === FORM_DRAFT ? "" : (answer(review, REVIEW_OBS.finalDiagnosis) ?? "");
+
+/** What is still awaited of a biopsy. */
+export type BiopsyWait = "to_be_done" | "result_awaited" | "result_to_enter" | "advised_in_review";
+
+/** The words after "Biopsy pending", on the list and on the case page. */
+export const BIOPSY_WAIT_WORDS: Record<BiopsyWait, string> = {
+  to_be_done: "to be done",
+  result_awaited: "result awaited",
+  result_to_enter: "result not entered",
+  advised_in_review: "to be done",
+};
+
+/**
+ * The one rule for a pending biopsy: what the case still waits for, or null. The Biopsy status in Imaging &
+ * reports decides. Where it is empty or says "Not advised", a submitted review whose final diagnosis advises
+ * a biopsy counts too (22 Dec 2026: such a case showed nothing pending and could be closed). A recorded
+ * result ends the wait, and so does any other status, such as one the form may get for a biopsy that will
+ * not happen.
+ */
+export function biopsyWait(imaging: Observations, review: Observations): BiopsyWait | null {
+  const status = answer(imaging, IMAGING_OBS.biopsyStatus);
+  if (status === BIOPSY_STATUS.advised) return "to_be_done";
+  if (status === BIOPSY_STATUS.awaited) return "result_awaited";
+  if (answer(imaging, IMAGING_OBS.biopsyResult)) return null;
+  if (status === BIOPSY_STATUS.available) return "result_to_enter";
+  if (status && status !== BIOPSY_STATUS.notAdvised) return null;
+  // Read by its words: the dash in the answer differs between sites.
+  return /biopsy advised/i.test(submittedDiagnosis(review)) ? "advised_in_review" : null;
 }
+
+export const biopsyPending = (imaging: Observations, review: Observations): boolean => biopsyWait(imaging, review) !== null;
+
+/** The final diagnosis asks the woman back. Nothing on the forms records that she came, so it stands until the diagnosis is changed. */
+export const recallAdvised = (review: Observations): boolean => /recall advised/i.test(submittedDiagnosis(review));
 
 const biradsNumber = (value: string | null): number | null => {
   const match = value?.match(/(\d)\s*$/);
@@ -105,12 +137,14 @@ const stepState = (status: StepStatus): ProgressState =>
   status === "submitted" ? "done" : status === "draft" ? "draft" : "pending";
 
 /**
- * The case progress panel: one item per thing the case needs, in the order it is done. Imaging
- * breaks into one item per test performed, and a biopsy appears only once one was advised.
+ * What the case needs, one item per thing, in the order it is done. Imaging breaks into one item per
+ * test performed. A biopsy and a recall appear only once advised, after the clinician review, which
+ * waits for neither.
  */
 export function caseProgress(
   steps: { assessment: StepStatus; imaging: StepStatus; clinician: StepStatus },
   imaging: Observations,
+  review: Observations,
 ): ProgressItem[] {
   const items: ProgressItem[] = [{ label: "Detailed assessment", state: stepState(steps.assessment) }];
   const performed = answer(imaging, IMAGING_OBS.performed);
@@ -128,16 +162,12 @@ export function caseProgress(
   }
   // Results saved in a draft are in, but the form is not finished: the case cannot be completed on it.
   if (performed && steps.imaging === "draft") items.push({ label: "Imaging & reports", state: "draft" });
-  const biopsy = answer(imaging, IMAGING_OBS.biopsyStatus);
-  if (biopsy && biopsy !== BIOPSY_STATUS.notAdvised) {
-    const waiting = biopsyPending(imaging);
-    items.push({
-      label: "Biopsy result",
-      state: waiting ? "pending" : "done",
-      note: !waiting ? undefined : biopsy === BIOPSY_STATUS.advised ? "advised – not yet done" : "done – result awaited",
-    });
-  }
   items.push({ label: "Clinician review", state: stepState(steps.clinician) });
+  const wait = biopsyWait(imaging, review);
+  const status = answer(imaging, IMAGING_OBS.biopsyStatus);
+  if (wait) items.push({ label: "Biopsy result", state: "pending", note: BIOPSY_WAIT_WORDS[wait] });
+  else if (status && status !== BIOPSY_STATUS.notAdvised) items.push({ label: "Biopsy result", state: "done" });
+  if (recallAdvised(review)) items.push({ label: "Recall visit", state: "pending", note: "advised in the final diagnosis" });
   return items;
 }
 

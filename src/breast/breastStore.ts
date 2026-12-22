@@ -1,25 +1,26 @@
 import { getCachedEncounters, keepAnswers, type CachedEncounter, type StoreShape } from "@/api/encounters";
 import type { EncounterApiResponse } from "@/api/types";
-import { BREAST_OBS, CASE_OBS, FORM_STATUS_OBS } from "./breastConcepts";
+import { BREAST_OBS, CASE_OBS, FORM_STATUS_OBS, REVIEW_OBS } from "./breastConcepts";
 import { IMAGING_OBS } from "./imaging";
 
 /**
  * The answers the breast list reads, and all a stored breast visit keeps. The list names every answer it reads
- * through these four groups, so a new one is kept as soon as it joins a group; BREAST_STORE_SCHEMA then goes up by
+ * through these five groups, so a new one is kept as soon as it joins a group; BREAST_STORE_SCHEMA then goes up by
  * one, so the visits stored before it are read again.
  */
 export const BREAST_LIST_ANSWERS: readonly string[] = [
   ...new Set([
     ...Object.values(BREAST_OBS),
     ...Object.values(FORM_STATUS_OBS),
+    ...Object.values(REVIEW_OBS),
     ...Object.values(CASE_OBS),
     ...Object.values(IMAGING_OBS),
   ]),
 ];
 
-// The format of the breast visits' stored copy. 1: the first, 21 Dec 2026. A new number reads every type again from
-// the start, once, in each browser.
-export const BREAST_STORE_SCHEMA = 1;
+// The format of the breast visits' stored copy. A new number reads every type again from the start, once, in each
+// browser. 1: the first, 21 Dec 2026. 2: a build that reached no site. 3: the final diagnosis is kept too.
+export const BREAST_STORE_SCHEMA = 3;
 
 export const trimBreastVisit = (e: EncounterApiResponse): CachedEncounter => keepAnswers(e, BREAST_LIST_ANSWERS);
 

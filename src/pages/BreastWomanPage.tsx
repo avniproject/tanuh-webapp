@@ -138,7 +138,9 @@ export function BreastWomanPage() {
         openedOn.current = screeningUuid;
         const copyOf = (k: ClinicianFormKey) => loadDraft(window.localStorage, scope, screeningUuid, k);
         const statuses = formStatuses(w.submitted, (k) => !!copyOf(k));
-        setStep(openingStep(statuses, w.submitted.imaging?.observations ?? {}, unsavedFormOf(w.submitted, copyOf)));
+        setStep(
+          openingStep(statuses, w.submitted.imaging?.observations ?? {}, w.submitted.clinician?.observations ?? {}, unsavedFormOf(w.submitted, copyOf)),
+        );
       })
       .catch(
         (e: unknown) =>
@@ -222,21 +224,22 @@ export function BreastWomanPage() {
   const statuses = formStatuses(woman.submitted, (k) => !!draftSaved[k] || !!loadDraft(window.localStorage, scope, screeningUuid, k));
   const statusOf = (formKey: ClinicianFormKey): FormStatus => statuses[formKey];
   const imagingObs = woman.submitted.imaging?.observations ?? {};
+  const clinicianObs = woman.submitted.clinician?.observations ?? {};
   const imagingIn = imagingRecorded(imagingObs);
   // Who saved what, and when, is in the audit log at the foot of the page; a step says only where it stands.
   const stepLine = (formKey: ClinicianFormKey): string => {
     const s = statusOf(formKey);
     // A pending biopsy is the one thing still open that is not a step of its own.
-    if (s === "submitted") return formKey === "imaging" && biopsyPending(imagingObs) ? "Submitted · biopsy result pending" : "Submitted";
+    if (s === "submitted") return formKey === "imaging" && biopsyPending(imagingObs, clinicianObs) ? "Submitted · biopsy result pending" : "Submitted";
     if (s === "draft") return woman.submitted[formKey] ? "Draft" : "Draft · in this browser";
     return formKey === "clinician" && !imagingIn ? "After imaging results" : "Not started";
   };
   const progress = caseProgress(
     { assessment: statusOf("assessment"), imaging: statusOf("imaging"), clinician: statusOf("clinician") },
     imagingObs,
+    clinicianObs,
   );
   const stillPending = pendingItems(progress);
-  const clinicianObs = woman.submitted.clinician?.observations ?? {};
   const completed = clinicianObs[CASE_OBS.status] === CASE_COMPLETED;
   // Every step recorded and nothing pending: the case may be marked complete.
   const ready = !completed && stillPending === 0 && !!woman.submitted.clinician;
@@ -542,7 +545,7 @@ export function BreastWomanPage() {
         {steps.map((s, i) => {
           const on = step === s.key;
           // Green once done; the blue border still marks the step that is open.
-          const done = stepDone(s.key, statuses, imagingObs);
+          const done = stepDone(s.key, statuses, imagingObs, clinicianObs);
           return (
             <ButtonBase
               key={s.key}

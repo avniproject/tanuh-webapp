@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EncounterApiResponse } from "@/api/types";
 import { buildBreastCases, draftMark } from "./breastList";
-import { trimBreastVisit } from "./breastStore";
+import { BREAST_STORE_SCHEMA, trimBreastVisit } from "./breastStore";
 
 const day = (d: number) => new Date(Date.UTC(2026, 11, d, 10)).toISOString();
 const visit = (ID: string, type: string, subject: string, on: number, observations: Record<string, unknown>): EncounterApiResponse =>
@@ -48,12 +48,19 @@ const imaging = [
     "PS Imaging performed": "Mammogram",
     "PS Mammogram BI-RADS": "BI-RADS 4",
     "PS Breast density": "C - heterogeneously dense",
-    "PS Biopsy status": "Done – result awaited",
+    "PS Biopsy status": "Not advised",
     "PS Imaging form status": "Submitted",
     "PS Mammogram report": "https://s3/report.pdf",
   }),
 ];
-const clinician = [visit("c1", "Breast Clinician Assessment", "w1", 5, { "PS Clinician form status": "Draft", "PS Case status": "Open" })];
+const clinician = [
+  visit("c1", "Breast Clinician Assessment", "w1", 5, {
+    "PS Clinician form status": "Submitted",
+    "PS Case status": "Open",
+    "PS Final diagnosis": "Suspicious – biopsy advised",
+    "PS Clinician case notes": "typed by the doctor",
+  }),
+];
 
 describe("the breast visits this browser keeps", () => {
   it("make the same list as the visits Avni answers with", () => {
@@ -72,5 +79,14 @@ describe("the breast visits this browser keeps", () => {
     expect(kept["Encounter date time"]).toBe(day(1));
     expect(kept.audit).toEqual({ "Created at": day(1), "Created by": "worker", "Last modified at": day(1) });
     expect(Object.keys(trimBreastVisit(imaging[0]).observations ?? {})).not.toContain("PS Mammogram report");
+  });
+
+  // Without it a biopsy that only the final diagnosis advises would not count on the list, though the case page shows it.
+  it("keep the final diagnosis, and are read again in a browser that stored them without it", () => {
+    const kept = trimBreastVisit(clinician[0]).observations ?? {};
+    expect(kept["PS Final diagnosis"]).toBe("Suspicious – biopsy advised");
+    expect(kept).not.toHaveProperty("PS Clinician case notes");
+    // 1 is the copy in browsers since 21 Dec 2026; 2 was a build that reached no site.
+    expect(BREAST_STORE_SCHEMA).toBe(3);
   });
 });

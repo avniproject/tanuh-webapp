@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { biopsyPending, caseProgress, groundTruth, imagingRecorded, nextPending, pendingItems } from "./imaging";
+import { biopsyPending, biopsyWait, caseProgress, groundTruth, imagingRecorded, nextPending, pendingItems, recallAdvised } from "./imaging";
 
 const mammogram = (extra: Record<string, unknown> = {}) => ({
   "PS Imaging performed": "Mammogram",
@@ -45,20 +45,66 @@ describe("imagingRecorded", () => {
   });
 });
 
-describe("biopsyPending", () => {
-  it("is pending while advised or awaited", () => {
-    expect(biopsyPending({ "PS Biopsy status": "Advised – not yet done" })).toBe(true);
-    expect(biopsyPending({ "PS Biopsy status": "Done – result awaited" })).toBe(true);
+// The answers of the live UAT forms, 22 Dec 2026.
+const SUSPICIOUS = "Suspicious – biopsy advised";
+const RECALL = "Incomplete – recall advised";
+const review = (diagnosis: string | null, extra: Record<string, unknown> = {}) => ({
+  "PS Clinician form status": "Submitted",
+  ...(diagnosis ? { "PS Final diagnosis": diagnosis } : {}),
+  ...extra,
+});
+
+describe("biopsyWait", () => {
+  const otherDiagnoses = [null, "No abnormality", "Benign", "Probably benign", "Cancer confirmed", RECALL];
+  // The Biopsy status in Imaging & reports, what is awaited by it alone, and what once the final diagnosis advises a biopsy.
+  const pairs: Array<[string, Record<string, unknown>, string | null, string | null]> = [
+    ["no status", {}, null, "advised_in_review"],
+    ["Not advised", { "PS Biopsy status": "Not advised" }, null, "advised_in_review"],
+    ["Advised – not yet done", { "PS Biopsy status": "Advised – not yet done" }, "to_be_done", "to_be_done"],
+    ["Done – result awaited", { "PS Biopsy status": "Done – result awaited" }, "result_awaited", "result_awaited"],
+    ["Result available, not entered", { "PS Biopsy status": "Result available" }, "result_to_enter", "result_to_enter"],
+    ["Result available, entered", { "PS Biopsy status": "Result available", "PS Biopsy result": "Benign" }, null, null],
+    // An answer the form may get later for a biopsy that will not happen: it ends the wait.
+    ["an answer not known here", { "PS Biopsy status": "Will not be done" }, null, null],
+  ];
+
+  it.each(pairs)("with %s, follows the status, whatever other diagnosis was given", (_, imaging, byStatus) => {
+    for (const diagnosis of otherDiagnoses) expect([diagnosis, biopsyWait(imaging, review(diagnosis))]).toEqual([diagnosis, byStatus]);
   });
 
-  it("is pending when the result is said to be available but is not recorded", () => {
-    expect(biopsyPending({ "PS Biopsy status": "Result available" })).toBe(true);
-    expect(biopsyPending({ "PS Biopsy status": "Result available", "PS Biopsy result": "Benign" })).toBe(false);
+  it.each(pairs)("with %s, counts a final diagnosis that advises a biopsy", (_, imaging, _byStatus, withDiagnosis) => {
+    expect(biopsyWait(imaging, review(SUSPICIOUS))).toBe(withDiagnosis);
   });
 
-  it("is not pending when not advised or not answered", () => {
-    expect(biopsyPending({ "PS Biopsy status": "Not advised" })).toBe(false);
-    expect(biopsyPending({})).toBe(false);
+  it("ends once a result is recorded, even with the status left at Not advised", () => {
+    expect(biopsyWait({ "PS Biopsy status": "Not advised", "PS Biopsy result": "Benign" }, review(SUSPICIOUS))).toBeNull();
+  });
+
+  it("takes the diagnosis only from a submitted review", () => {
+    expect(biopsyWait({}, review(SUSPICIOUS, { "PS Clinician form status": "Draft" }))).toBeNull();
+    // Saved before the app recorded a status: submitted.
+    expect(biopsyWait({}, { "PS Final diagnosis": SUSPICIOUS })).toBe("advised_in_review");
+  });
+
+  it("reads the diagnosis by its words, however a site writes the dash, and as a list of one", () => {
+    expect(biopsyWait({}, review("Suspicious - biopsy advised"))).toBe("advised_in_review");
+    expect(biopsyWait({}, { "PS Final diagnosis": [SUSPICIOUS] })).toBe("advised_in_review");
+  });
+
+  it("is what biopsyPending answers yes or no to", () => {
+    expect(biopsyPending({ "PS Biopsy status": "Not advised" }, review(SUSPICIOUS))).toBe(true);
+    expect(biopsyPending({ "PS Biopsy status": "Not advised" }, review("Benign"))).toBe(false);
+    expect(biopsyPending({}, {})).toBe(false);
+  });
+});
+
+describe("recallAdvised", () => {
+  it("is true while a submitted review's final diagnosis advises a recall", () => {
+    expect(recallAdvised(review(RECALL))).toBe(true);
+    expect(recallAdvised(review("Incomplete - recall advised"))).toBe(true);
+    expect(recallAdvised(review(SUSPICIOUS))).toBe(false);
+    expect(recallAdvised(review(RECALL, { "PS Clinician form status": "Draft" }))).toBe(false);
+    expect(recallAdvised({})).toBe(false);
   });
 });
 
@@ -104,7 +150,7 @@ describe("groundTruth", () => {
 
 describe("caseProgress", () => {
   it("waits for imaging results when nothing is recorded", () => {
-    const items = caseProgress({ assessment: "submitted", imaging: "not_started", clinician: "not_started" }, {});
+    const items = caseProgress({ assessment: "submitted", imaging: "not_started", clinician: "not_started" }, {}, {});
     expect(items.map((i) => [i.label, i.state])).toEqual([
       ["Detailed assessment", "done"],
       ["Imaging results", "pending"],
@@ -114,13 +160,13 @@ describe("caseProgress", () => {
   });
 
   it("marks imaging as not required when it was not performed", () => {
-    const items = caseProgress(submitted, { "PS Imaging performed": "Not performed" });
+    const items = caseProgress(submitted, { "PS Imaging performed": "Not performed" }, {});
     expect(items[1]).toEqual({ label: "Imaging", state: "na", note: "not performed" });
     expect(pendingItems(items)).toBe(0);
   });
 
   it("lists one item per test performed", () => {
-    const items = caseProgress(submitted, mammogram({ "PS Imaging performed": "Mammogram and Ultrasound" }));
+    const items = caseProgress(submitted, mammogram({ "PS Imaging performed": "Mammogram and Ultrasound" }), {});
     expect(items.map((i) => [i.label, i.state])).toEqual([
       ["Detailed assessment", "done"],
       ["Mammogram results", "done"],
@@ -130,26 +176,26 @@ describe("caseProgress", () => {
   });
 
   it("shows a biopsy only once one was advised, and keeps the case open while it is awaited", () => {
-    expect(caseProgress(submitted, mammogram({ "PS Biopsy status": "Not advised" })).map((i) => i.label)).not.toContain(
+    expect(caseProgress(submitted, mammogram({ "PS Biopsy status": "Not advised" }), {}).map((i) => i.label)).not.toContain(
       "Biopsy result",
     );
-    const items = caseProgress(submitted, mammogram({ "PS Biopsy status": "Done – result awaited" }));
+    const items = caseProgress(submitted, mammogram({ "PS Biopsy status": "Done – result awaited" }), {});
     expect(items.find((i) => i.label === "Biopsy result")).toEqual({
       label: "Biopsy result",
       state: "pending",
-      note: "done – result awaited",
+      note: "result awaited",
     });
     expect(pendingItems(items)).toBe(1);
   });
 
   it("counts a draft as still pending", () => {
-    const items = caseProgress({ assessment: "draft", imaging: "submitted", clinician: "not_started" }, mammogram());
+    const items = caseProgress({ assessment: "draft", imaging: "submitted", clinician: "not_started" }, mammogram(), {});
     expect(pendingItems(items)).toBe(2);
     expect(nextPending(items)).toEqual({ label: "Detailed assessment", state: "draft" });
   });
 
   it("keeps the case open while Imaging & reports is a draft, even with its results in", () => {
-    const items = caseProgress({ assessment: "submitted", imaging: "draft", clinician: "submitted" }, mammogram());
+    const items = caseProgress({ assessment: "submitted", imaging: "draft", clinician: "submitted" }, mammogram(), {});
     expect(pendingItems(items)).toBe(1);
     expect(nextPending(items)).toEqual({ label: "Imaging & reports", state: "draft" });
   });
@@ -158,8 +204,33 @@ describe("caseProgress", () => {
     const items = caseProgress(
       submitted,
       mammogram({ "PS Biopsy status": "Result available", "PS Biopsy result": "Benign" }),
+      {},
     );
     expect(pendingItems(items)).toBe(0);
     expect(nextPending(items)).toBeNull();
+  });
+
+  it("keeps the case open when the final diagnosis advises a biopsy that Imaging & reports does not record", () => {
+    const items = caseProgress(submitted, mammogram({ "PS Biopsy status": "Not advised" }), review(SUSPICIOUS));
+    expect(nextPending(items)).toEqual({ label: "Biopsy result", state: "pending", note: "to be done" });
+    expect(pendingItems(items)).toBe(1);
+  });
+
+  it("keeps the case open while the final diagnosis advises a recall, as an item of its own", () => {
+    const items = caseProgress(submitted, mammogram({ "PS Biopsy status": "Not advised" }), review(RECALL));
+    expect(items.map((i) => i.label)).not.toContain("Biopsy result");
+    expect(nextPending(items)).toEqual({ label: "Recall visit", state: "pending", note: "advised in the final diagnosis" });
+    expect(pendingItems(items)).toBe(1);
+  });
+
+  // The clinician review does not wait for a biopsy, so it is the next step while the result is awaited.
+  it("names the clinician review before an awaited biopsy result", () => {
+    const awaited = mammogram({ "PS Biopsy status": "Advised – not yet done" });
+    for (const clinician of ["not_started", "draft"] as const) {
+      const items = caseProgress({ assessment: "submitted", imaging: "submitted", clinician }, awaited, {});
+      expect(nextPending(items)?.label).toBe("Clinician review");
+      expect(pendingItems(items)).toBe(2);
+    }
+    expect(nextPending(caseProgress(submitted, awaited, {}))?.label).toBe("Biopsy result");
   });
 });

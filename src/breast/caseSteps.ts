@@ -4,7 +4,7 @@ import type { EncounterApiResponse } from "@/api/types";
 import { CLINICIAN_FORM_KEYS, FORM_STATUS_OBS, type ClinicianFormKey } from "./breastConcepts";
 import { savedStatus, type FormStatus } from "./breastList";
 import { restorableDraft, type Draft } from "./drafts";
-import { biopsyPending, imagingRecorded, type Observations } from "./imaging";
+import { biopsyPending, imagingRecorded, recallAdvised, type Observations } from "./imaging";
 
 /** The case page's steps: the field worker's screening, then the three clinician forms. */
 export type CaseStep = "responses" | ClinicianFormKey;
@@ -32,27 +32,29 @@ export function unsavedFormOf(submitted: SavedForms, copyOf: (form: ClinicianFor
 /**
  * The step a case opens on: where its work stands (workbook row 25). A form left part-done opens
  * first, then the first form still to submit. Imaging & reports stays open until its results are in;
- * after the clinician review, it is opened again only for an awaited biopsy result. A case nobody has
- * worked on opens at the screening, which the clinician reads first.
+ * after the clinician review, it is opened again only for a pending biopsy, whose status and result are
+ * recorded there. A case nobody has worked on opens at the screening, which the clinician reads first.
  */
-export function openingStep(statuses: FormStatuses, imaging: Observations, unsaved: ClinicianFormKey | null): CaseStep {
+export function openingStep(statuses: FormStatuses, imaging: Observations, review: Observations, unsaved: ClinicianFormKey | null): CaseStep {
   const partDone = CLINICIAN_FORM_KEYS.find((k) => statuses[k] === "draft" || k === unsaved);
   if (partDone) return partDone;
   if (CLINICIAN_FORM_KEYS.every((k) => statuses[k] === "not_started")) return "responses";
   if (statuses.assessment !== "submitted") return "assessment";
   if (statuses.imaging !== "submitted" || !imagingRecorded(imaging)) return "imaging";
   if (statuses.clinician !== "submitted") return "clinician";
-  return biopsyPending(imaging) ? "imaging" : "clinician";
+  return biopsyPending(imaging, review) ? "imaging" : "clinician";
 }
 
 /**
  * Whether a step card shows as done (workbook row 26). The screening was finished on the phone. A
- * form is done once submitted; Imaging & reports only once nothing more is awaited on it.
+ * form is done once submitted; Imaging & reports only once nothing more is awaited on it, and the
+ * clinician review only while it asks for no recall.
  */
-export function stepDone(step: CaseStep, statuses: FormStatuses, imaging: Observations): boolean {
+export function stepDone(step: CaseStep, statuses: FormStatuses, imaging: Observations, review: Observations): boolean {
   if (step === "responses") return true;
   if (statuses[step] !== "submitted") return false;
-  return step !== "imaging" || (imagingRecorded(imaging) && !biopsyPending(imaging));
+  if (step === "imaging") return imagingRecorded(imaging) && !biopsyPending(imaging, review);
+  return step !== "clinician" || !recallAdvised(review);
 }
 
 /** A submitted form offers Update only once an answer differs from what was submitted (workbook row 27). */

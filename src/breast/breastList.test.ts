@@ -64,7 +64,7 @@ describe("buildBreastCases", () => {
         imaging: "not_started",
         imagingDraft: false,
         clinicianWaitsForImaging: true,
-        biopsyPending: false,
+        biopsyWait: null,
         progress: [
           { label: "Detailed assessment", state: "pending" },
           { label: "Imaging results", state: "pending", note: "not yet recorded" },
@@ -221,6 +221,33 @@ describe("imaging, drafts kept in Avni, and completion", () => {
     ];
     expect(tileCount(cases, "biopsy")).toBe(3);
     expect(filterCases(cases, "biopsy", "")).toHaveLength(3);
+  });
+
+  // A test case on UAT, 22 Dec 2026: Biopsy status "Not advised", final diagnosis "Suspicious – biopsy advised".
+  it("counts a biopsy that only the final diagnosis advises, until its result is recorded", () => {
+    const suspicious = { "PS Clinician form status": "Submitted", "PS Final diagnosis": "Suspicious – biopsy advised" };
+    const advised = one({ ...mammogram, "PS Biopsy status": "Not advised" }, suspicious);
+    expect(tileCount([advised], "biopsy")).toBe(1);
+    expect(advised.biopsyWait).toBe("advised_in_review");
+    expect(advised.imaging).toBe("biopsy_pending");
+    expect(advised.nextPending?.label).toBe("Biopsy result");
+
+    const settled = one({ ...mammogram, "PS Biopsy status": "Result available", "PS Biopsy result": "Benign" }, suspicious);
+    expect(tileCount([settled], "biopsy")).toBe(0);
+    expect(settled.nextPending).toBeNull();
+  });
+
+  it("keeps a recall pending without counting it under Biopsy pending", () => {
+    const recall = one({ ...mammogram, "PS Biopsy status": "Not advised" }, { "PS Final diagnosis": "Incomplete – recall advised" });
+    expect(recall.nextPending?.label).toBe("Recall visit");
+    expect(tileCount([recall], "biopsy")).toBe(0);
+    expect(recall.imaging).toBe("submitted");
+  });
+
+  it("names the clinician review before an awaited biopsy result", () => {
+    const awaited = { ...mammogram, "PS Biopsy status": "Advised – not yet done" };
+    expect(one(awaited).nextPending?.label).toBe("Clinician review");
+    expect(one(awaited, { "PS Clinician form status": "Draft" }).nextPending?.label).toBe("Clinician review");
   });
 
   it("counts a saved imaging draft under Imaging pending, as the case page does", () => {

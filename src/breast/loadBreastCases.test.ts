@@ -182,16 +182,27 @@ describe("the breast list, read from this browser's copy", () => {
     const s1 = visit("screening", "w1", 120, referredToJss("P1BCS001"));
     const i1 = visit("imaging", "w1", 60, { "PS Imaging performed": "Not performed", "PS Imaging form status": "Submitted" });
     server.visits = [s1, i1];
-    expect((await loadBreastCases(scope))[0].biopsyPending).toBe(false);
+    expect((await loadBreastCases(scope))[0].biopsyWait).toBeNull();
 
     const advised = changed(i1, { observations: { ...i1.observations, "PS Biopsy status": "Advised – not yet done" } });
     replace(advised);
     invalidateEncounterSweeps();
-    expect((await loadBreastCases(scope))[0].biopsyPending).toBe(true);
+    expect((await loadBreastCases(scope))[0].biopsyWait).toBe("to_be_done");
 
     replace(changed(advised, { observations: { ...advised.observations, "PS Biopsy status": "Result available", "PS Biopsy result": "Benign" } }));
     invalidateEncounterSweeps();
-    expect((await loadBreastCases(scope))[0].biopsyPending).toBe(false);
+    expect((await loadBreastCases(scope))[0].biopsyWait).toBeNull();
+  });
+
+  it("counts a biopsy the final diagnosis advises, from the copy as from Avni", async () => {
+    server.visits = [
+      visit("screening", "w1", 120, referredToJss("P1BCS001")),
+      visit("imaging", "w1", 60, { "PS Imaging performed": "Not performed", "PS Biopsy status": "Not advised", "PS Imaging form status": "Submitted" }),
+      visit("clinician", "w1", 50, { "PS Clinician form status": "Submitted", "PS Final diagnosis": "Suspicious – biopsy advised" }),
+    ];
+    expect((await loadBreastCases(scope))[0].biopsyWait).toBe("advised_in_review");
+    invalidateEncounterSweeps();
+    expect((await loadBreastCases(scope))[0].biopsyWait).toBe("advised_in_review");
   });
 
   it("reads nothing again within a minute of a load, unless something was saved", async () => {
