@@ -5,6 +5,7 @@ import {
   BREAST_VISITS,
   CLINICIAN_FORM_KEYS,
   FORM_DRAFT,
+  FORM_REFERENCE,
   FORM_STATUS_OBS,
   HIGH_RISK,
   LOW_RISK,
@@ -16,6 +17,15 @@ import { biopsyWait, caseComplete, caseProgress, imagingRecorded, nextPending, t
 
 export type FormStatus = "not_started" | "draft" | "submitted";
 export type ReferralReason = "Red-flag symptom" | "AI high risk" | "FLW decision";
+
+/** An earlier case of a woman who was referred again since, still waiting for a biopsy. */
+export interface EarlierCase {
+  screeningUuid: string;
+  caseId: string | null;
+  wait: BiopsyWait;
+  /** Where that case was referred, as BreastCase.facilityPath: it is named only to users of that area. */
+  facilityPath: Record<string, string> | null;
+}
 
 /** One referred woman: her newest referring screening and where the two clinician forms stand. */
 export interface BreastCase {
@@ -48,6 +58,8 @@ export interface BreastCase {
   nextPending: ProgressItem | null;
   /** Submitted forms with changes kept in this browser and not sent with Update: the list would show nothing of them otherwise. */
   unsent: ClinicianFormKey[];
+  /** The list has one row per woman, from her newest referral; a biopsy still awaited on the case before it is kept in sight here. */
+  earlierBiopsy: EarlierCase | null;
   /** Someone pressed "Mark case complete", and no biopsy or recall is pending since. */
   completed: boolean;
 }
@@ -99,13 +111,54 @@ function reasonOf(obs: Record<string, unknown>): ReferralReason {
   return "FLW decision";
 }
 
-/** The form visit that answers a screening: the newest one of that woman completed at or after it. */
-export function formVisitFor(screening: EncounterApiResponse, visits: EncounterApiResponse[]): EncounterApiResponse | null {
-  const at = screening["Encounter date time"]!;
-  const hits = visits
-    .filter((v) => v["Subject ID"] === screening["Subject ID"] && done(v) && v["Encounter date time"]! >= at)
-    .sort((a, b) => b["Encounter date time"]!.localeCompare(a["Encounter date time"]!));
-  return hits[0] ?? null;
+/**
+ * The form visit that answers a screening: the newest completed one that belongs to it. A form names its screening in
+ * its External ID (submit.ts), and then goes by that alone, so a corrected screening date loses nothing. One without
+ * such a reference, saved before a booked visit was given one, goes by its date: from the screening `until` her next
+ * referral, which starts another case (nextReferralAt).
+ */
+export function formVisitFor(screening: EncounterApiResponse, visits: EncounterApiResponse[], until: string | null): EncounterApiResponse | null {
+  const from = screening["Encounter date time"]!;
+  const belongs = (v: EncounterApiResponse): boolean => {
+    const named = v["External ID"]?.match(FORM_REFERENCE)?.[1];
+    if (named) return named === screening.ID || named.startsWith(`${screening.ID}-`);
+    const at = v["Encounter date time"]!;
+    return at >= from && (until === null || at < until);
+  };
+  return visits.filter((v) => v["Subject ID"] === screening["Subject ID"] && done(v) && belongs(v)).reduce<EncounterApiResponse | null>(newer, null);
+}
+
+const newer = (a: EncounterApiResponse | null, b: EncounterApiResponse): EncounterApiResponse =>
+  a && a["Encounter date time"]! >= b["Encounter date time"]! ? a : b;
+
+/** A screening the list can show: completed, not voided, and a referral. Each one is a case. */
+const refers = (s: EncounterApiResponse): boolean => done(s) && referredForCare(s.observations);
+
+/** Her referrals, oldest first. */
+const referralsOf = (subjectUuid: string, screenings: readonly EncounterApiResponse[]): EncounterApiResponse[] =>
+  screenings
+    .filter((s) => s["Subject ID"] === subjectUuid && refers(s))
+    .sort((a, b) => a["Encounter date time"]!.localeCompare(b["Encounter date time"]!));
+
+/** When her next case begins: the date of her first referral after this screening, or null for her newest. */
+export const nextReferralAt = (screening: EncounterApiResponse, screenings: readonly EncounterApiResponse[]): string | null =>
+  referralsOf(screening["Subject ID"], screenings).find((s) => s["Encounter date time"]! > screening["Encounter date time"]!)?.["Encounter date time"] ?? null;
+
+/** Her newest case before this one that still waits for a biopsy, or null. */
+export function earlierBiopsy(
+  screening: EncounterApiResponse,
+  screenings: readonly EncounterApiResponse[],
+  imagingVisits: EncounterApiResponse[],
+  reviews: EncounterApiResponse[],
+): EarlierCase | null {
+  const before = referralsOf(screening["Subject ID"], screenings).filter((s) => s["Encounter date time"]! < screening["Encounter date time"]!);
+  for (const s of before.reverse()) {
+    const answersIn = (visits: EncounterApiResponse[]) => formVisitFor(s, visits, nextReferralAt(s, screenings))?.observations ?? {};
+    const wait = biopsyWait(answersIn(imagingVisits), answersIn(reviews));
+    const obs = s.observations ?? {};
+    if (wait) return { screeningUuid: s.ID, caseId: text(obs[BREAST_OBS.encounterId]), wait, facilityPath: placePath(obs[BREAST_OBS.facility]) };
+  }
+  return null;
 }
 
 /** A saved form is a draft only when it says so; one saved before drafts were kept in Avni says nothing. */
@@ -123,9 +176,8 @@ function imagingStatus(visit: EncounterApiResponse | null, step: FormStatus, bio
 
 /**
  * The breast worklist: every woman by her newest completed screening that refers her, newest first
- * (a later screening that does not refer her does not take her off the list). A
- * form counts as submitted only when it was completed at or after that screening, so a woman
- * screened again starts afresh. `drafts` are the copies kept in this browser, by mark (drafts.ts, keptDrafts).
+ * (a later screening that does not refer her does not take her off the list). Each
+ * screening has its own forms (formVisitFor), so a woman referred again starts afresh. `drafts` are the copies kept in this browser, by mark (drafts.ts, keptDrafts).
  */
 export function buildBreastCases(
   screenings: EncounterApiResponse[],
@@ -134,21 +186,19 @@ export function buildBreastCases(
   drafts: ReadonlyMap<string, Draft>,
   imagingVisits: EncounterApiResponse[] = [],
 ): BreastCase[] {
-  const newest = new Map<string, EncounterApiResponse>();
-  for (const s of screenings) {
-    if (!done(s) || !referredForCare(s.observations)) continue;
-    const current = newest.get(s["Subject ID"]);
-    if (!current || s["Encounter date time"]! > current["Encounter date time"]!) newest.set(s["Subject ID"], s);
-  }
-  return [...newest.values()]
+  // Each woman's own visits, so that a long list is not searched through again for every row.
+  const [hers, ...forms] = [screenings.filter(refers), riskAssessments, imagingVisits, clinicianAssessments].map(bySubject);
+  return [...hers.values()]
+    .map((referrals) => referrals.reduce<EncounterApiResponse | null>(newer, null)!)
     .sort((a, b) => b["Encounter date time"]!.localeCompare(a["Encounter date time"]!))
     .map((s) => {
+      const [assessments, imaging, reviews] = forms.map((visits) => visits.get(s["Subject ID"]) ?? []);
       const obs = s.observations ?? {};
       const age = obs[BREAST_OBS.age];
       const saved: Record<ClinicianFormKey, EncounterApiResponse | null> = {
-        assessment: formVisitFor(s, riskAssessments),
-        imaging: formVisitFor(s, imagingVisits),
-        clinician: formVisitFor(s, clinicianAssessments),
+        assessment: formVisitFor(s, assessments, null),
+        imaging: formVisitFor(s, imaging, null),
+        clinician: formVisitFor(s, reviews, null),
       };
       // A copy here counts while the case page would bring it back, and no longer.
       const keptHere = (k: ClinicianFormKey): boolean =>
@@ -184,9 +234,20 @@ export function buildBreastCases(
         progress,
         nextPending: nextPending(progress),
         unsent: CLINICIAN_FORM_KEYS.filter((k) => steps[k] === "submitted" && keptHere(k)),
+        earlierBiopsy: earlierBiopsy(s, hers.get(s["Subject ID"])!, imaging, reviews),
         completed: caseComplete(imagingObs, reviewObs),
       };
     });
+}
+
+function bySubject(visits: EncounterApiResponse[]): Map<string, EncounterApiResponse[]> {
+  const out = new Map<string, EncounterApiResponse[]>();
+  for (const v of visits) {
+    const list = out.get(v["Subject ID"]);
+    if (list) list.push(v);
+    else out.set(v["Subject ID"], [v]);
+  }
+  return out;
 }
 
 /** A picked place as {type: name}, or null for anything else (a typed name, nothing). */
@@ -200,26 +261,28 @@ function placePath(value: unknown): Record<string, string> | null {
  * The cases a user may see: those referred to a hospital in her own area. The referral matches a
  * place of her area by its kind and name, and by every parent both name (its district, its state),
  * so two hospitals of one name in different districts are told apart. A woman referred to a hospital
- * typed in by hand, or to none, belongs to no one's area and is listed for no one here.
+ * typed in by hand, or to none, belongs to no one's area and is listed for no one here. An earlier
+ * case of hers referred outside the area is not named either.
  */
 export function inFacilities(cases: BreastCase[], nodes: readonly CatchmentLocationNode[]): BreastCase[] {
   const inArea = areaMatcher(nodes);
-  return cases.filter((c) => inArea(c.facilityPath));
+  return cases
+    .filter((c) => inArea(c.facilityPath))
+    .map((c) => (c.earlierBiopsy && !inArea(c.earlierBiopsy.facilityPath) ? { ...c, earlierBiopsy: null } : c));
 }
 
 /** Whether one screening's referral is to a place in the user's area: the case page's check, the list's rule. */
 export function referredInArea(screeningObservations: Record<string, unknown> | undefined, nodes: readonly CatchmentLocationNode[]): boolean {
-  return areaMatcher(nodes)(placePath(screeningObservations?.[BREAST_OBS.facility]));
+  return pathInArea(placePath(screeningObservations?.[BREAST_OBS.facility]), nodes);
 }
 
-/** A screening the list can show: completed, not voided, and a referral. */
-const refers = (s: EncounterApiResponse): boolean => done(s) && referredForCare(s.observations);
+export const pathInArea = (path: Record<string, string> | null, nodes: readonly CatchmentLocationNode[]): boolean => areaMatcher(nodes)(path);
 
 /**
  * Whether the case page may open for the screening in its address. The screening must be one the list
  * can show and be referred into the user's area; and so must the woman's newest referring screening,
- * which is the case the list shows for her. The page shows and saves her newest forms, so once she is
- * screened again and referred elsewhere, an older screening's address no longer opens.
+ * which is the case the list shows for her. Once she is screened again and referred elsewhere she is
+ * that hospital's patient, and an older screening's address no longer opens here.
  */
 export function mayOpenCase(
   opened: EncounterApiResponse,
@@ -258,8 +321,10 @@ function areaMatcher(nodes: readonly CatchmentLocationNode[]): (path: Record<str
 export const keptHospital = (saved: string | null, hospitals: readonly string[]): string | null =>
   saved && hospitals.includes(saved) ? saved : null;
 
-export const inTab = (cases: BreastCase[], tab: CaseTab): BreastCase[] =>
-  cases.filter((c) => (tab === "completed") === c.completed);
+/** Nothing is left to do for her: the case is complete, and no earlier one of hers waits for a biopsy. */
+const settled = (c: BreastCase): boolean => c.completed && !c.earlierBiopsy;
+
+export const inTab = (cases: BreastCase[], tab: CaseTab): BreastCase[] => cases.filter((c) => (tab === "completed") === settled(c));
 
 export const TAB_LABEL: Record<CaseTab, string> = { open: "Open cases", completed: "Completed cases" };
 /** Each tab's first tile, which filters nothing. */
@@ -283,7 +348,7 @@ export const TILES: Record<CaseTab, ReadonlyArray<{ key: CaseTile; label: string
 const MATCHES: Record<CaseTile, (c: BreastCase) => boolean> = {
   assessment: (c) => c.assessment !== "submitted",
   imaging: (c) => c.imaging === "not_started" || c.imaging === "results_pending" || c.imaging === "draft",
-  biopsy: (c) => c.biopsyWait !== null,
+  biopsy: (c) => c.biopsyWait !== null || c.earlierBiopsy !== null,
   clinician: (c) => c.clinician !== "submitted",
   drafts: (c) => c.assessment === "draft" || c.clinician === "draft" || c.imagingDraft || c.unsent.length > 0,
   high: (c) => c.risk === HIGH_RISK,
@@ -350,9 +415,10 @@ export function emptyList(all: BreastCase[], { tab, tile, hospital, search }: Li
 
 /** The "Next pending" column: what the case waits for, or that it is ready to be marked complete. */
 export function nextText(c: BreastCase): string {
-  if (c.completed) return "Completed";
+  if (settled(c)) return "Completed";
   if (c.nextPending) return c.nextPending.label;
-  return c.unsent.length ? "Changes not submitted" : "Nothing pending · ready to mark complete";
+  if (c.unsent.length) return "Changes not submitted";
+  return c.earlierBiopsy ? "Earlier case: biopsy result" : "Nothing pending · ready to mark complete";
 }
 
 /** The number beside the module's name: open cases in the user's hospitals. */

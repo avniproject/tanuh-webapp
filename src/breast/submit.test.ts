@@ -67,16 +67,22 @@ describe("buildSubmission", () => {
     });
   });
 
-  it("completes a visit that was booked as a partial update: its dates are left alone, it is numbered after earlier ones", () => {
+  it("completes a visit that was booked as a partial update: its dates are left alone, it is numbered after earlier ones, and it names its screening", () => {
     const booked = enc({ ID: "booked", "Earliest scheduled date": "2026-11-22T00:00:00.000Z", "Max scheduled date": "2026-11-29T00:00:00.000Z" });
     const earlier = enc({ ID: "old", "Encounter date time": "2026-10-01T00:00:00.000Z", observations: { "Encounter ID": "P4001BCL001" } });
     const sub = buildSubmission(input({ existing: booked, siblings: [earlier, booked] }));
     expect(sub).toMatchObject({ kind: "patch", uuid: "booked" });
     expect(sub.body).not.toHaveProperty("Earliest scheduled date");
     expect(sub.body).not.toHaveProperty("Max scheduled date");
-    expect(sub.body).not.toHaveProperty("External ID");
+    // With the visit's own id: Avni refuses a second visit with a reference it has already, a deleted one's included.
+    expect(sub.body["External ID"]).toBe("breast-clinician-scr-1-booked");
     expect(sub.body["Encounter date time"]).toBe(now.toISOString());
     expect(sub.body.observations["Encounter ID"]).toBe("P4001BCL002");
+  });
+
+  it("never changes a reference the visit already has", () => {
+    const own = enc({ ID: "done", "External ID": "breast-clinician-scr-1", "Encounter date time": "2026-11-21T09:00:00.000Z" });
+    expect(buildSubmission(input({ existing: own })).body).not.toHaveProperty("External ID");
   });
 
   it("updates a submitted visit in place, keeping its date and its Encounter ID", () => {

@@ -40,6 +40,14 @@ export const CLINICIAN_FORMS: Record<ClinicianFormKey, { title: string; submit: 
   clinician: { title: "Clinician review", submit: "Submit" },
 };
 
+/**
+ * What a clinician form's External ID in Avni begins with: the form and the screening it answers. A visit that was
+ * booked first carries its own ID after it, since Avni takes each External ID once.
+ */
+export const formReference = (form: ClinicianFormKey, screeningUuid: string): string => `breast-${form}-${screeningUuid}`;
+/** The part of such a reference that begins with the screening's ID. */
+export const FORM_REFERENCE = /^breast-(?:assessment|imaging|clinician)-(.+)$/;
+
 export const BREAST_OBS = {
   refer: "PS Refer for breast care",
   anySymptoms: "PS Any breast symptoms",

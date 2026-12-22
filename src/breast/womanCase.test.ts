@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EncounterApiResponse } from "@/api/types";
-import { changedSince, withFresh, withSaved, type WomanCase } from "./womanCase";
+import { bookedVisitFor, changedSince, withFresh, withSaved, type WomanCase } from "./womanCase";
 
 // Mark case complete reads the case again first: it must not complete a case a colleague has changed
 // since this page was opened (a biopsy marked as advised keeps the case open).
@@ -52,6 +52,8 @@ describe("withFresh", () => {
     submitted: { assessment: null, imaging: null, clinician: null },
     booked: { assessment: null, imaging: null, clinician: visit("b", "t1") },
     newerScreening: false,
+    nextReferralAt: null,
+    earlierBiopsy: null,
   } as unknown as WomanCase;
   const now = {
     forms: "the forms as read again",
@@ -59,6 +61,8 @@ describe("withFresh", () => {
     submitted: { assessment: visit("a", "t2"), imaging: visit("i", "t2"), clinician: visit("b", "t2") },
     booked: { assessment: null, imaging: null, clinician: null },
     newerScreening: true,
+    nextReferralAt: "2026-12-22T05:00:00.000Z",
+    earlierBiopsy: { screeningUuid: "s0" },
   } as unknown as WomanCase;
 
   it("takes in the other forms as Avni now holds them", () => {
@@ -67,6 +71,8 @@ describe("withFresh", () => {
     expect(fresh.submitted.assessment).toEqual(visit("a", "t2"));
     expect(fresh.visits.imaging).toEqual([visit("i", "t2")]);
     expect(fresh.newerScreening).toBe(true);
+    expect(fresh.nextReferralAt).toBe(now.nextReferralAt);
+    expect(fresh.earlierBiopsy).toEqual(now.earlierBiopsy);
   });
 
   it("leaves the form being filled in as it was opened, so saving it still notices a colleague's save", () => {
@@ -75,5 +81,21 @@ describe("withFresh", () => {
     expect(fresh.booked.clinician).toEqual(visit("b", "t1"));
     expect(fresh.visits.clinician).toEqual([visit("b", "t1")]);
     expect(fresh.forms).toBe(opened.forms);
+  });
+});
+
+describe("bookedVisitFor", () => {
+  const booked = (ID: string, earliest: string, over: Record<string, unknown> = {}) =>
+    ({ ID, "Encounter date time": null, "Cancel date time": null, "Earliest scheduled date": earliest, Voided: false, ...over }) as unknown as EncounterApiResponse;
+  const [older, newer] = [booked("older", "2026-11-20T00:00:00.000Z"), booked("newer", "2026-12-20T00:00:00.000Z")];
+
+  it("takes the open visit that was booked before her next referral, never one booked for the later case", () => {
+    expect(bookedVisitFor([newer, older], "2026-12-10T05:00:00.000Z")?.ID).toBe("older");
+    expect(bookedVisitFor([newer], "2026-12-10T05:00:00.000Z")).toBeNull();
+  });
+
+  it("takes any open visit for her newest case, and none that is done or cancelled", () => {
+    expect(bookedVisitFor([older], null)?.ID).toBe("older");
+    expect(bookedVisitFor([booked("x", "2026-11-20T00:00:00.000Z", { "Cancel date time": "2026-11-21T00:00:00.000Z" })], null)).toBeNull();
   });
 });

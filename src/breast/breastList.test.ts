@@ -6,6 +6,7 @@ import {
   buildBreastCases,
   emptyList,
   filterCases,
+  formVisitFor,
   inFacilities,
   inTab,
   keptHospital,
@@ -90,6 +91,7 @@ describe("buildBreastCases", () => {
         ],
         nextPending: { label: "Detailed assessment", state: "pending" },
         unsent: [],
+        earlierBiopsy: null,
         completed: false,
       },
     ]);
@@ -359,6 +361,107 @@ describe("imaging, drafts kept in Avni, and completion", () => {
     const s = screening("w1", 3);
     const old = visit("Breast Imaging and Reports", "w1", 30, mammogram);
     expect(build([s], [], [], none, [old])[0].imaging).toBe("not_started");
+  });
+});
+
+// 22 Dec 2026: a form belonged to a screening by its date alone. Screened and referred again, a woman's earlier case
+// lost its forms to the new one, and its pending biopsy left the list with it.
+describe("formVisitFor: the form that answers a screening", () => {
+  const s = screening("w1", 20);
+  const form = (daysAgo: number, reference: string | null = null, extra: Partial<EncounterApiResponse> = {}) =>
+    visit("Breast Imaging and Reports", "w1", daysAgo, {}, { "External ID": reference, ...extra });
+  const next = screening("w1", 10)["Encounter date time"]!;
+
+  it("goes by the screening the form names, whatever the dates: a corrected screening date loses no form", () => {
+    const before = form(25, `breast-imaging-${s.ID}`);
+    expect(formVisitFor(s, [before], null)).toBe(before);
+    const afterNext = form(5, `breast-imaging-${s.ID}`);
+    expect(formVisitFor(s, [afterNext], next)).toBe(afterNext);
+  });
+
+  it("knows the longer reference of a visit that was booked first", () => {
+    const review = form(15, `breast-clinician-${s.ID}-visit-1`);
+    expect(formVisitFor(s, [review], null)).toBe(review);
+  });
+
+  it("never takes a form that names another screening", () => {
+    expect(formVisitFor(s, [form(15, "breast-imaging-another"), form(14, `breast-imaging-${s.ID}9`)], null)).toBeNull();
+  });
+
+  it("takes a form with no such reference by its date, from this screening up to her next referral", () => {
+    const [early, own, late] = [form(21), form(15), form(9)];
+    expect(formVisitFor(s, [early, own, late], next)).toBe(own);
+    expect(formVisitFor(s, [early, own, late], null)).toBe(late);
+    expect(formVisitFor(s, [form(15, "ABC-123")], next)?.["External ID"]).toBe("ABC-123");
+  });
+
+  it("takes the newest of several, and no visit that is voided, only booked or another woman's", () => {
+    const [older, newer] = [form(15, `breast-imaging-${s.ID}`), form(12)];
+    expect(formVisitFor(s, [older, newer], next)).toBe(newer);
+    const others = [form(11, null, { Voided: true }), form(11, null, { "Encounter date time": null }), form(11, null, { "Subject ID": "w2" })];
+    expect(formVisitFor(s, [older, ...others], next)).toBe(older);
+  });
+});
+
+describe("a woman screened and referred again", () => {
+  const JSS = { "PS Breast referral facility": { "Mammography Centre": "JSS Hospital", District: "Mysuru" } };
+  const first = screening("w1", 40, referred({ ...JSS, "Encounter ID": "P4001BCS001" }));
+  const second = screening("w1", 5, referred({ ...JSS, "Encounter ID": "P4001BCS002" }));
+  const awaiting = { "PS Imaging performed": "Not performed", "PS Biopsy status": "Advised – not yet done" };
+  const settled = { ...awaiting, "PS Biopsy status": "Result available", "PS Biopsy result": "Benign" };
+  const imagingOf = (obs: Record<string, unknown>, daysAgo = 30) => visit("Breast Imaging and Reports", "w1", daysAgo, obs);
+  const caseWith = (imaging: EncounterApiResponse[], reviews: EncounterApiResponse[] = [], assessments: EncounterApiResponse[] = []) =>
+    build([first, second], assessments, reviews, none, imaging);
+  const done = [
+    [visit("Breast Clinician Assessment", "w1", 1, { "PS Case status": "Completed" })],
+    [visit("Breast Cancer Risk Assessment", "w1", 3)],
+  ] as const;
+
+  it("keeps one row, from the newest screening, which says that the earlier case waits for a biopsy", () => {
+    const cases = caseWith([imagingOf(awaiting)]);
+    expect(cases.map((c) => c.caseId)).toEqual(["P4001BCS002"]);
+    expect(cases[0].earlierBiopsy).toEqual({
+      screeningUuid: first.ID,
+      caseId: "P4001BCS001",
+      wait: "to_be_done",
+      facilityPath: { "Mammography Centre": "JSS Hospital", District: "Mysuru" },
+    });
+    expect(cases[0].imaging).toBe("not_started");
+    expect(tileCount(cases, "biopsy")).toBe(1);
+  });
+
+  it("says nothing once the earlier biopsy has a result, or none was advised", () => {
+    expect(caseWith([imagingOf(settled)])[0].earlierBiopsy).toBeNull();
+    expect(caseWith([])[0].earlierBiopsy).toBeNull();
+    expect(build([second], [], [], none, [imagingOf(awaiting)])[0].earlierBiopsy).toBeNull();
+  });
+
+  it("reads each case's own forms: a biopsy of the newer case is not the earlier one's", () => {
+    const [c] = caseWith([imagingOf(settled), imagingOf(awaiting, 2)]);
+    expect(c.biopsyWait).toBe("to_be_done");
+    expect(c.earlierBiopsy).toBeNull();
+  });
+
+  it("stays under Open cases while the earlier biopsy is awaited, even when the newer case is complete", () => {
+    const newer = { "PS Imaging performed": "Not performed" };
+    const waiting = caseWith([imagingOf(awaiting), imagingOf(newer, 2)], [...done[0]], [...done[1]]);
+    expect(waiting[0].completed).toBe(true);
+    expect(inTab(waiting, "open")).toHaveLength(1);
+    expect(inTab(waiting, "completed")).toHaveLength(0);
+    expect(nextText(waiting[0])).toBe("Earlier case: biopsy result");
+    const over = caseWith([imagingOf(settled), imagingOf(newer, 2)], [...done[0]], [...done[1]]);
+    expect(inTab(over, "completed")).toHaveLength(1);
+    expect(nextText(over[0])).toBe("Completed");
+  });
+
+  it("does not name an earlier case referred outside the user's area", () => {
+    const elsewhere = screening("w1", 40, referred({ "PS Breast referral facility": { "Mammography Centre": "KMCH", District: "Mysuru" } }));
+    const cases = build([elsewhere, second], [], [], none, [imagingOf(awaiting)]);
+    expect(cases[0].earlierBiopsy).not.toBeNull();
+    const node = (uuid: string, name: string, type: string, parentUuid: string | null) => ({ uuid, name, type, parentUuid });
+    const area = [node("d", "Mysuru", "District", null), node("m", "JSS Hospital", "Mammography Centre", "d")];
+    expect(inFacilities(cases, area)[0].earlierBiopsy).toBeNull();
+    expect(inFacilities(caseWith([imagingOf(awaiting)]), area)[0].earlierBiopsy?.caseId).toBe("P4001BCS001");
   });
 });
 

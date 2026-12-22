@@ -49,6 +49,7 @@ import {
   type CaseTile,
   type ListView,
 } from "@/breast/breastList";
+import { BIOPSY_WAIT_WORDS } from "@/breast/imaging";
 import { loadBreastCases } from "@/breast/loadBreastCases";
 import { ClinicianStatusPill, FormStatusPill, ImagingStatusPill, RiskPill, UnsentPill } from "@/breast/ui";
 import { useAsync } from "@/hooks/useAsync";
@@ -80,6 +81,16 @@ function readListState(key: string): ListView {
 }
 
 const screened = (c: BreastCase) => format(new Date(c.screenedOn), "dd MMM yyyy");
+
+/** Why a row counts under Biopsy pending when the biopsy belongs to her earlier case; that case opens from this one. */
+function EarlierBiopsy({ of: { earlierBiopsy } }: { of: BreastCase }) {
+  if (!earlierBiopsy) return null;
+  return (
+    <Typography variant="caption" color="text.secondary" component="div">
+      Earlier case{earlierBiopsy.caseId ? ` ${earlierBiopsy.caseId}` : ""}: biopsy {BIOPSY_WAIT_WORDS[earlierBiopsy.wait]}
+    </Typography>
+  );
+}
 
 /** One form's cell in the table: its status, and under it that changes to it were not submitted. */
 function FormCell({ unsent, children }: { unsent: boolean; children: ReactNode }) {
@@ -328,6 +339,7 @@ export function BreastListPage() {
                   <ClinicianStatusPill status={c.clinician} waitsForImaging={c.clinicianWaitsForImaging} />
                   {c.unsent.length > 0 && <UnsentPill />}
                 </Stack>
+                <EarlierBiopsy of={c} />
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
                   {nextText(c)}
                 </Typography>
@@ -372,6 +384,7 @@ export function BreastListPage() {
                     <TableCell>
                       <FormCell unsent={c.unsent.includes("imaging")}>
                         <ImagingStatusPill status={c.imaging} biopsy={c.biopsyWait} />
+                        <EarlierBiopsy of={c} />
                       </FormCell>
                     </TableCell>
                     <TableCell>

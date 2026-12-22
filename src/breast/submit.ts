@@ -14,7 +14,16 @@ import type { ElementDef, FormDef } from "@/forms/engine/formDef";
 import { allElements } from "@/forms/engine/formDef";
 import type { FormView } from "@/forms/engine/formState";
 import { isVisible, statusKey } from "@/forms/engine/ruleRunner";
-import { BREAST_VISITS, CASE_OBS, CASE_OPEN, FORM_DRAFT, FORM_STATUS_OBS, FORM_SUBMITTED, type ClinicianFormKey } from "./breastConcepts";
+import {
+  BREAST_VISITS,
+  CASE_OBS,
+  CASE_OPEN,
+  FORM_DRAFT,
+  FORM_STATUS_OBS,
+  FORM_SUBMITTED,
+  formReference,
+  type ClinicianFormKey,
+} from "./breastConcepts";
 import { savedStatus } from "./breastList";
 import { GROUND_TRUTH_INPUTS, IMAGING_OBS, followUpPending, groundTruth, imagingChanges, markedComplete, type Observations } from "./imaging";
 
@@ -154,7 +163,7 @@ export function buildSubmission(input: SubmitInput): Submission {
         "Subject ID": input.subject.ID,
         "Encounter date time": input.now.toISOString(),
         // The create is keyed on this, so a retry after a lost reply updates the same visit.
-        "External ID": `breast-${input.formKey}-${input.screening.ID}`,
+        "External ID": formReference(input.formKey, input.screening.ID),
         observations,
       },
     };
@@ -173,7 +182,13 @@ export function buildSubmission(input: SubmitInput): Submission {
   return {
     kind: "patch",
     uuid: existing.ID,
-    body: { "Encounter type": visit.name, "Encounter date time": submitted ?? input.now.toISOString(), observations },
+    body: {
+      "Encounter type": visit.name,
+      "Encounter date time": submitted ?? input.now.toISOString(),
+      // A visit booked first has no reference, so it is given one now: it says which of her screenings it answers.
+      ...(existing["External ID"] ? {} : { "External ID": `${formReference(input.formKey, input.screening.ID)}-${existing.ID}` }),
+      observations,
+    },
   };
 }
 

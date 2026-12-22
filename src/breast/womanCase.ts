@@ -9,7 +9,7 @@ import { allElements, type ElementDef, type FormDef } from "@/forms/engine/formD
 import type { EarlierVisit, Subject } from "@/forms/engine/ruleRunner";
 import type { PlaceOption } from "@/forms/screen/fields";
 import { BREAST_VISITS, CLINICIAN_FORM_KEYS, type ClinicianFormKey } from "./breastConcepts";
-import { formVisitFor, mayOpenCase, referredInArea } from "./breastList";
+import { earlierBiopsy, formVisitFor, mayOpenCase, nextReferralAt, pathInArea, referredInArea, type EarlierCase } from "./breastList";
 import { placesFor, type AddressLevelType } from "./places";
 
 type VisitKey = "screening" | ClinicianFormKey;
@@ -21,6 +21,10 @@ export interface WomanCase {
   visits: Record<VisitKey, EncounterApiResponse[]>;
   /** The saved visit of each clinician form that answers this screening, a draft or a submitted one, if there is one. */
   submitted: Record<ClinicianFormKey, EncounterApiResponse | null>;
+  /** When she was next referred, which began another case, or null: this case's forms stop there (breastList.ts, formVisitFor). */
+  nextReferralAt: string | null;
+  /** An earlier case of hers in the user's area that still waits for a biopsy. */
+  earlierBiopsy: EarlierCase | null;
   /** A visit of each clinician form that is booked and still open. */
   booked: Record<ClinicianFormKey, EncounterApiResponse | null>;
   /** She has been screened again since; the list shows that later screening. */
@@ -50,6 +54,10 @@ async function placeData(): Promise<PlaceData | null> {
     return null; // the form says the list could not be loaded; every other question still works
   }
 }
+
+/** The visit booked for a case and still open. For an earlier case, never one booked after her next referral. */
+export const bookedVisitFor = (visits: EncounterApiResponse[], until: string | null): EncounterApiResponse | null =>
+  visits.find((v) => isScheduled(v) && (until === null || v["Earliest scheduled date"]! < until)) ?? null;
 
 /** The case is referred to a hospital outside the user's area (or to none): it is not hers to open. */
 export class OutsideArea extends Error {}
@@ -85,14 +93,17 @@ export async function loadWomanCase(screeningUuid: string): Promise<WomanCase> {
   const visits = byKey(lists);
   const each = <T,>(of: (k: ClinicianFormKey) => T) =>
     Object.fromEntries(CLINICIAN_FORM_KEYS.map((k) => [k, of(k)])) as Record<ClinicianFormKey, T>;
-  const open = (list: EncounterApiResponse[]) => list.find(isScheduled) ?? null;
+  const until = nextReferralAt(screening, visits.screening);
+  const earlier = earlierBiopsy(screening, visits.screening, visits.imaging, visits.clinician);
   return {
     screening,
     subject,
     forms,
     visits,
-    submitted: each((k) => formVisitFor(screening, visits[k])),
-    booked: each((k) => open(visits[k])),
+    submitted: each((k) => formVisitFor(screening, visits[k], until)),
+    booked: each((k) => bookedVisitFor(visits[k], until)),
+    nextReferralAt: until,
+    earlierBiopsy: earlier && pathInArea(earlier.facilityPath, catchment.nodes) ? earlier : null,
     newerScreening: visits.screening.some(
       (s) => s["Encounter date time"] != null && s["Encounter date time"] > screening["Encounter date time"]!,
     ),
@@ -132,6 +143,8 @@ export function withFresh(opened: WomanCase, now: WomanCase, keep: ClinicianForm
     submitted: { ...now.submitted, [keep]: opened.submitted[keep] },
     booked: { ...now.booked, [keep]: opened.booked[keep] },
     newerScreening: now.newerScreening,
+    nextReferralAt: now.nextReferralAt,
+    earlierBiopsy: now.earlierBiopsy,
   };
 }
 
@@ -139,12 +152,16 @@ export function registryOf(woman: WomanCase): ConceptRegistry {
   return KEYS.reduce((r, k) => r.add(woman.forms[k]), new ConceptRegistry());
 }
 
-/** The woman as the form rules see her: who she is, and every completed breast visit with its answers. */
+/**
+ * The woman as the form rules see her: who she is, and her completed breast visits with their answers. Rules ask for
+ * "the latest answer in any visit", so on an earlier case the visits since her next referral are left out: a later
+ * screening's answers would hide questions here, and an update would then clear them.
+ */
 export function ruleSubject(woman: WomanCase, registry: ConceptRegistry): Subject {
   const obs = woman.subject.observations ?? {};
   const earlier: EarlierVisit[] = KEYS.flatMap((k) =>
     woman.visits[k]
-      .filter((v) => v["Encounter date time"] != null)
+      .filter((v) => v["Encounter date time"] != null && (woman.nextReferralAt === null || v["Encounter date time"] < woman.nextReferralAt))
       .map((v) => ({
         uuid: v.ID,
         encounterType: v["Encounter type"],

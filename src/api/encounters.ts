@@ -217,6 +217,7 @@ export async function submitEncounter(
 export interface PatchEncounterBody {
   "Encounter type": string;
   "Encounter date time"?: string;
+  "External ID"?: string;
   observations: Record<string, unknown>;
 }
 

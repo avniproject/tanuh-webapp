@@ -1,5 +1,5 @@
 import CheckIcon from "@mui/icons-material/Check";
-import { Alert, Box, ButtonBase, CircularProgress, Stack, Tooltip, Typography } from "@mui/material";
+import { Alert, Box, Button, ButtonBase, CircularProgress, Stack, Tooltip, Typography } from "@mui/material";
 import { format } from "date-fns";
 import { clearCatchmentCache } from "@/api/impl";
 import { SIGN_IN_ENDED, signInEnded } from "@/auth/signInEnded";
@@ -8,7 +8,7 @@ import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
 import { invalidateEncounterSweeps, isScheduled, listEncounters, patchEncounter, scheduleEncounter, submitEncounter } from "@/api/encounters";
 import { useAuth } from "@/auth/authContext";
 import { BackButton } from "@/components/BackButton";
-import { BREAST_HOME } from "@/auth/programmes";
+import { BREAST_HOME, breastSubjectPath } from "@/auth/programmes";
 import {
   BREAST_OBS,
   BREAST_VISITS,
@@ -25,7 +25,7 @@ import { caseNotes, formStatuses, openingStep, stepDone, stepLine, submitShown, 
 import { auditEntries } from "@/breast/audit";
 import { AuditLog } from "@/breast/AuditLog";
 import { CompleteDialog } from "@/breast/CompleteDialog";
-import { IMAGING_OBS, caseComplete, caseProgress, groundTruth, imagingRecorded, pendingItems, pendingNames } from "@/breast/imaging";
+import { BIOPSY_WAIT_WORDS, IMAGING_OBS, caseComplete, caseProgress, groundTruth, imagingRecorded, pendingItems, pendingNames } from "@/breast/imaging";
 import { deleteDraft, loadDraft, rebaseDraft, restorableDraft, sameAnswers, saveDraft, type DraftScope } from "@/breast/drafts";
 import { prefillPlaces } from "@/breast/places";
 import { SelfExamVideo } from "@/breast/SelfExamVideo";
@@ -33,6 +33,7 @@ import { completeFailure, submitClinicianForm } from "@/breast/submit";
 import { Card, FormStatusPill, Pill, PillButton, RiskPill } from "@/breast/ui";
 import {
   OutsideArea,
+  bookedVisitFor,
   changedSince,
   loadWomanCase,
   registryOf,
@@ -383,20 +384,20 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
             subjectId: woman.subject.ID,
             size: 100,
           });
-          return formVisitFor(woman.screening, now.content);
+          return formVisitFor(woman.screening, now.content, woman.nextReferralAt);
         },
         findBooked: async () => {
           const now = await listEncounters({ encounterType: BREAST_VISITS[formKey].name, subjectId: woman.subject.ID, size: 100 });
-          return now.content.find((e) => !e.Voided && e["Encounter type"] === BREAST_VISITS[formKey].name && isScheduled(e)) ?? null;
+          return bookedVisitFor(now.content.filter((e) => e["Encounter type"] === BREAST_VISITS[formKey].name), woman.nextReferralAt);
         },
         imagingNow: async () => {
           const now = await listEncounters({ encounterType: BREAST_VISITS.imaging.name, subjectId: woman.subject.ID, size: 100 });
-          return formVisitFor(woman.screening, now.content.filter((e) => e["Encounter type"] === BREAST_VISITS.imaging.name));
+          return formVisitFor(woman.screening, now.content.filter((e) => e["Encounter type"] === BREAST_VISITS.imaging.name), woman.nextReferralAt);
         },
         clinicianVisitExists: async () => {
           const now = await listEncounters({ encounterType: BREAST_VISITS.clinician.name, subjectId: woman.subject.ID, size: 100 });
           const mine = now.content.filter((e) => !e.Voided && e["Encounter type"] === BREAST_VISITS.clinician.name);
-          return mine.some(isScheduled) || !!formVisitFor(woman.screening, mine);
+          return mine.some(isScheduled) || !!formVisitFor(woman.screening, mine, woman.nextReferralAt);
         },
         patch: patchEncounter,
         schedule: scheduleEncounter,
@@ -591,6 +592,26 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
         {woman.newerScreening && (
           <Alert severity="warning" sx={{ mt: 1.5 }}>
             She has been screened again since this screening.
+          </Alert>
+        )}
+        {woman.earlierBiopsy && (
+          <Alert
+            severity="warning"
+            sx={{ mt: 1.5 }}
+            action={
+              <Button
+                component={RouterLink}
+                to={breastSubjectPath(woman.earlierBiopsy.screeningUuid)}
+                color="inherit"
+                size="small"
+                disabled={uploading > 0}
+                sx={{ whiteSpace: "nowrap" }}
+              >
+                Open that case
+              </Button>
+            }
+          >
+            An earlier case of hers{woman.earlierBiopsy.caseId ? `, ${woman.earlierBiopsy.caseId},` : ""} is still waiting for a biopsy ({BIOPSY_WAIT_WORDS[woman.earlierBiopsy.wait]}).
           </Alert>
         )}
         {caseNotes(imagingObs, clinicianObs).map((note) => (
