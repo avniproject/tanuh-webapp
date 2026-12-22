@@ -66,9 +66,9 @@ export interface BreastCase {
   reason: ReferralReason;
   assessment: FormStatus;
   clinician: FormStatus;
-  /** Where the Imaging & reports step stands, as the list's column words it. */
+  /** Where the Imaging & reports step stands, a pending biopsy apart (imagingWords). */
   imaging: ImagingStatus;
-  /** The imaging step was saved as a draft, whatever the column shows first. */
+  /** The imaging step was saved as a draft, also while its results are pending. */
   imagingDraft: boolean;
   /** The clinician assessment has not been started and cannot be submitted yet: imaging results are not in. */
   clinicianWaitsForImaging: boolean;
@@ -87,7 +87,7 @@ export interface BreastCase {
   completed: boolean;
 }
 
-export type ImagingStatus = "not_started" | "results_pending" | "biopsy_pending" | "draft" | "submitted";
+export type ImagingStatus = "not_started" | "results_pending" | "draft" | "submitted";
 export type CaseTab = "open" | "completed";
 export type CaseTile = "assessment" | "imaging" | "biopsy" | "clinician" | "drafts" | "high";
 
@@ -224,10 +224,29 @@ export function savedStatus(visit: EncounterApiResponse, statusName: string): Fo
 }
 
 /** `step`: where the form itself stands, a draft kept only in this browser included. */
-function imagingStatus(visit: EncounterApiResponse | null, step: FormStatus, biopsy: BiopsyWait | null): ImagingStatus {
-  if (!visit) return step;
-  if (!imagingRecorded(visit.observations ?? {})) return "results_pending";
-  return biopsy ? "biopsy_pending" : step;
+const imagingStatus = (visit: EncounterApiResponse | null, step: FormStatus): ImagingStatus =>
+  visit && !imagingRecorded(visit.observations ?? {}) ? "results_pending" : step;
+
+const IMAGING_WORDS: Record<ImagingStatus, { label: string; tooltip: string }> = {
+  not_started: { label: "Not started", tooltip: "No imaging has been recorded." },
+  results_pending: { label: "Results pending", tooltip: "Imaging results are not all recorded." },
+  draft: { label: "Draft", tooltip: "Started and not yet submitted." },
+  submitted: { label: "Submitted", tooltip: "Imaging and reports have been submitted." },
+};
+
+const BIOPSY_TIP: Record<BiopsyWait, string> = {
+  to_be_done: "A biopsy is advised and not yet done.",
+  result_awaited: "The biopsy is done and its result is awaited.",
+  result_to_enter: "Biopsy status says the result is available, but no result is entered.",
+  advised_in_review: "The final diagnosis advises a biopsy. Biopsy status in Imaging & reports does not say so yet.",
+};
+
+/** The list's Imaging column. On a form that is not finished, a pending biopsy comes second: the form still has to be submitted. */
+export function imagingWords(status: ImagingStatus, biopsy: BiopsyWait | null): { label: string; tooltip: string } {
+  const { label, tooltip } = IMAGING_WORDS[status];
+  if (!biopsy) return { label, tooltip };
+  if (status === "submitted") return { label: `Biopsy pending · ${BIOPSY_WAIT_WORDS[biopsy]}`, tooltip: BIOPSY_TIP[biopsy] };
+  return { label: `${label} · biopsy pending`, tooltip: `${tooltip} ${BIOPSY_TIP[biopsy]}` };
 }
 
 /**
@@ -288,7 +307,7 @@ export function buildBreastCases(
         reason: reasonOf(obs),
         assessment: steps.assessment,
         clinician: steps.clinician,
-        imaging: imagingStatus(saved.imaging, steps.imaging, biopsy),
+        imaging: imagingStatus(saved.imaging, steps.imaging),
         imagingDraft: steps.imaging === "draft",
         clinicianWaitsForImaging: steps.clinician === "not_started" && !imagingRecorded(imagingObs),
         biopsyWait: biopsy,
@@ -417,7 +436,7 @@ export const TILES: Record<CaseTab, ReadonlyArray<{ key: CaseTile; label: string
 
 const MATCHES: Record<CaseTile, (c: BreastCase) => boolean> = {
   assessment: (c) => c.assessment !== "submitted",
-  imaging: (c) => c.imaging === "not_started" || c.imaging === "results_pending" || c.imaging === "draft",
+  imaging: (c) => c.imaging !== "submitted",
   biopsy: (c) => c.biopsyWait !== null,
   clinician: (c) => c.clinician !== "submitted",
   drafts: (c) => c.assessment === "draft" || c.clinician === "draft" || c.imagingDraft || c.unsent.length > 0,
