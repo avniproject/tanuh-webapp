@@ -1,4 +1,5 @@
 import { getCatchmentLocations } from "@/api/impl";
+import { startQueueRefresh } from "@/components/usePendingQueue";
 import { BREAST_VISITS } from "./breastConcepts";
 import { buildBreastCases, inFacilities, type BreastCase } from "./breastList";
 import { readBreastVisits } from "./breastStore";
@@ -30,3 +31,10 @@ export async function loadBreastCases(scope: DraftScope): Promise<BreastCase[]> 
   // area cannot be read the load fails, so that nothing outside it is shown by mistake.
   return inFacilities(cases, catchment.nodes);
 }
+
+// How often an open list looks for changes. Avni is asked at most once a minute (the reads are kept that long), so a new
+// referral shows within a minute and a half; a look in between costs nothing.
+const LIST_REFRESH_MS = 30_000;
+
+/** Calls `refresh` while the page is visible, and on coming back to it (workbook row 13). Returns how to stop. */
+export const watchBreastCases = (refresh: () => void): (() => void) => startQueueRefresh(refresh, document, window, LIST_REFRESH_MS);

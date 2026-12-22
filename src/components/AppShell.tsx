@@ -1,8 +1,12 @@
 import { AppBar, Avatar, Box, Button, Stack, Toolbar, Typography } from "@mui/material";
+import { useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import tanuhLogo from "@/assets/logo.png";
 import { useAuth } from "@/auth/authContext";
 import { BREAST_HOME, PROGRAMMES, allocatedProgrammes, oralListPath, programmeOfPath, showsSections } from "@/auth/programmes";
+import { flushOpenForms } from "@/breast/autosave";
+import { draftMarks, type DraftScope } from "@/breast/drafts";
+import { SignOutDialog } from "@/breast/SignOutDialog";
 import { useOpenCaseCount } from "@/breast/useOpenCaseCount";
 import { isProgrammeManager } from "@/auth/roles";
 import { CR } from "@/theme/tokens";
@@ -22,11 +26,23 @@ export function AppShell() {
   const active = programmeOfPath(pathname);
   const breastList = pathname === BREAST_HOME;
   const user = state.status === "ready" ? state.user : null;
-  const openBreastCases = useOpenCaseCount(
-    programmes.includes("breast"),
-    { orgId: user?.organisationId, userUuid: user?.userUUID ?? "" },
-    pathname,
-  );
+  const scope: DraftScope = { orgId: user?.organisationId, userUuid: user?.userUUID ?? "" };
+  const openBreastCases = useOpenCaseCount(programmes.includes("breast"), scope, pathname);
+  // Signing out deletes this user's breast answers that Avni does not have. The open case is saved first, and she is
+  // asked only when something is still left.
+  const [leaving, setLeaving] = useState(false);
+  const [unsaved, setUnsaved] = useState(0);
+  const askSignOut = async () => {
+    setLeaving(true);
+    try {
+      await flushOpenForms();
+      const left = draftMarks(window.localStorage, scope).size;
+      if (left) setUnsaved(left);
+      else await signOut();
+    } finally {
+      setLeaving(false);
+    }
+  };
   // Each module opens directly; someone with more than one section gets a switch in the header.
   const sections = [
     ...programmes.map((key) => ({
@@ -145,7 +161,8 @@ export function AppShell() {
               <Button
                 size="small"
                 variant="outlined"
-                onClick={signOut}
+                onClick={() => void askSignOut()}
+                disabled={leaving}
                 sx={{
                   fontFamily: CR.shellFont,
                   color: "#fff",
@@ -153,10 +170,12 @@ export function AppShell() {
                   borderRadius: CR.radius.pill,
                   px: 2,
                   "&:hover": { borderColor: "#fff", bgcolor: "rgba(255,255,255,.08)" },
+                  "&.Mui-disabled": { color: "rgba(255,255,255,.7)", borderColor: "rgba(255,255,255,.4)" },
                 }}
               >
-                Sign out
+                {leaving ? "Signing out…" : "Sign out"}
               </Button>
+              <SignOutDialog count={unsaved} onClose={() => setUnsaved(0)} onSignOut={() => void signOut()} />
             </Stack>
           )}
         </Toolbar>

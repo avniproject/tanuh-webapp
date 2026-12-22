@@ -15,6 +15,8 @@ interface Props {
   subject: Subject;
   draft: VisitDraft;
   initialAnswers: Answers;
+  /** The initial answers hold changes not saved yet, so they are told to `onChange` at once, before any new change. */
+  startsChanged?: boolean;
   placesOf: (element: ElementDef) => PlaceOption[];
   placesFailed: boolean;
   submitLabel: string;
@@ -24,12 +26,10 @@ interface Props {
   readOnly: boolean;
   submitting: boolean;
   error: string | null;
-  /** Every change, with the form's computed values written in: the page keeps the draft. */
-  onChange: (answers: Answers) => void;
+  /** Every change, with the form's computed values written in (`view.answers`): the page keeps the draft. */
+  onChange: (view: FormView) => void;
   onSubmit: (view: FormView) => void;
-  /** Keeps the form as it stands, required answers missing or not. With none given there is no draft button. */
-  onSaveDraft?: (view: FormView) => void;
-  /** Why the form cannot be submitted yet, though it may be saved as a draft. Shown in place of a submit. */
+  /** Why the form cannot be submitted yet, though its draft is kept. Shown in place of a submit. */
   submitBlocked?: string | null;
   /** Beside that reason: a way to look whether it still holds. */
   blockedAction?: { label: string; onClick: () => void; disabled: boolean };
@@ -117,6 +117,7 @@ export function AvniForm({
   subject,
   draft,
   initialAnswers,
+  startsChanged = false,
   placesOf,
   placesFailed,
   submitLabel,
@@ -126,7 +127,6 @@ export function AvniForm({
   error,
   onChange,
   onSubmit,
-  onSaveDraft,
   submitBlocked,
   blockedAction,
   submitHidden = false,
@@ -143,12 +143,12 @@ export function AvniForm({
   const sections = form.pages.map((page) => ({ page, progress: sectionProgress(form, page, view) }));
 
   // The first render only shows what was loaded; a change after that is the clinician's.
-  const touched = useRef(false);
+  const touched = useRef(startsChanged);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   useEffect(() => {
-    if (touched.current) onChangeRef.current(view.answers);
-  }, [view.answers]);
+    if (touched.current) onChangeRef.current(view);
+  }, [view]);
 
   // A file question's change is applied to the answer as it stands then, not as it was drawn (fieldUpdate.ts).
   // PE-414: what a change hides is dropped from the kept answers too, not only from what is shown and
@@ -462,17 +462,6 @@ export function AvniForm({
               {savedNote ? ` · ${savedNote}` : ""}
             </Typography>
           </Box>
-          {!readOnly && onSaveDraft && (
-            <Button
-              variant="outlined"
-              size="large"
-              onClick={() => onSaveDraft(view)}
-              disabled={submitting || uploading > 0}
-              sx={{ whiteSpace: "nowrap" }}
-            >
-              Save draft
-            </Button>
-          )}
           {!readOnly && !submitHidden && (
             <Button
               variant="contained"

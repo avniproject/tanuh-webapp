@@ -71,7 +71,7 @@ describe("drafts", () => {
     expect(loadDraft(s, me, "scr-1", "assessment")).toBeNull();
   });
 
-  it("forgets a draft once the form is submitted, and every draft on sign-out", () => {
+  it("forgets a draft once the form is submitted, and on sign-out only the clinician's own", () => {
     const s = memoryStorage();
     s.setItem("unrelated", "kept");
     saveDraft(s, me, "scr-1", "assessment", { c1: "a1" });
@@ -80,9 +80,9 @@ describe("drafts", () => {
     deleteDraft(s, me, "scr-1", "assessment");
     expect(loadDraft(s, me, "scr-1", "assessment")).toBeNull();
     expect(loadDraft(s, me, "scr-2", "assessment")).not.toBeNull();
-    clearDrafts(s);
+    clearDrafts(s, me);
     expect(draftMarks(s, me).size).toBe(0);
-    expect(draftMarks(s, other).size).toBe(0);
+    expect(draftMarks(s, other).size).toBe(1);
     expect(s.getItem("unrelated")).toBe("kept");
   });
 

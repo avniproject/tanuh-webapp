@@ -1,6 +1,7 @@
-// A clinician's unfinished form, kept in this browser only. Avni has no server-side draft, so a
-// draft does not follow the clinician to another computer. It is scoped to the organisation and
-// the clinician, dropped when the form is submitted, and all drafts are dropped on sign-out.
+// The copy of a clinician's changes this browser keeps until Avni has them. A form never submitted is
+// sent to Avni as a draft while she works (autosave.ts), and the copy goes once it is there; changes to
+// a submitted form stay here until Update. A copy is scoped to the organisation and the clinician.
+// Signing out drops her own copies, after a warning, and leaves another clinician's alone.
 // Closing the browser or a session running out does not drop them: the same clinician signing in
 // again finds them, and so would anyone else using that browser profile with that login.
 import type { Answers } from "@/forms/engine/answers";
@@ -153,10 +154,10 @@ export function keptDrafts(storage: Storage, scope: DraftScope): Map<string, Dra
   return kept;
 }
 
-/** Every clinician's drafts in this browser: called on sign-out. */
-export function clearDrafts(storage: Storage): void {
+/** This clinician's copies in this browser: called on sign-out. Another clinician's wait for her next sign-in. */
+export function clearDrafts(storage: Storage, scope: DraftScope): void {
   try {
-    keysWith(storage, PREFIX).forEach((k) => storage.removeItem(k));
+    keysWith(storage, scopePrefix(scope)).forEach((k) => storage.removeItem(k));
   } catch {
     // nothing to clear
   }

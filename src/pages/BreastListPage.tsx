@@ -50,7 +50,7 @@ import {
   type ListView,
 } from "@/breast/breastList";
 import { BIOPSY_WAIT_WORDS } from "@/breast/imaging";
-import { loadBreastCases } from "@/breast/loadBreastCases";
+import { loadBreastCases, watchBreastCases } from "@/breast/loadBreastCases";
 import { ClinicianStatusPill, FormStatusPill, ImagingStatusPill, RiskPill, UnsentPill } from "@/breast/ui";
 import { useAsync } from "@/hooks/useAsync";
 
@@ -117,7 +117,7 @@ export function BreastListPage() {
   const [tile, setTile] = useState<CaseTile | null>(kept.tile);
   const [search, setSearch] = useState(kept.search);
   const [hospital, setHospital] = useState(kept.hospital);
-  const [page, setPage] = useState(0);
+  const [chosenPage, setPage] = useState(0);
   useEffect(() => {
     try {
       window.sessionStorage.setItem(storeKey, JSON.stringify({ tab, tile, search, hospital }));
@@ -128,6 +128,7 @@ export function BreastListPage() {
   const { data, error, loading } = useAsync(
     () => loadBreastCases({ orgId: user?.organisationId, userUuid: user?.userUUID ?? "" }),
     [user?.userUUID],
+    watchBreastCases,
   );
   const hospitals = useMemo(
     () => [...new Set((data ?? []).map((c) => c.hospital).filter((h): h is string => !!h))].sort(),
@@ -154,6 +155,8 @@ export function BreastListPage() {
     { key: null, label: ALL_TILE[tab], count: inView.length },
     ...TILES[tab].map((t) => ({ ...t, count: tileCount(inView, t.key) })),
   ];
+  // A refresh can shorten the list below the page she is on.
+  const page = Math.min(chosenPage, Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1));
   const shown = rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
   const open = (c: BreastCase) => navigate(breastSubjectPath(c.screeningUuid));
 

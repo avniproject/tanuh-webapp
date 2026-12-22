@@ -101,7 +101,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearCatchment();
       clearEncounterCacheScope();
       clearListStates(window.sessionStorage); // sessionStorage survives the reload below
-      clearDrafts(window.localStorage); // unfinished breast forms are dropped on an explicit sign-out (not when a session runs out)
+      // Her own unsaved breast forms are dropped on an explicit sign-out (not when a session runs out); the header has
+      // warned her first. A colleague's on the same computer stay for that colleague.
+      clearDrafts(window.localStorage, { orgId: state.user.organisationId, userUuid: state.user.userUUID ?? "" });
       clearReviewDrafts(window.sessionStorage); // a review's unsent answers are not the next sign-in's (FW11)
       await state.idp.signOut();
       setState({ status: "loading" });

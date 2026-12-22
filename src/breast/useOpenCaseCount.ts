@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { openCount } from "./breastList";
-import { loadBreastCases } from "./loadBreastCases";
+import { loadBreastCases, watchBreastCases } from "./loadBreastCases";
 import type { DraftScope } from "./drafts";
 
 /**
@@ -18,12 +18,15 @@ export function useOpenCaseCount(enabled: boolean, scope: DraftScope, pathname: 
       return;
     }
     let cancelled = false;
-    loadBreastCases({ orgId, userUuid })
-      .then((cases) => !cancelled && setCount(openCount(cases)))
-      // The list itself reports a failed read; the header just shows no number.
-      .catch(() => !cancelled && setCount(null));
+    const read = (failed: () => void) =>
+      void loadBreastCases({ orgId, userUuid }).then((cases) => !cancelled && setCount(openCount(cases)), failed);
+    // The list itself reports a failed read; the header just shows no number.
+    read(() => !cancelled && setCount(null));
+    // A new referral moves the number without a reload; a failed refresh leaves it as it was.
+    const stop = watchBreastCases(() => read(() => undefined));
     return () => {
       cancelled = true;
+      stop();
     };
   }, [enabled, orgId, userUuid, pathname]);
   return count;
