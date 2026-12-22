@@ -19,6 +19,7 @@ describe("noSignInLeft", () => {
     expect(await noSignInLeft(idp(() => Promise.resolve("t")))).toBe(false);
     expect(await noSignInLeft(idp(() => Promise.reject(new Error("NO_ID_TOKEN"))))).toBe(true);
     expect(await noSignInLeft(idp(() => Promise.reject(new Error("NOT_SIGNED_IN"))))).toBe(true);
+    expect(await noSignInLeft(idp(() => Promise.reject(new Error("OTHER_USER"))))).toBe(true);
     expect(await noSignInLeft(idp(() => Promise.reject(new Error("A network error has occurred."))))).toBe(false);
   });
 });

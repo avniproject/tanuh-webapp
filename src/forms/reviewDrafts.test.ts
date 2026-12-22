@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clearReviewDrafts, keepReviewDraft, loadReviewDraft, reviewDraftKey } from "./reviewDrafts";
+import { clearReviewDrafts, keepReviewDraft, loadReviewDraft, ownReviewDrafts, reviewDraftKey } from "./reviewDrafts";
 import { emptyForm } from "./reviewPhotos";
 
 function fakeStorage(entries: Record<string, string>) {
@@ -43,6 +43,19 @@ describe("review drafts", () => {
     });
     clearReviewDrafts(s);
     expect([...s.m.keys()]).toEqual(["list-state:1071:u1", "other"]);
+  });
+
+  // SF005: the tab passes to a colleague who signs in to the browser, without a sign-out in it.
+  it("stay with their writer over a reload, and go when the tab is somebody else's", () => {
+    const s = fakeStorage({ "review-form:r1": "{}" }); // begun before it was noted whose the tab is
+    const drafts = () => [...s.m.keys()].filter((k) => k.startsWith("review-form:"));
+    ownReviewDrafts(s, "u1");
+    s.setItem("review-form:case:s1", "{}");
+    ownReviewDrafts(s, "u1");
+    expect(drafts()).toEqual(["review-form:r1", "review-form:case:s1"]);
+    ownReviewDrafts(s, "u2");
+    expect(drafts()).toEqual([]);
+    expect(() => ownReviewDrafts({ ...s, setItem: () => { throw new Error("QuotaExceededError"); } }, "u3")).not.toThrow();
   });
 
   it("does not stop sign-out when storage cannot be read", () => {

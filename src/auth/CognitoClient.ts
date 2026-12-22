@@ -16,8 +16,14 @@ export class CognitoClient implements IdpClient {
   readonly needsCredentialForm = true;
   readonly supportsPasswordReset = true;
   private username: string | null = null;
+  /** Whose tab this is: the user of its first token. Amplify keeps one sign-in for the whole browser, whoever signed in last. */
+  private subject: string | null = null;
 
-  constructor(details: CognitoDetails) {
+  /** `onOtherUser`: somebody else has signed in to the browser, and nothing goes to Avni from this tab any more. */
+  constructor(
+    details: CognitoDetails,
+    private readonly onOtherUser: () => void,
+  ) {
     Amplify.configure({
       Auth: {
         Cognito: {
@@ -28,14 +34,15 @@ export class CognitoClient implements IdpClient {
       },
     });
     this.username = localStorage.getItem(AUTH_USERNAME_KEY);
+    // Written at every sign-in, so a tab nobody is working in hears of one in another tab too.
+    window.addEventListener("storage", (event) => {
+      if (event.key === AUTH_USERNAME_KEY) this.getToken().catch(() => undefined);
+    });
   }
 
   async tryRestoreSession(): Promise<boolean> {
     try {
-      const session = await fetchAuthSession();
-      const idToken = session.tokens?.idToken;
-      if (!idToken) return false;
-      localStorage.setItem(AUTH_TOKEN_KEY, idToken.toString());
+      await this.getToken();
       try {
         const user = await getCurrentUser();
         this.setUsername(user.username);
@@ -80,13 +87,20 @@ export class CognitoClient implements IdpClient {
       );
     }
     this.setUsername(username);
+    this.subject = null;
     await this.getToken();
   }
 
   async getToken(): Promise<string> {
-    const session = await fetchAuthSession();
-    const token = session.tokens?.idToken?.toString();
-    if (!token) throw new Error("NO_ID_TOKEN");
+    const idToken = (await fetchAuthSession()).tokens?.idToken;
+    if (!idToken) throw new Error("NO_ID_TOKEN");
+    const subject = idToken.payload.sub ?? null;
+    this.subject ??= subject;
+    if (subject !== this.subject) {
+      this.onOtherUser();
+      throw new Error("OTHER_USER");
+    }
+    const token = idToken.toString();
     localStorage.setItem(AUTH_TOKEN_KEY, token);
     return token;
   }

@@ -10,11 +10,27 @@ import { clearCatchmentCache, clearUserNameCache } from "@/api/impl";
 import { clearCatchment } from "@/api/catchment";
 import { bindEncounterCacheScope, clearEncounterCacheScope } from "@/api/encounters";
 import { clearListStates } from "@/api/listState";
+import { uploadsGoing } from "@/api/uploadsGoing";
+import { ownReviewDrafts } from "@/forms/reviewDrafts";
 import { forgetUnsentWork } from "./unsentWork";
 
 async function loadMe(): Promise<MeResponse> {
   const response = await http.get<MeResponse>("/me");
   return response.data;
+}
+
+/** The page is this user's from now on. */
+function enter(user: MeResponse): void {
+  bindEncounterCacheScope(user);
+  ownReviewDrafts(window.sessionStorage, user.userUUID);
+}
+
+/**
+ * Somebody else has signed in to this browser in another tab, so this one starts afresh as theirs. What its user was
+ * filling in waits in the browser for them (drafts.ts). A file on its way is let in first: the next request comes here again.
+ */
+function passOn(): void {
+  if (!uploadsGoing()) window.location.reload();
 }
 
 function isUnauthorized(err: unknown): boolean {
@@ -32,7 +48,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       let client: IdpClient | null = null;
       try {
         const details = await fetchIdpDetails<IdpDetails>();
-        client = createIdpClient(details);
+        client = createIdpClient(details, passOn);
         bindIdp(client);
       } catch (err) {
         if (cancelled) return;
@@ -61,7 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       try {
         const user = await loadMe();
-        bindEncounterCacheScope(user);
+        enter(user);
         if (!cancelled) setState({ status: "ready", idp: client, user });
       } catch (err) {
         if (cancelled) return;
@@ -90,7 +106,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!idp) throw new Error("IDP not initialised");
     await idp.signIn(username, password);
     const user = await loadMe();
-    bindEncounterCacheScope(user);
+    enter(user);
     setState({ status: "ready", idp, user });
   };
 

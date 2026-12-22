@@ -1,6 +1,6 @@
 // A review's unsent answers are kept in sessionStorage per case, so they survive a refresh (ReviewForm). They are not
 // tied to who is signed in, and sessionStorage survives the reload sign-out does, so sign-out clears them all (FW11),
-// after asking about those with something filled in.
+// after asking about those with something filled in. They go as well when the tab passes to another user without one.
 // Kept apart from ReviewForm.tsx, which may export only components.
 import { oralCasePath, oralReviewPath } from "@/auth/programmes";
 import { QUALITY_VALUES } from "@/constants/tanuhConcepts";
@@ -8,6 +8,7 @@ import type { FormState } from "./reviewPhotos";
 
 const PREFIX = "review-form:";
 const CASE_PREFIX = `${PREFIX}case:`;
+const OWNER = "review-drafts-of";
 
 export function reviewDraftKey(page: { encounterUuid?: string; screeningUuid?: string }): string {
   return page.screeningUuid ? `${CASE_PREFIX}${page.screeningUuid}` : `${PREFIX}${page.encounterUuid}`;
@@ -71,5 +72,16 @@ export function clearReviewDrafts(storage: Pick<Storage, "key" | "length" | "rem
     keysOf(storage).forEach((k) => storage.removeItem(k));
   } catch {
     // storage blocked: there is nothing it could have kept.
+  }
+}
+
+/** The tab is this user's from now on. What somebody else began in it is not theirs to see, or to submit. */
+export function ownReviewDrafts(storage: Pick<Storage, "key" | "length" | "getItem" | "setItem" | "removeItem">, userUuid: string): void {
+  try {
+    const before = storage.getItem(OWNER);
+    if (before && before !== userUuid) clearReviewDrafts(storage);
+    storage.setItem(OWNER, userUuid);
+  } catch {
+    // storage blocked or full
   }
 }

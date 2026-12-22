@@ -431,6 +431,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
         now = await loadWomanCase(screeningUuid);
       } catch (err) {
         if (err instanceof OutsideArea) reloadCase();
+        else if (signInEnded(err)) setError(completeFailure(err).text);
         else setError("The case could not be read again, so it was not marked complete. Nothing was changed. Try again.");
         return;
       }

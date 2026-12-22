@@ -1,13 +1,14 @@
 /**
  * The sign-in ended before a request could be sent: the sign-in client had no token to attach and
- * could not get one (Cognito's "NO_ID_TOKEN", Keycloak's "NOT_SIGNED_IN"). Thrown by the shared
- * client's request step (httpClient.ts), so callers can say "sign in again" rather than blame the
- * connection or the server.
+ * could not get one (Cognito's "NO_ID_TOKEN", Keycloak's "NOT_SIGNED_IN"), or only the token of
+ * somebody who has signed in to this browser since ("OTHER_USER"). Thrown by the shared client's
+ * request step (httpClient.ts), so callers can say "sign in again" rather than blame the connection
+ * or the server.
  */
 export class SignInEnded extends Error {}
 
 /** What the sign-in clients throw when there is no token to be had: nothing else means the sign-in ended. */
-export const NO_TOKEN = new Set(["NO_ID_TOKEN", "NOT_SIGNED_IN"]);
+export const NO_TOKEN = new Set(["NO_ID_TOKEN", "NOT_SIGNED_IN", "OTHER_USER"]);
 
 /** Whether a failure means the person has to sign in again: ended before sending, or the server's 401. */
 export function signInEnded(err: unknown): boolean {

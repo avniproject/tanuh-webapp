@@ -64,7 +64,7 @@ describe("http's sign-in step", () => {
   afterEach(() => bindIdp({ attachAuthHeader: async () => undefined } as unknown as IdpClient));
 
   it("says the sign-in ended when the sign-in client has no token to give", async () => {
-    for (const message of ["NO_ID_TOKEN", "NOT_SIGNED_IN"]) {
+    for (const message of ["NO_ID_TOKEN", "NOT_SIGNED_IN", "OTHER_USER"]) {
       bindIdp(idpThrowing(new Error(message)));
       await expect(http.get("/me")).rejects.toBeInstanceOf(SignInEnded);
     }
