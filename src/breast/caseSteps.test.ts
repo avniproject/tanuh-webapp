@@ -187,6 +187,8 @@ describe("earlierNote: what the newer case says of an earlier one", () => {
     expect(note("result_to_review")).toBe("An earlier case of hers, P4001BCS001, has a biopsy result and no submitted clinician review.");
     expect(note("imaging_to_review")).toBe("An earlier case of hers, P4001BCS001, has imaging results and no submitted clinician review.");
     expect(note("to_close")).toBe("An earlier case of hers, P4001BCS001, has a biopsy result and is not marked complete. Check its final diagnosis there.");
+    expect(note("imaging_to_finish")).toBe("An earlier case of hers, P4001BCS001, has some of its imaging results and still waits for the others.");
+    expect(note("reopened")).toBe("An earlier case of hers, P4001BCS001, was marked complete and has been opened again since. Check its final diagnosis there.");
   });
 
   it("names its hospital when that is another one, and does without a Case ID it has not got", () => {

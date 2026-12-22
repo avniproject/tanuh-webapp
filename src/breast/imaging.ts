@@ -68,6 +68,12 @@ export function imagingRecorded(obs: Observations): boolean {
   return (!hadMammogram(performed) || mammogramRecorded(obs)) && (!hadUltrasound(performed) || ultrasoundRecorded(obs));
 }
 
+/** Whether any test that was performed has its BI-RADS: there is something to look at, though more may be to come. */
+export function imagingResultIn(obs: Observations): boolean {
+  const performed = answer(obs, IMAGING_OBS.performed);
+  return (hadMammogram(performed) && !!answer(obs, IMAGING_OBS.mammogramBirads)) || (hadUltrasound(performed) && ultrasoundRecorded(obs));
+}
+
 /** The answers a clinician review is made on. */
 const REVIEWED: readonly string[] = [
   IMAGING_OBS.performed,

@@ -3,6 +3,7 @@ import type { EncounterApiResponse } from "@/api/types";
 import {
   BREAST_OBS,
   BREAST_VISITS,
+  CASE_OBS,
   CLINICIAN_FORM_KEYS,
   FORM_DRAFT,
   FORM_STATUS_OBS,
@@ -17,16 +18,16 @@ import { codedAnswerName } from "@/constants/tanuhConcepts";
 import { draftMark, restorableDraft, type Draft } from "./drafts";
 import {
   BIOPSY_WAIT_WORDS,
-  IMAGING_OBS,
-  IMAGING_PERFORMED,
   biopsyResultIn,
   biopsyWait,
   caseComplete,
   caseProgress,
   diagnosisToCheck,
   imagingRecorded,
+  imagingResultIn,
   markedComplete,
   nextPending,
+  recallAdvised,
   type BiopsyWait,
   type Observations,
   type ProgressItem,
@@ -35,8 +36,8 @@ import {
 export type FormStatus = "not_started" | "draft" | "submitted";
 export type ReferralReason = "Red-flag symptom" | "AI high risk" | "FLW decision";
 
-/** What an earlier case still needs: a biopsy, somebody to review its results, or to be marked complete. */
-export type EarlierNeed = BiopsyWait | "result_to_review" | "imaging_to_review" | "to_close";
+/** What an earlier case still needs: a biopsy, the rest of its results, somebody to review them, or to be marked complete. */
+export type EarlierNeed = BiopsyWait | "result_to_review" | "imaging_to_finish" | "imaging_to_review" | "to_close" | "reopened";
 
 /** An earlier case of a woman who was referred again since, on which somebody still has something to do. */
 export interface EarlierCase {
@@ -145,7 +146,8 @@ function reasonOf(obs: Record<string, unknown>): ReferralReason {
  * its External ID (submit.ts) and goes by that alone while that screening is one of her cases, so a corrected screening
  * date loses nothing. Any other form goes by its date, from this screening up to her next referral, which starts
  * another case: one saved without a reference, or for a screening that was deleted since or no longer refers her. A
- * draft that was discarded (discard.ts) belongs to none.
+ * draft that was discarded (discard.ts) belongs to none. Forms save themselves as drafts, so that leaves some cases
+ * with two of a kind: a finished form is never hidden by a draft, nor this screening's draft by another's.
  */
 export function formVisitFor(
   screening: EncounterApiResponse,
@@ -163,8 +165,14 @@ export function formVisitFor(
     const at = v["Encounter date time"]!;
     return at >= from && (until === null || at < until);
   };
-  return visits.filter((v) => v["Subject ID"] === screening["Subject ID"] && done(v) && belongs(v)).reduce<EncounterApiResponse | null>(newer, null);
+  const own = visits.filter((v) => v["Subject ID"] === screening["Subject ID"] && done(v) && belongs(v));
+  const finished = own.filter((v) => !isDraft(v));
+  const named = own.filter((v) => answersScreening(v["External ID"], screening.ID));
+  return (finished.length ? finished : named.length ? named : own).reduce<EncounterApiResponse | null>(newer, null);
 }
+
+/** Each kind of form says under a name of its own whether it is a draft. */
+const isDraft = (v: EncounterApiResponse): boolean => Object.values(FORM_STATUS_OBS).some((name) => savedStatus(v, name) === "draft");
 
 const newer = (a: EncounterApiResponse | null, b: EncounterApiResponse): EncounterApiResponse =>
   a && a["Encounter date time"]! >= b["Encounter date time"]! ? a : b;
@@ -184,8 +192,9 @@ export const nextReferralAt = (screening: EncounterApiResponse, screenings: read
 
 /**
  * What an earlier case still needs, or null. A biopsy that is awaited; its result, until a clinician has reviewed it and
- * marked the case complete; or imaging results no clinician has reviewed. Nothing else holds it: with only a Detailed
- * assessment done the newer case starts again from there, and a woman advised to come back for a recall has come back.
+ * marked the case complete; imaging results no clinician has reviewed, also while some are still to come; or a last look,
+ * when it was opened again after it was marked complete. Nothing else holds it: with only a Detailed assessment done the
+ * newer case starts again from there, and a woman advised to come back for a recall has come back.
  */
 function earlierNeed(imaging: Observations, review: EncounterApiResponse | null): EarlierNeed | null {
   const reviewObs = review?.observations ?? {};
@@ -193,8 +202,8 @@ function earlierNeed(imaging: Observations, review: EncounterApiResponse | null)
   if (wait) return wait;
   const reviewed = !!review && savedStatus(review, FORM_STATUS_OBS.clinician) === "submitted";
   if (biopsyResultIn(imaging)) return !reviewed ? "result_to_review" : markedComplete(reviewObs) ? null : "to_close";
-  const imaged = imagingRecorded(imaging) && codedAnswerName(imaging[IMAGING_OBS.performed]) !== IMAGING_PERFORMED.none;
-  return imaged && !reviewed ? "imaging_to_review" : null;
+  if (!reviewed) return !imagingResultIn(imaging) ? null : imagingRecorded(imaging) ? "imaging_to_review" : "imaging_to_finish";
+  return reviewObs[CASE_OBS.completedOn] && !markedComplete(reviewObs) && !recallAdvised(reviewObs) ? "reopened" : null;
 }
 
 /** Her cases before this one that still need somebody, the newest first. */
@@ -450,9 +459,13 @@ const EARLIER: Record<EarlierNeed, { tile: CaseTile | null; words: string }> = {
   result_to_enter: { tile: "biopsy", words: `biopsy ${BIOPSY_WAIT_WORDS.result_to_enter}` },
   advised_in_review: { tile: "biopsy", words: `biopsy ${BIOPSY_WAIT_WORDS.advised_in_review}` },
   result_to_review: { tile: "clinician", words: "biopsy result not reviewed" },
+  imaging_to_finish: { tile: "imaging", words: "imaging results not all in" },
   imaging_to_review: { tile: "clinician", words: "imaging results not reviewed" },
   to_close: { tile: null, words: "biopsy result in, not marked complete" },
+  reopened: { tile: null, words: "opened again, final diagnosis to check" },
 };
+/** What the "Next pending" column asks for on an earlier case, by its tile. */
+const EARLIER_NEXT: Partial<Record<CaseTile, string>> = { imaging: "imaging results", biopsy: "biopsy result", clinician: "clinician review" };
 
 /** With a hospital chosen, each case of hers counts for the work that is at that hospital. */
 const isUnder = (c: BreastCase, tile: CaseTile, hospital: string): boolean =>
@@ -531,7 +544,7 @@ export function nextText(c: BreastCase): string {
   if (c.diagnosisToCheck) return "Biopsy result in · check the final diagnosis";
   if (!c.earlier.length) return "Nothing pending · ready to mark complete";
   const { tile } = EARLIER[c.earlier[0].needs];
-  return `Earlier case: ${tile === "biopsy" ? "biopsy result" : tile === "clinician" ? "clinician review" : "check and mark complete"}`;
+  return `Earlier case: ${(tile && EARLIER_NEXT[tile]) ?? "check and mark complete"}`;
 }
 
 /** The number beside the module's name: open cases in the user's hospitals. */

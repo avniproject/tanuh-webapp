@@ -452,6 +452,31 @@ describe("formVisitFor: the form that answers a screening", () => {
     expect(formVisitFor(s, [form(5, "breast-imaging-gone")], [s, next])).toBeNull();
   });
 
+  // 23 Dec 2026: a form touched for 20 seconds is in Avni as a draft. One begun for a second screening made by mistake
+  // hid the finished form, with its pending biopsy, once that screening was deleted.
+  describe("with a draft beside a finished form, or two drafts", () => {
+    const saved = (status: string) => ({ observations: { "PS Imaging form status": status } });
+    const own = `breast-imaging-${s.ID}`;
+
+    it("takes the finished one, whatever their dates and whichever screening they name", () => {
+      const pairs = [
+        [form(17, own, saved("Submitted")), form(14, "breast-imaging-gone", saved("Draft"))],
+        [form(14, "breast-imaging-gone", saved("Submitted")), form(12, own, saved("Draft"))],
+        [form(17, own), form(14, null, saved("Draft"))], // saved before forms kept a status
+      ];
+      for (const [finished, draft] of pairs) {
+        expect(formVisitFor(s, [finished, draft], [s])).toBe(finished);
+        expect(formVisitFor(s, [draft, finished], [s])).toBe(finished);
+      }
+    });
+
+    it("takes the draft that names the screening, before a later one of a screening that is gone", () => {
+      const [mine, stray] = [form(17, own, saved("Draft")), form(14, "breast-imaging-gone", saved("Draft"))];
+      expect(formVisitFor(s, [mine, stray], [s])).toBe(mine);
+      expect(formVisitFor(s, [stray, mine], [s])).toBe(mine);
+    });
+  });
+
   it("takes a form with no such reference by its date, from this screening up to her next referral", () => {
     const [early, own, late] = [form(21), form(15), form(9)];
     expect(formVisitFor(s, [early, own, late], [s, next])).toBe(own);
@@ -517,6 +542,26 @@ describe("a woman screened and referred again", () => {
     expect(needs([imagingOf({ "PS Imaging performed": "Not performed" })])).toEqual([]);
   });
 
+  // 23 Dec 2026: a BI-RADS 5 with the ultrasound still to come was on no list after a new referral.
+  it("names an earlier case with only some of its imaging results in, until a clinician has reviewed it", () => {
+    const some = { ...results, "PS Imaging performed": "Mammogram and ultrasound", "PS Imaging form status": "Draft" };
+    expect(needs([imagingOf(some)])).toEqual(["imaging_to_finish"]);
+    expect(needs([imagingOf({ "PS Imaging performed": "Mammogram", "PS Mammogram BI-RADS": "BI-RADS 5" })])).toEqual(["imaging_to_finish"]);
+    expect(needs([imagingOf({ ...some, "PS Mammogram BI-RADS": null, "PS Ultrasound BI-RADS": "BI-RADS 4" })])).toEqual(["imaging_to_finish"]);
+    expect(needs([imagingOf(some)], [reviewOf()])).toEqual([]);
+    expect(needs([imagingOf({ "PS Imaging performed": "Mammogram and ultrasound" })])).toEqual([]);
+  });
+
+  // 23 Dec 2026: a result corrected after completion opens the case again, and a new referral then took it out of sight.
+  it("names an earlier case that was marked complete and opened again, until it is marked complete again", () => {
+    const review = { "PS Final diagnosis": "Benign", "PS Case completed on": "2026-10-28T05:00:00.000Z" };
+    expect(needs([imagingOf(results)], [reviewOf({ ...review, "PS Case status": "Open" })])).toEqual(["reopened"]);
+    expect(needs([imagingOf(results)], [reviewOf({ ...review, "PS Case status": "Completed" })])).toEqual([]);
+    // Opened again by a recall: she has come back since, and the newer case is where that goes on.
+    const recall = { ...review, "PS Final diagnosis": "Incomplete – recall advised", "PS Case status": "Open" };
+    expect(needs([imagingOf(results)], [reviewOf(recall)])).toEqual([]);
+  });
+
   it("does not name an earlier case that needs nobody: the newer one carries on from it", () => {
     expect(needs([])).toEqual([]);
     expect(needs([], [], [assessed(30)])).toEqual([]);
@@ -546,6 +591,8 @@ describe("a woman screened and referred again", () => {
     expect(under(newerDone([imagingOf(resultIn)]))).toEqual(["clinician"]);
     expect(under(newerDone([imagingOf(results)]))).toEqual(["clinician"]);
     expect(under(newerDone([imagingOf(resultIn)], [reviewOf()]))).toEqual([]);
+    expect(under(newerDone([imagingOf({ ...results, "PS Breast density": null })]))).toEqual(["imaging"]);
+    expect(under(newerDone([imagingOf(results)], [reviewOf({ "PS Case completed on": "2026-10-28T05:00:00.000Z" })]))).toEqual([]);
   });
 
   it("stays under Open cases until every earlier case is settled, even when the newer case is complete", () => {
@@ -564,6 +611,7 @@ describe("a woman screened and referred again", () => {
     expect(nextText(newerDone([imagingOf(awaiting)])[0])).toBe("Earlier case: biopsy result");
     expect(nextText(newerDone([imagingOf(resultIn)])[0])).toBe("Earlier case: clinician review");
     expect(nextText(newerDone([imagingOf(resultIn)], [reviewOf()])[0])).toBe("Earlier case: check and mark complete");
+    expect(nextText(newerDone([imagingOf({ ...results, "PS Breast density": null })])[0])).toBe("Earlier case: imaging results");
     expect(nextText(caseWith([imagingOf(awaiting)])[0])).toBe("Detailed assessment");
   });
 
@@ -576,6 +624,8 @@ describe("a woman screened and referred again", () => {
     expect(line("result_to_review")).toBe("Earlier case P4001BCS001: biopsy result not reviewed");
     expect(line("imaging_to_review", { caseId: null })).toBe("Earlier case: imaging results not reviewed");
     expect(line("to_close")).toBe("Earlier case P4001BCS001: biopsy result in, not marked complete");
+    expect(line("imaging_to_finish")).toBe("Earlier case P4001BCS001: imaging results not all in");
+    expect(line("reopened")).toBe("Earlier case P4001BCS001: opened again, final diagnosis to check");
   });
 
   it("does not name an earlier case referred outside the user's area, and still names an older one inside it", () => {

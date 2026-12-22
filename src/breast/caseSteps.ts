@@ -143,8 +143,12 @@ export function earlierNote({ caseId, hospital, needs }: EarlierCase, ofPage: st
       return `${which} has a biopsy result and no submitted clinician review.`;
     case "imaging_to_review":
       return `${which} has imaging results and no submitted clinician review.`;
+    case "imaging_to_finish":
+      return `${which} has some of its imaging results and still waits for the others.`;
     case "to_close":
       return `${which} has a biopsy result and is not marked complete. Check its final diagnosis there.`;
+    case "reopened":
+      return `${which} was marked complete and has been opened again since. Check its final diagnosis there.`;
     default:
       return `${which} is still waiting for a biopsy (${BIOPSY_WAIT_WORDS[needs]}).`;
   }
