@@ -10,7 +10,7 @@ import { UploadingDialog } from "./UploadingDialog";
 
 /**
  * Signing out deletes this user's answers that Avni does not have. What can still be saved is saved first, and the user
- * is asked only when something is left, or while files still upload.
+ * is asked only when something is left, when a submit or the like has not gone in, or while files still upload.
  */
 export function SignOutButton({ sx }: { sx?: SxProps<Theme> }) {
   const { state, signOut } = useAuth();
@@ -29,10 +29,12 @@ export function SignOutButton({ sx }: { sx?: SxProps<Theme> }) {
   };
   const ask = () =>
     during(async () => {
-      await flushOpenForms();
+      const last = await flushOpenForms();
       const left = unsentWork(window.localStorage, window.sessionStorage, user);
-      if (left.length) setQuestion({ name: user.name || user.username, left, signInEnded: await noSignInLeft(idp) });
-      else await signOut();
+      if (!last && !left.length) return signOut();
+      // While something hangs, so would the question whether the sign-in has ended.
+      const signInEnded = left.length > 0 && last !== "going" && (await noSignInLeft(idp));
+      setQuestion({ name: user.name || user.username, left, last, signInEnded });
     });
   return (
     <>

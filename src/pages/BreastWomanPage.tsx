@@ -416,11 +416,11 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   };
 
   // PE-317: completion is the user's own statement that nothing more is expected on the case. It
-  // is recorded on the clinician assessment, with who said so and when.
-  const markComplete = async () => {
+  // is recorded on the clinician assessment, with who said so and when. Returns whether it was.
+  const markComplete = async (): Promise<boolean> => {
     const visit = woman.submitted.clinician;
     setAskComplete(null);
-    if (!visit || stillPending > 0 || unsavedForm) return;
+    if (!visit || stillPending > 0 || unsavedForm) return false;
     setBusy("saving");
     setError(null);
     setNotice(null);
@@ -435,12 +435,12 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
         if (err instanceof OutsideArea) reloadCase();
         else if (signInEnded(err)) setError(completeFailure(err).text);
         else setError("The case could not be read again, so it was not marked complete. Nothing was changed. Try again.");
-        return;
+        return false;
       }
       if (changedSince(woman, now)) {
         setError("This case was changed after this page was opened, so it was not marked complete. The page now shows the saved case; check it, then mark it complete.");
         reloadCase();
-        return;
+        return false;
       }
       await patchEncounter(visit.ID, {
         "Encounter type": BREAST_VISITS.clinician.name,
@@ -453,10 +453,12 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
       invalidateEncounterSweeps();
       setNotice(caseId ? `Case ${caseId} marked complete.` : "Case marked complete.");
       reloadCase();
+      return true;
     } catch (err) {
       const { text, reload: again } = completeFailure(err);
       setError(text);
       if (again) reloadCase();
+      return false;
     } finally {
       setBusy(null);
     }
@@ -871,7 +873,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
         biopsyResult={codedAnswerName(imagingObs[IMAGING_OBS.biopsyResult]) ?? null}
         closing={closingNote({ newest: woman.nextReferralAt === null, earlierOpen: woman.earlier.length > 0 })}
         onClose={() => setAskComplete(null)}
-        onComplete={() => void markComplete()}
+        onComplete={() => void saves.during(markComplete)}
       />
     </Box>
   );

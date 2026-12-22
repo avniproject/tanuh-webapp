@@ -71,6 +71,8 @@ export interface CaseSaves extends Saver {
   dismiss: (form: ClinicianFormKey) => void;
   /** Books the clinician visit that a submitted assessment should have led to. Returns what to say when that failed. */
   bookReview: () => Promise<string | null>;
+  /** The page changes the case itself. Until that has ended, and says whether it went in, it is on its way like a submit. */
+  during: (work: () => Promise<boolean>) => Promise<void>;
 }
 
 const isSubmitted = (woman: WomanCase, form: ClinicianFormKey): boolean => wasSubmitted({ formKey: form, existing: woman.submitted[form] });
@@ -99,6 +101,13 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
   // Counts the readings of the case. A save begun on an earlier one says nothing of the case as it was read since.
   let reading = 0;
   let forgotten = false;
+  // What the user asked for that is on its way. The page lets them ask for one thing at a time.
+  let errand: Promise<boolean> | null = null;
+  const run = <T>(work: () => Promise<T>, wentIn: (result: T) => boolean): Promise<T> => {
+    const doing = work();
+    errand = doing.then(wentIn, () => false).finally(() => (errand = null));
+    return doing;
+  };
 
   const forgetAside = (of: WomanCase, form: ClinicianFormKey) => {
     dropAside(storage, scope, of.screening.ID, form);
@@ -185,6 +194,9 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     if (stands() && (result.ok || !result.unsure)) {
       delete unsure[form];
       markSent(...copy, basedOn, null);
+      // A copy made only to note what was sent goes again when that was refused.
+      const left = result.ok ? null : loadDraft(...copy);
+      if (left && allInAvni(woman!, form, viewOf(woman!, form, left.answers))) deleteDraft(...copy);
     }
     return { result, stands };
   };
@@ -217,6 +229,49 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
 
   const autosave = createAutosave<ClinicianFormKey, FormView>({ save, onState: show.state });
 
+  const submit: CaseSaves["submit"] = async (form, view, leaving) => {
+    const began = reading;
+    // A draft on its way is waited for: the submit then builds on the visit it made.
+    await autosave.pause();
+    if (!woman || reading !== began) return null;
+    const { result } = await send(woman, form, view, "submit", leaving);
+    if (!result.ok) autosave.resume();
+    return result;
+  };
+
+  const discard: CaseSaves["discard"] = async (form) => {
+    const began = reading;
+    // A draft on its way is waited for, or its answers would come after they were taken off.
+    await autosave.pause();
+    if (!woman || reading !== began) return null;
+    const { screening, visits, submitted, subject } = woman;
+    if (!isSubmitted(woman, form) && (submitted[form] || unsure[form])) {
+      const result = await discardDraft(
+        { formKey: form, screening, screenings: visits.screening, draft: submitted[form], me, unsure: unsure[form] },
+        { patch: api.patch, visitsNow: (of) => api.visitsOf(subject.ID, of) },
+      );
+      if (!result.ok) {
+        autosave.resume();
+        return result;
+      }
+      api.invalidate();
+    }
+    deleteDraft(storage, scope, screening.ID, form);
+    return { ok: true };
+  };
+
+  const book: CaseSaves["bookReview"] = async () => {
+    if (!woman) return "The case is being read again. Try again in a moment.";
+    const { subject, screening, visits } = woman;
+    return bookReview(
+      { subject, screening, screenings: visits.screening, now: serverNow() },
+      { schedule: api.schedule, visitsNow: (of) => api.visitsOf(subject.ID, of) },
+    );
+  };
+
+  /** Null: the case was read afresh because an earlier try had gone in after all, and the page says so. */
+  const notRefused = (result: { ok: boolean } | null) => !result || result.ok;
+
   return {
     woman: () => woman,
     opened: (read) => {
@@ -245,35 +300,8 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
       if (saves) autosave.changed(form, view, openedView(woman, form).answers);
       return kept;
     },
-    submit: async (form, view, leaving) => {
-      const began = reading;
-      // A draft on its way is waited for: the submit then builds on the visit it made.
-      await autosave.pause();
-      if (!woman || reading !== began) return null;
-      const { result } = await send(woman, form, view, "submit", leaving);
-      if (!result.ok) autosave.resume();
-      return result;
-    },
-    discard: async (form) => {
-      const began = reading;
-      // A draft on its way is waited for, or its answers would come after they were taken off.
-      await autosave.pause();
-      if (!woman || reading !== began) return null;
-      const { screening, visits, submitted, subject } = woman;
-      if (!isSubmitted(woman, form) && (submitted[form] || unsure[form])) {
-        const result = await discardDraft(
-          { formKey: form, screening, screenings: visits.screening, draft: submitted[form], me, unsure: unsure[form] },
-          { patch: api.patch, visitsNow: (of) => api.visitsOf(subject.ID, of) },
-        );
-        if (!result.ok) {
-          autosave.resume();
-          return result;
-        }
-        api.invalidate();
-      }
-      deleteDraft(storage, scope, screening.ID, form);
-      return { ok: true };
-    },
+    submit: (form, view, leaving) => run(() => submit(form, view, leaving), notRefused),
+    discard: (form) => run(() => discard(form), notRefused),
     putBack: (form) => {
       const aside = asides[form];
       if (!woman || !aside) return false;
@@ -286,17 +314,15 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     dismiss: (form) => {
       if (woman && asides[form]) forgetAside(woman, form);
     },
-    bookReview: async () => {
-      if (!woman) return "The case is being read again. Try again in a moment.";
-      const { subject, screening, visits } = woman;
-      return bookReview(
-        { subject, screening, screenings: visits.screening, now: serverNow() },
-        { schedule: api.schedule, visitsNow: (of) => api.visitsOf(subject.ID, of) },
-      );
+    bookReview: () => run(book, (failed) => !failed),
+    during: async (work) => void (await run(work, (wentIn) => wentIn)),
+    errand: () => errand,
+    flush: () => (errand ? errand.then(autosave.flush) : autosave.flush()),
+    idle: () => !errand && autosave.idle(),
+    stop: async () => {
+      await autosave.stop();
+      await errand;
     },
-    flush: autosave.flush,
-    idle: autosave.idle,
-    stop: autosave.stop,
     forget: () => {
       forgotten = true;
       void autosave.stop();

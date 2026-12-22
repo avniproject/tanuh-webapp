@@ -27,7 +27,13 @@ function setup(outcome: SaveOutcome = SAVED) {
 /** The same, as a page puts it on the list of savers. */
 function saver(outcome: SaveOutcome = SAVED) {
   const { save, auto } = setup(outcome);
-  return { save, auto: { ...auto, forget: vi.fn(() => void auto.stop()) } };
+  return { save, auto: { ...auto, errand: () => null, forget: vi.fn(() => void auto.stop()) } };
+}
+/** A page on which something was asked for, a submit say, that ends when told to. */
+function busySaver() {
+  let end: (went: boolean) => void = () => {};
+  let errand: Promise<boolean> | null = new Promise<boolean>((r) => (end = r)).finally(() => (errand = null));
+  return { end: (went: boolean) => end(went), auto: { ...saver().auto, errand: () => errand, flush: async () => void (await errand) } };
 }
 /** A save that ends when told to. */
 function held() {
@@ -323,6 +329,30 @@ describe("signing out", () => {
     expect(done).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(done).toBe(true);
+  });
+
+  // 22 Dec 2026: signing out cut off a submit on its way, and nobody was told.
+  it("waits for what was asked for in a case, and says when that did not go in", async () => {
+    for (const went of [true, false]) {
+      const { auto, end } = busySaver();
+      openCase("a", auto);
+      openCase("b", setup().auto);
+      let last: unknown = "not known yet";
+      const flushed = flushOpenForms().then((l) => (last = l));
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(last).toBe("not known yet");
+      end(went);
+      await flushed;
+      expect(last).toBe(went ? null : "failed");
+    }
+  });
+
+  it("says when that is still on its way after a while", async () => {
+    openCase("a", busySaver().auto);
+    let last: unknown;
+    void flushOpenForms().then((l) => (last = l));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(last).toBe("going");
   });
 
   it("makes them all forget, so nothing is sent or kept once the next user is signing in", async () => {

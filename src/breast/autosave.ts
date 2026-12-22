@@ -176,8 +176,12 @@ export function createAutosave<F extends string, P extends { answers: Answers }>
   };
 }
 
-/** What a page puts on the list below. `forget`: it also writes nothing down any more, not even how a running save ends. */
-export type Saver = Pick<Autosave<string, never>, "flush" | "stop" | "idle"> & { forget: () => void };
+/**
+ * What a page puts on the list below. `errand`: what the user asked for there and is on its way, a submit say. It ends
+ * with whether that went in, and `flush` and `stop` wait for it. `forget`: the page also writes nothing down any more,
+ * not even how a running save ends.
+ */
+export type Saver = Pick<Autosave<string, never>, "flush" | "stop" | "idle"> & { errand: () => Promise<boolean> | null; forget: () => void };
 
 // The savers at work, by user and case: the open page's, and that of a page left with something still to send. Kept
 // outside the pages, so that a case opened again waits for the page before it, and signing out for them all.
@@ -211,8 +215,17 @@ export function openCase(key: string, saver: Saver): { ready: Promise<void>; lea
   };
 }
 
-/** Sends what is waiting in any case, before signing out asks about what is left. */
-export const flushOpenForms = (): Promise<void> => givenUp(Promise.all([...savers.values()].map(({ saver }) => saver.flush())));
+/**
+ * Before signing out asks about what is left: sends what is waiting in any case, and waits for what was asked for there.
+ * "failed": that did not go in. "going": it is still on its way.
+ */
+export async function flushOpenForms(): Promise<"failed" | "going" | null> {
+  const open = [...savers.values()].map(({ saver }) => saver);
+  const errands = open.map((saver) => saver.errand());
+  await givenUp(Promise.all(open.map((saver) => saver.flush())));
+  if (open.some((saver) => saver.errand())) return "going";
+  return (await Promise.all(errands)).includes(false) ? "failed" : null;
+}
 
 /** Signing out: nothing is sent from here on, nor written down in this browser. */
 export function stopSavers(): void {

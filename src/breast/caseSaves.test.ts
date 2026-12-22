@@ -619,6 +619,22 @@ describe("a submit", () => {
     expect(shown.woman!.submitted.clinician?.observations).toMatchObject({ "PS Case status": "Open" });
   });
 
+  // Signing out names every form this browser has a copy of, as answers it would delete.
+  it("that Avni refuses leaves a copy only of what Avni does not have", async () => {
+    const avni = fakeAvni([draftOf({ "PS Height cm": 158 })]);
+    const { saves, copy, type, view } = open(avni);
+    const refused = async () => {
+      avni.patch.mockRejectedValueOnce(answered(400));
+      expect(await saves.submit("assessment", view("assessment"))).toMatchObject({ ok: false });
+    };
+    type("assessment", weight(60));
+    await refused();
+    expect(copy("assessment")).toMatchObject({ answers: weight(60) });
+    await saves.flush();
+    await refused();
+    expect(copy("assessment")).toBeNull();
+  });
+
   it("that fails lets the automatic saves go on", async () => {
     const avni = fakeAvni();
     avni.create.mockRejectedValueOnce(answered(500));
@@ -627,6 +643,76 @@ describe("a submit", () => {
     expect(await saves.submit("assessment", view("assessment"))).toMatchObject({ ok: false, retry: true });
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
     expect(avni.held.map((v) => v.observations?.["PS Assessment form status"])).toEqual(["Draft"]);
+  });
+});
+
+// 22 Dec 2026: with every answer in Avni already, a submit left nothing in this browser to be asked about at Sign out.
+describe("what the user asked for and is on its way", () => {
+  /** Avni takes the next change in when told to. */
+  const holdPatch = (avni: Avni) => {
+    const real = avni.patch.getMockImplementation()!;
+    let land = () => {};
+    avni.patch.mockImplementationOnce(async (...args) => {
+      await new Promise<void>((done) => (land = done));
+      return real(...args);
+    });
+    return () => land();
+  };
+
+  it("is waited for by whoever leaves the case, opens it next or signs out", async () => {
+    const avni = fakeAvni();
+    const { saves, copy, type, view } = open(avni);
+    type("assessment", height(158));
+    await saves.flush();
+    expect([copy("assessment"), saves.errand(), saves.idle()]).toEqual([null, null, true]);
+    const land = holdPatch(avni);
+    const submitting = saves.submit("assessment", view("assessment"));
+    const errand = saves.errand();
+    const ended: string[] = [];
+    void saves.flush().then(() => ended.push("flush"));
+    void saves.stop().then(() => ended.push("stop"));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect([saves.idle(), ended]).toEqual([false, []]);
+    land();
+    expect(await submitting).toMatchObject({ ok: true });
+    expect(await errand).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect([saves.errand(), saves.idle(), ended.sort()]).toEqual([null, true, ["flush", "stop"]]);
+  });
+
+  it("is a submit, a discard, a booking and what the page itself does, and tells whether it went in", async () => {
+    const avni = fakeAvni([draftOf({ "PS Assessment form status": "Submitted", "PS Height cm": 158 })]);
+    const { saves, type, view, schedule } = open(avni);
+    const went = async (work: Promise<unknown>) => {
+      const errand = saves.errand();
+      await work;
+      return errand;
+    };
+    type("assessment", height(160));
+    avni.patch.mockRejectedValueOnce(answered(500));
+    expect(await went(saves.submit("assessment", view("assessment")))).toBe(false);
+    expect(await went(saves.submit("assessment", view("assessment")))).toBe(true);
+    expect(await went(saves.discard("assessment"))).toBe(true);
+    schedule.mockRejectedValueOnce(lostReply());
+    expect(await went(saves.bookReview())).toBe(false);
+    expect(await went(saves.bookReview())).toBe(true);
+    for (const answer of [true, false]) expect(await went(saves.during(async () => answer))).toBe(answer);
+  });
+
+  // The page then says that the form is submitted, and what was typed since stays with the copy it is named by.
+  it("did not fail when an earlier try turns out to have gone in", async () => {
+    const avni = fakeAvni();
+    const land = landing(avni);
+    const { saves, type, view, reread } = open(avni);
+    type("assessment", height(158));
+    void saves.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    const submitting = saves.submit("assessment", view("assessment"));
+    const errand = saves.errand();
+    reread();
+    land();
+    expect(await submitting).toBeNull();
+    expect(await errand).toBe(true);
   });
 });
 
