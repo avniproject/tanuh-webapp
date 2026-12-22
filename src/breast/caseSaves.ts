@@ -51,9 +51,9 @@ export interface CaseSaves extends Saver {
   refresh: (next: (woman: WomanCase) => WomanCase) => boolean;
   /**
    * A form was changed on the screen. `unsaved`: it holds something Avni does not have. `kept`: that is in this
-   * browser too, so it outlives the page.
+   * browser too, so it outlives the page. Null while the case is read afresh: the form is on its way off the screen.
    */
-  changed: (form: ClinicianFormKey, view: FormView) => { unsaved: boolean; kept: boolean };
+  changed: (form: ClinicianFormKey, view: FormView) => { unsaved: boolean; kept: boolean } | null;
   /** Submits a form. Null when the case was read afresh before its turn came: nothing was sent then. */
   submit: (form: ClinicianFormKey, view: FormView, leaving?: "remove" | "keep") => Promise<SubmitResult | null>;
   /**
@@ -237,7 +237,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
       return true;
     },
     changed: (form, view) => {
-      if (!woman) return { unsaved: true, kept: false };
+      if (!woman) return null;
       // A review is its writer's alone until it is submitted, and a submitted form is changed only by Update.
       const saves = form !== "clinician" && !isSubmitted(woman, form);
       const kept = keep(woman, form, view, saves && autosave.holds(form, view.answers));

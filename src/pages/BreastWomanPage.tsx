@@ -287,6 +287,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   // clinician left the page or changed step within the delay.
   const noteChange = (formKey: ClinicianFormKey, view: FormView) => {
     const now = saves.changed(formKey, view);
+    if (!now) return;
     setChanged((c) => (c[formKey]?.unsaved === now.unsaved && c[formKey]?.kept === now.kept ? c : { ...c, [formKey]: now }));
   };
 

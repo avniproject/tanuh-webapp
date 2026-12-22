@@ -181,6 +181,16 @@ describe("a form in progress", () => {
     expect(avni.create).not.toHaveBeenCalled();
     expect(copy("assessment")).toMatchObject({ answers: height(158) });
   });
+
+  // The page draws the old form once more after it has let go of the case: the case read next is not changed by that.
+  it("says nothing of a form while no case is open", async () => {
+    const { saves, copy, type, view } = open(fakeAvni());
+    type("assessment", height(158));
+    await saves.discard("assessment");
+    saves.closed();
+    expect(saves.changed("assessment", view("assessment"))).toBeNull();
+    expect(copy("assessment")).toBeNull();
+  });
 });
 
 // 22 Dec 2026: after a lost reply the page took its own save for somebody else's, and what was typed next was dropped.
