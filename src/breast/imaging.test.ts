@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { biopsyPending, biopsyWait, caseProgress, groundTruth, imagingRecorded, nextPending, pendingItems, recallAdvised } from "./imaging";
+import {
+  biopsyPending,
+  biopsyWait,
+  caseComplete,
+  caseProgress,
+  groundTruth,
+  imagingRecorded,
+  nextPending,
+  pendingItems,
+  recallAdvised,
+} from "./imaging";
 
 const mammogram = (extra: Record<string, unknown> = {}) => ({
   "PS Imaging performed": "Mammogram",
@@ -105,6 +115,25 @@ describe("recallAdvised", () => {
     expect(recallAdvised(review(SUSPICIOUS))).toBe(false);
     expect(recallAdvised(review(RECALL, { "PS Clinician form status": "Draft" }))).toBe(false);
     expect(recallAdvised({})).toBe(false);
+  });
+});
+
+describe("caseComplete", () => {
+  const marked = (diagnosis: string) => review(diagnosis, { "PS Case status": "Completed" });
+
+  it("needs someone to have marked the case complete", () => {
+    expect(caseComplete({}, marked("Benign"))).toBe(true);
+    expect(caseComplete({}, { ...marked("Benign"), "PS Case status": ["Completed"] })).toBe(true);
+    expect(caseComplete({}, review("Benign"))).toBe(false);
+    expect(caseComplete({}, { ...marked("Benign"), "PS Case status": "Open" })).toBe(false);
+  });
+
+  // A case closed before this rule, or one whose reopening did not reach Avni, is still a case to work on.
+  it("is not complete while a biopsy or a recall is pending, whatever its status says", () => {
+    expect(caseComplete({ "PS Biopsy status": "Advised – not yet done" }, marked("Benign"))).toBe(false);
+    expect(caseComplete({ "PS Biopsy status": "Not advised" }, marked(SUSPICIOUS))).toBe(false);
+    expect(caseComplete({}, marked(RECALL))).toBe(false);
+    expect(caseComplete({ "PS Biopsy status": "Result available", "PS Biopsy result": "Benign" }, marked(SUSPICIOUS))).toBe(true);
   });
 });
 

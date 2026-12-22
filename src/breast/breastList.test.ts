@@ -285,6 +285,23 @@ describe("imaging, drafts kept in Avni, and completion", () => {
     expect(one(mammogram, { "PS Case status": "Open" }).completed).toBe(false);
   });
 
+  // A biopsy advised after completion was on no list: the case stayed under Completed cases (22 Dec 2026).
+  it("brings a completed case back to Open cases and Biopsy pending when a biopsy is advised later", () => {
+    const done = { "PS Final diagnosis": "Benign", "PS Case status": "Completed" };
+    const advised = one({ ...mammogram, "PS Biopsy status": "Advised – not yet done" }, done);
+    expect(inTab([advised], "open")).toHaveLength(1);
+    expect(tileCount(inTab([advised], "open"), "biopsy")).toBe(1);
+    expect(openCount([advised])).toBe(1);
+    // As that test case stands on UAT: closed, with a final diagnosis that advises a biopsy.
+    const byDiagnosis = one({ ...mammogram, "PS Biopsy status": "Not advised" }, { ...done, "PS Final diagnosis": "Suspicious – biopsy advised" });
+    expect(tileCount(inTab([byDiagnosis], "open"), "biopsy")).toBe(1);
+  });
+
+  it("keeps a completed case under Completed cases while no biopsy or recall is pending", () => {
+    const done = one({ ...mammogram, "PS Biopsy status": "Result available", "PS Biopsy result": "Benign" }, { "PS Final diagnosis": "Benign", "PS Case status": "Completed" });
+    expect(inTab([done], "completed")).toHaveLength(1);
+  });
+
   it("does not read an imaging visit recorded before this screening", () => {
     const s = screening("w1", 3);
     const old = visit("Breast Imaging and Reports", "w1", 30, mammogram);

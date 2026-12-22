@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { EncounterApiResponse } from "@/api/types";
 import { FORM_DRAFT, FORM_STATUS_OBS } from "./breastConcepts";
 import type { Draft } from "./drafts";
-import { formStatuses, openingStep, stepDone, submitShown, unsavedFormOf, type FormStatuses } from "./caseSteps";
+import { caseNotes, formStatuses, openingStep, stepDone, submitShown, unsavedFormOf, type FormStatuses } from "./caseSteps";
 
 const recorded = { "PS Imaging performed": "Mammogram", "PS Mammogram BI-RADS": "BI-RADS 1", "PS Breast density": "B · scattered fibroglandular" };
 const biopsyAwaited = { ...recorded, "PS Biopsy status": "Done – result awaited" };
@@ -99,6 +99,50 @@ describe("stepDone", () => {
     expect(stepDone("clinician", all, recorded, reviewed("Incomplete – recall advised"))).toBe(false);
     expect(stepDone("imaging", all, recorded, reviewed("Incomplete – recall advised"))).toBe(true);
     expect(stepDone("clinician", all, recorded, benign)).toBe(true);
+  });
+});
+
+describe("caseNotes", () => {
+  const closed = { "PS Case completed by": "Dr B", "PS Case completed on": "2026-12-20T08:00:00.000Z" };
+  const suspicious = reviewed("Suspicious – biopsy advised");
+  const notAdvised = { ...recorded, "PS Biopsy status": "Not advised" };
+
+  it("says nothing on a case with nothing out of place, open or complete", () => {
+    expect(caseNotes(recorded, {})).toEqual([]);
+    expect(caseNotes(biopsyAwaited, benign)).toEqual([]);
+    expect(caseNotes(recorded, { ...benign, ...closed, "PS Case status": "Completed" })).toEqual([]);
+  });
+
+  it("asks for the biopsy status to be corrected when only the final diagnosis advises a biopsy", () => {
+    expect(caseNotes(notAdvised, suspicious)).toEqual([
+      "The final diagnosis advises a biopsy, but Biopsy status in Imaging & reports says “Not advised”. Correct the status there. The case stays open until a biopsy result is recorded.",
+    ]);
+    expect(caseNotes(recorded, suspicious)).toEqual([
+      "The final diagnosis advises a biopsy, but Biopsy status in Imaging & reports is not recorded. Record it there. The case stays open until a biopsy result is recorded.",
+    ]);
+  });
+
+  it("says how a recall ends", () => {
+    expect(caseNotes(recorded, reviewed("Incomplete – recall advised"))).toEqual([
+      "The final diagnosis advises a recall. The case stays open until the final diagnosis is changed.",
+    ]);
+  });
+
+  it("says why a case marked complete is open again, whether or not Avni was told", () => {
+    const because = "This case was marked complete. It is open again because a biopsy is pending.";
+    expect(caseNotes(biopsyAwaited, { ...benign, ...closed, "PS Case status": "Open" })).toEqual([because]);
+    expect(caseNotes(biopsyAwaited, { ...benign, ...closed, "PS Case status": "Completed" })).toEqual([because]);
+    expect(caseNotes(notAdvised, { ...suspicious, ...closed, "PS Case status": "Completed" })[0]).toBe(because);
+    expect(caseNotes(recorded, { ...reviewed("Incomplete – recall advised"), ...closed, "PS Case status": "Completed" })[0]).toBe(
+      "This case was marked complete. It is open again because the final diagnosis advises a recall.",
+    );
+  });
+
+  it("asks for another look once the biopsy that opened it again is settled", () => {
+    const settled = { ...recorded, "PS Biopsy status": "Result available", "PS Biopsy result": "Malignant" };
+    expect(caseNotes(settled, { ...benign, ...closed, "PS Case status": "Open" })).toEqual([
+      "This case was marked complete and has been opened again since. Check that the final diagnosis still holds, then mark it complete.",
+    ]);
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clearDrafts, deleteDraft, draftMarks, loadDraft, restorableDraft, sameAnswers, saveDraft, type DraftScope } from "./drafts";
+import { clearDrafts, deleteDraft, draftMarks, loadDraft, rebaseDraft, restorableDraft, sameAnswers, saveDraft, type DraftScope } from "./drafts";
 
 function memoryStorage(): Storage {
   const map = new Map<string, string>();
@@ -98,6 +98,18 @@ describe("a browser copy of a saved form", () => {
     const fresh = { ...kept, basedOn: null }; // begun on a form never saved
     expect(restorableDraft(fresh, undefined)).toBe(fresh);
     expect(restorableDraft(null, undefined)).toBeNull();
+  });
+
+  it("follows a change the app itself made to the form's visit, and no other", () => {
+    const s = store();
+    saveDraft(s, me, "scr-1", "clinician", { c1: "a1" }, "2026-12-07T10:00:00.000Z");
+    rebaseDraft(s, me, "scr-1", "clinician", "2026-12-07T10:00:00.000Z", "2026-12-07T10:06:00.000Z");
+    expect(restorableDraft(loadDraft(s, me, "scr-1", "clinician"), "2026-12-07T10:06:00.000Z")?.answers).toEqual({ c1: "a1" });
+    // Begun on a version a colleague has since replaced: it stays behind.
+    rebaseDraft(s, me, "scr-1", "clinician", "2026-12-07T10:10:00.000Z", "2026-12-07T10:11:00.000Z");
+    expect(loadDraft(s, me, "scr-1", "clinician")?.basedOn).toBe("2026-12-07T10:06:00.000Z");
+    rebaseDraft(s, me, "scr-2", "clinician", "2026-12-07T10:00:00.000Z", "2026-12-07T10:06:00.000Z");
+    expect(loadDraft(s, me, "scr-2", "clinician")).toBeNull();
   });
 
   it("does not show a copy of a saved form once that form is gone", () => {

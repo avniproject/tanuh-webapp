@@ -15,22 +15,24 @@ import {
   CASE_COMPLETED,
   CASE_OBS,
   CLINICIAN_FORMS,
+  REVIEW_OBS,
   SCREENING_VIEW_SKIP,
   SELF_EXAM_VIDEO_QUESTION,
   type ClinicianFormKey,
 } from "@/breast/breastConcepts";
 import { formVisitFor, placeName, referredForCare, riskClassOf, type FormStatus } from "@/breast/breastList";
-import { formStatuses, openingStep, stepDone, submitShown, unsavedFormOf, type CaseStep } from "@/breast/caseSteps";
+import { caseNotes, formStatuses, openingStep, stepDone, submitShown, unsavedFormOf, type CaseStep } from "@/breast/caseSteps";
 import { auditEntries } from "@/breast/audit";
 import { AuditLog } from "@/breast/AuditLog";
 import { CompleteDialog } from "@/breast/CompleteDialog";
-import { biopsyPending, caseProgress, groundTruth, imagingRecorded, pendingItems } from "@/breast/imaging";
-import { deleteDraft, loadDraft, restorableDraft, sameAnswers, saveDraft, type DraftScope } from "@/breast/drafts";
+import { IMAGING_OBS, biopsyPending, caseComplete, caseProgress, groundTruth, imagingRecorded, pendingItems } from "@/breast/imaging";
+import { deleteDraft, loadDraft, rebaseDraft, restorableDraft, sameAnswers, saveDraft, type DraftScope } from "@/breast/drafts";
 import { prefillPlaces } from "@/breast/places";
 import { SelfExamVideo } from "@/breast/SelfExamVideo";
 import { completeFailure, submitClinicianForm } from "@/breast/submit";
 import { Card, FormStatusPill, Pill, PillButton, RiskPill } from "@/breast/ui";
-import { OutsideArea, changedSince, loadWomanCase, registryOf, ruleSubject, visitAnswers, type WomanCase } from "@/breast/womanCase";
+import { OutsideArea, changedSince, loadWomanCase, registryOf, ruleSubject, visitAnswers, withSaved, type WomanCase } from "@/breast/womanCase";
+import { codedAnswerName } from "@/constants/tanuhConcepts";
 import type { Answers } from "@/forms/engine/answers";
 import { allElements } from "@/forms/engine/formDef";
 import type { FormView } from "@/forms/engine/formState";
@@ -113,8 +115,8 @@ export function BreastWomanPage() {
   const [reload, setReload] = useState(0);
   // Files still uploading on the open form: until they are in, the step, the page and the case stay put.
   const [uploading, setUploading] = useState(0);
-  // The load after a submit or an update, at which to offer marking the case complete. Any later
-  // load makes it stale, so the offer is made once, on the case as just saved.
+  // The load at which to ask whether to mark the case complete: the one after a submit or an update, or the
+  // one on screen when the header's button is pressed. Any later load makes it stale, so it is asked once.
   const [askCompleteAt, setAskCompleteAt] = useState<number | null>(null);
   useEffect(() => {
     if (!uploading) return;
@@ -240,7 +242,7 @@ export function BreastWomanPage() {
     clinicianObs,
   );
   const stillPending = pendingItems(progress);
-  const completed = clinicianObs[CASE_OBS.status] === CASE_COMPLETED;
+  const completed = caseComplete(imagingObs, clinicianObs);
   // Every step recorded and nothing pending: the case may be marked complete.
   const ready = !completed && stillPending === 0 && !!woman.submitted.clinician;
   const completeHeld = unsavedForm
@@ -324,6 +326,8 @@ export function BreastWomanPage() {
         existing,
         siblings: woman.visits[formKey],
         openClinicianVisit: !!woman.booked.clinician || !!woman.submitted.clinician,
+        imagingVisit: woman.submitted.imaging,
+        reviewVisit: woman.submitted.clinician,
         placeUuids: new Set(
           allElements(woman.forms[formKey])
             .filter((e) => e.concept.dataType === "Location")
@@ -353,6 +357,13 @@ export function BreastWomanPage() {
         },
         patch: patchEncounter,
         schedule: scheduleEncounter,
+        onReopened: (review) => {
+          // The app's own change to the review: what is typed there and not sent yet still belongs to it.
+          const [from, to] = [woman.submitted.clinician, review].map((v) => v?.audit?.["Last modified at"]);
+          if (from && to) rebaseDraft(window.localStorage, scope, screeningUuid, "clinician", from, to);
+          setWoman((w) => (w ? withSaved(w, "clinician", review) : w));
+          invalidateEncounterSweeps();
+        },
         onSaved: () => {
           deleteDraft(window.localStorage, scope, screeningUuid, formKey);
           setDraftSaved((d) => ({ ...d, [formKey]: "" }));
@@ -515,7 +526,7 @@ export function BreastWomanPage() {
             <Tooltip title={completeHeld ?? ""}>
               {/* A disabled button gets no pointer events, so the tooltip hangs on this wrapper. */}
               <span>
-                <PillButton variant="filled" disabled={submitting || !!completeHeld} onClick={() => void markComplete()}>
+                <PillButton variant="filled" disabled={submitting || !!completeHeld} onClick={() => setAskCompleteAt(reload)}>
                   Mark case complete
                 </PillButton>
               </span>
@@ -527,6 +538,11 @@ export function BreastWomanPage() {
             She has been screened again since this screening.
           </Alert>
         )}
+        {caseNotes(imagingObs, clinicianObs).map((note) => (
+          <Alert key={note} severity="warning" sx={{ mt: 1.5 }}>
+            {note}
+          </Alert>
+        ))}
       </Card>
 
       {notice && (
@@ -629,6 +645,8 @@ export function BreastWomanPage() {
       <CompleteDialog
         open={askCompleteAt === reload && ready && !unsavedForm && !submitting && uploading === 0}
         caseId={caseId}
+        finalDiagnosis={codedAnswerName(clinicianObs[REVIEW_OBS.finalDiagnosis]) ?? null}
+        biopsyResult={codedAnswerName(imagingObs[IMAGING_OBS.biopsyResult]) ?? null}
         onClose={() => setAskCompleteAt(null)}
         onComplete={() => void markComplete()}
       />

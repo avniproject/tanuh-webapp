@@ -1,10 +1,10 @@
 // Where a breast case stands, step by step: which step it opens on, which step cards show as done,
 // and when a submitted form offers Update. Pure, so the page and its tests read the same rules.
 import type { EncounterApiResponse } from "@/api/types";
-import { CLINICIAN_FORM_KEYS, FORM_STATUS_OBS, type ClinicianFormKey } from "./breastConcepts";
+import { CASE_OBS, CLINICIAN_FORM_KEYS, FORM_STATUS_OBS, type ClinicianFormKey } from "./breastConcepts";
 import { savedStatus, type FormStatus } from "./breastList";
 import { restorableDraft, type Draft } from "./drafts";
-import { biopsyPending, imagingRecorded, recallAdvised, type Observations } from "./imaging";
+import { IMAGING_OBS, biopsyPending, biopsyWait, caseComplete, imagingRecorded, recallAdvised, type Observations } from "./imaging";
 
 /** The case page's steps: the field worker's screening, then the three clinician forms. */
 export type CaseStep = "responses" | ClinicianFormKey;
@@ -55,6 +55,31 @@ export function stepDone(step: CaseStep, statuses: FormStatuses, imaging: Observ
   if (statuses[step] !== "submitted") return false;
   if (step === "imaging") return imagingRecorded(imaging) && !biopsyPending(imaging, review);
   return step !== "clinician" || !recallAdvised(review);
+}
+
+/**
+ * What the case page says above the steps about a biopsy, a recall, or a case that was marked complete and is
+ * open again: why it is open, and what ends it where the forms do not say so themselves.
+ */
+export function caseNotes(imaging: Observations, review: Observations): string[] {
+  const notes: string[] = [];
+  const wait = biopsyWait(imaging, review);
+  const recall = recallAdvised(review);
+  if (review[CASE_OBS.completedOn] && !caseComplete(imaging, review)) {
+    notes.push(
+      wait
+        ? "This case was marked complete. It is open again because a biopsy is pending."
+        : recall
+          ? "This case was marked complete. It is open again because the final diagnosis advises a recall."
+          : "This case was marked complete and has been opened again since. Check that the final diagnosis still holds, then mark it complete.",
+    );
+  }
+  if (wait === "advised_in_review") {
+    const [stands, ask] = imaging[IMAGING_OBS.biopsyStatus] ? ["says “Not advised”", "Correct the status"] : ["is not recorded", "Record it"];
+    notes.push(`The final diagnosis advises a biopsy, but Biopsy status in Imaging & reports ${stands}. ${ask} there. The case stays open until a biopsy result is recorded.`);
+  }
+  if (recall) notes.push("The final diagnosis advises a recall. The case stays open until the final diagnosis is changed.");
+  return notes;
 }
 
 /** A submitted form offers Update only once an answer differs from what was submitted (workbook row 27). */

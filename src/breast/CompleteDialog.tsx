@@ -1,19 +1,25 @@
 import { Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@mui/material";
+import { Line } from "@/forms/readonly/FormAnswers";
 import { CR } from "@/theme/tokens";
 import { PillButton } from "./ui";
 
 /**
- * Offered after a form is submitted or updated and nothing on the case is left pending. Marking
- * the case complete is still the user's own statement; "Not now" leaves it open.
+ * Offered after a form is submitted or updated and nothing on the case is left pending, and asked by the
+ * header's own button. Marking the case complete is still the user's own statement; "Not now" leaves it
+ * open. It shows the diagnosis the case closes on, beside a biopsy result that may have come in since.
  */
 export function CompleteDialog({
   open,
   caseId,
+  finalDiagnosis,
+  biopsyResult,
   onComplete,
   onClose,
 }: {
   open: boolean;
   caseId: string | null;
+  finalDiagnosis: string | null;
+  biopsyResult: string | null;
   onComplete: () => void;
   onClose: () => void;
 }) {
@@ -23,8 +29,10 @@ export function CompleteDialog({
         {caseId ? `Mark case ${caseId} complete?` : "Mark this case complete?"}
       </DialogTitle>
       <DialogContent>
-        <Typography sx={{ fontFamily: CR.font, fontSize: 14, color: CR.textSecondary }}>
-          All steps of this case are recorded. Marking it complete moves it to Completed cases; its forms can still be updated.
+        <Line label="Final diagnosis" text={finalDiagnosis ?? "Not recorded"} />
+        {biopsyResult && <Line label="Biopsy result" text={biopsyResult} />}
+        <Typography sx={{ mt: 1.5, fontFamily: CR.font, fontSize: 14, color: CR.textSecondary }}>
+          Check that the final diagnosis still holds. Marking the case complete moves it to Completed cases; its forms can still be updated.
         </Typography>
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>

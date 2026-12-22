@@ -14,9 +14,9 @@ import type { ElementDef, FormDef } from "@/forms/engine/formDef";
 import { allElements } from "@/forms/engine/formDef";
 import type { FormView } from "@/forms/engine/formState";
 import { isVisible, statusKey } from "@/forms/engine/ruleRunner";
-import { BREAST_VISITS, FORM_DRAFT, FORM_STATUS_OBS, FORM_SUBMITTED, type ClinicianFormKey } from "./breastConcepts";
+import { BREAST_VISITS, CASE_OBS, CASE_OPEN, FORM_DRAFT, FORM_STATUS_OBS, FORM_SUBMITTED, type ClinicianFormKey } from "./breastConcepts";
 import { savedStatus } from "./breastList";
-import { GROUND_TRUTH_INPUTS, IMAGING_OBS, groundTruth } from "./imaging";
+import { GROUND_TRUTH_INPUTS, IMAGING_OBS, followUpPending, groundTruth, markedComplete, type Observations } from "./imaging";
 
 export interface SubmitInput {
   formKey: ClinicianFormKey;
@@ -35,6 +35,9 @@ export interface SubmitInput {
   siblings: EncounterApiResponse[];
   /** A Clinician Assessment already exists for her, booked or saved, so none needs booking. */
   openClinicianVisit: boolean;
+  /** The saved Imaging & reports and Clinician review of the case, as the page holds them: an update to either can open a completed case again. */
+  imagingVisit: EncounterApiResponse | null;
+  reviewVisit: EncounterApiResponse | null;
   /** The uuids of the places the form's Location questions offer. */
   placeUuids: ReadonlySet<string>;
   /** The saved visit's answers as they were read, and which questions were not read in full. */
@@ -52,6 +55,8 @@ export interface SubmitDeps {
   /** Read from Avni now: whether a Clinician Assessment is booked or saved for this screening. */
   clinicianVisitExists: () => Promise<boolean>;
   schedule: (visit: ScheduleEncounterBody) => Promise<void>;
+  /** Called with the clinician review once it says the case is open again: its last change is the app's own. */
+  onReopened?: (review: EncounterApiResponse) => void;
   /** Called once the form is in Avni: drop the draft, refresh the lists. */
   onSaved: () => void;
 }
@@ -71,6 +76,30 @@ const isLocation = (e: ElementDef): boolean => e.concept.dataType === "Location"
 export function wasSubmitted(input: Pick<SubmitInput, "existing" | "formKey">): boolean {
   const { existing } = input;
   return !!existing?.["Encounter date time"] && savedStatus(existing, FORM_STATUS_OBS[input.formKey]) === "submitted";
+}
+
+/** Whether a biopsy or a recall was pending before this save, and whether one is after it. Only two of the forms can change that. */
+function followUp(input: SubmitInput, saved: Observations): { before: boolean; after: boolean } {
+  const imaging = input.imagingVisit?.observations ?? {};
+  const review = input.reviewVisit?.observations ?? {};
+  return {
+    before: followUpPending(imaging, review),
+    after: followUpPending(
+      input.formKey === "imaging" ? { ...imaging, ...saved } : imaging,
+      input.formKey === "clinician" ? { ...review, ...saved } : review,
+    ),
+  };
+}
+
+/**
+ * Whether this save opens a case somebody marked complete. It does when it leaves a biopsy or a recall pending,
+ * and also when it settles one: otherwise the case would close itself the moment a biopsy result is typed,
+ * before a clinician has looked at the diagnosis again.
+ */
+function reopensCase(input: SubmitInput, saved: Observations): boolean {
+  if (input.formKey === "assessment" || !markedComplete(input.reviewVisit?.observations ?? {})) return false;
+  const { before, after } = followUp(input, saved);
+  return before || after;
 }
 
 export function buildSubmission(input: SubmitInput): Submission {
@@ -134,6 +163,8 @@ export function buildSubmission(input: SubmitInput): Submission {
     if (view.statuses.get(statusKey(e.uuid))?.failed) continue;
     observations[e.concept.name] = null;
   }
+  // The case's status is kept on the review, so a review that opens the case again says so in the same save.
+  if (input.formKey === "clinician" && reopensCase(input, observations)) observations[CASE_OBS.status] = CASE_OPEN;
   return {
     kind: "patch",
     uuid: existing.ID,
@@ -181,8 +212,29 @@ export function completeFailure(err: unknown): { text: string; reload: boolean }
   };
 }
 
+const NOT_REOPENED =
+  "Saved. This case was marked complete, and your account is not allowed to open it again. Ask the clinician to check the final diagnosis against the biopsy result.";
+
+/**
+ * Opens a completed case again on its clinician review, before the imaging form that makes it necessary is saved. In
+ * this order a write that fails leaves the case open or saves nothing; the other way round, a biopsy result could be
+ * saved while the case closes over it. Returns false when the account may not edit the review: the form is saved all
+ * the same, since staff who record imaging must not be stopped by it.
+ */
+async function reopenCase(review: EncounterApiResponse, deps: SubmitDeps): Promise<boolean> {
+  try {
+    const opened = await deps.patch(review.ID, { "Encounter type": BREAST_VISITS.clinician.name, observations: { [CASE_OBS.status]: CASE_OPEN } });
+    deps.onReopened?.(opened);
+    return true;
+  } catch (err) {
+    if ((err as { response?: { status?: number } })?.response?.status === 403) return false;
+    throw err;
+  }
+}
+
 export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps): Promise<SubmitResult> {
   let submission = buildSubmission(input);
+  let closesUnseen = false;
   try {
     // A create is keyed on the screening, so it would replace a submission made after this page
     // was opened (another tab, a colleague). Look first, and refuse, as the oral review does.
@@ -217,6 +269,11 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
       const booked = await deps.findBooked();
       if (booked) submission = buildSubmission({ ...input, existing: booked });
     }
+    if (input.formKey === "imaging" && input.reviewVisit && reopensCase(input, submission.body.observations)) {
+      const opened = await reopenCase(input.reviewVisit, deps);
+      // With something still pending the case reads as open anyway (imaging.ts, caseComplete).
+      closesUnseen = !opened && !followUp(input, submission.body.observations).after;
+    }
     if (submission.kind === "create") await deps.create(submission.body);
     else await deps.patch(submission.uuid, submission.body);
   } catch (err) {
@@ -225,7 +282,7 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
   deps.onSaved();
   // The Clinician Assessment is booked when the additional assessment is first submitted, not at a draft.
   const firstAssessment = input.formKey === "assessment" && input.mode === "submit" && !wasSubmitted(input);
-  if (!firstAssessment || input.openClinicianVisit) return { ok: true, warning: null };
+  if (!firstAssessment || input.openClinicianVisit) return { ok: true, warning: closesUnseen ? NOT_REOPENED : null };
   // Looked for again now, so that two colleagues submitting together book one visit, not two.
   // If the look fails the booking goes ahead: a visit too many can be cancelled, one too few is missed.
   if (await deps.clinicianVisitExists().catch(() => false)) return { ok: true, warning: null };

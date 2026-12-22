@@ -102,6 +102,20 @@ export function loadDraft(
   }
 }
 
+/**
+ * Moves a copy on to the form's next saved version when the app itself changed the visit and not its answers: opening
+ * a completed case again writes on the clinician review, and unsent changes to that review must not read as old ones.
+ */
+export function rebaseDraft(storage: Storage, scope: DraftScope, screeningUuid: string, form: ClinicianFormKey, from: string, to: string): void {
+  const kept = loadDraft(storage, scope, screeningUuid, form);
+  if (kept?.basedOn !== from) return;
+  try {
+    storage.setItem(key(scope, screeningUuid, form), JSON.stringify({ ...kept, basedOn: to }));
+  } catch {
+    // Storage switched off since: the copy stays on the version it was begun from.
+  }
+}
+
 export function deleteDraft(storage: Storage, scope: DraftScope, screeningUuid: string, form: ClinicianFormKey): void {
   try {
     storage.removeItem(key(scope, screeningUuid, form));

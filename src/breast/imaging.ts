@@ -1,7 +1,7 @@
 // PE-317: what the Imaging & reports step records, and the rules the case page and the list read
 // from it. The names mirror the "Breast Imaging and Reports" form of the bundle round that adds
 // it; the option texts are exact answer names, so casing or dash drift silently breaks a rule.
-import { FORM_DRAFT, FORM_STATUS_OBS, REVIEW_OBS } from "./breastConcepts";
+import { CASE_COMPLETED, CASE_OBS, FORM_DRAFT, FORM_STATUS_OBS, REVIEW_OBS } from "./breastConcepts";
 
 export const IMAGING_OBS = {
   performed: "PS Imaging performed",
@@ -105,6 +105,19 @@ export const biopsyPending = (imaging: Observations, review: Observations): bool
 
 /** The final diagnosis asks the woman back. Nothing on the forms records that she came, so it stands until the diagnosis is changed. */
 export const recallAdvised = (review: Observations): boolean => /recall advised/i.test(submittedDiagnosis(review));
+
+/** What can still be pending once every form is submitted. */
+export const followUpPending = (imaging: Observations, review: Observations): boolean => biopsyPending(imaging, review) || recallAdvised(review);
+
+/** Somebody marked the case complete: recorded on the clinician review. */
+export const markedComplete = (review: Observations): boolean => answer(review, CASE_OBS.status) === CASE_COMPLETED;
+
+/**
+ * Whether the case is complete: marked so, and nothing has become pending since. An update that brings up a
+ * biopsy or a recall also writes the case back to Open (submit.ts); this reading covers the cases closed
+ * before that was done, and a write that did not reach Avni.
+ */
+export const caseComplete = (imaging: Observations, review: Observations): boolean => markedComplete(review) && !followUpPending(imaging, review);
 
 const biradsNumber = (value: string | null): number | null => {
   const match = value?.match(/(\d)\s*$/);

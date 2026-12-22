@@ -3,8 +3,6 @@ import type { EncounterApiResponse } from "@/api/types";
 import {
   BREAST_OBS,
   BREAST_VISITS,
-  CASE_COMPLETED,
-  CASE_OBS,
   FORM_DRAFT,
   FORM_STATUS_OBS,
   HIGH_RISK,
@@ -12,7 +10,7 @@ import {
   type ClinicianFormKey,
 } from "./breastConcepts";
 import { codedAnswerName } from "@/constants/tanuhConcepts";
-import { biopsyWait, caseProgress, imagingRecorded, nextPending, type BiopsyWait, type ProgressItem } from "./imaging";
+import { biopsyWait, caseComplete, caseProgress, imagingRecorded, nextPending, type BiopsyWait, type ProgressItem } from "./imaging";
 
 export type FormStatus = "not_started" | "draft" | "submitted";
 export type ReferralReason = "Red-flag symptom" | "AI high risk" | "FLW decision";
@@ -46,7 +44,7 @@ export interface BreastCase {
   /** Everything the case needs, in order, and the first of them still waited for. */
   progress: ProgressItem[];
   nextPending: ProgressItem | null;
-  /** Someone pressed "Mark case complete". */
+  /** Someone pressed "Mark case complete", and no biopsy or recall is pending since. */
   completed: boolean;
 }
 
@@ -173,7 +171,6 @@ export function buildBreastCases(
         imagingObs,
         reviewObs,
       );
-      const caseStatus = reviewObs[CASE_OBS.status];
       return {
         screeningUuid: s.ID,
         subjectUuid: s["Subject ID"],
@@ -193,7 +190,7 @@ export function buildBreastCases(
         biopsyWait: biopsy,
         progress,
         nextPending: nextPending(progress),
-        completed: (Array.isArray(caseStatus) ? caseStatus[0] : caseStatus) === CASE_COMPLETED,
+        completed: caseComplete(imagingObs, reviewObs),
       };
     });
 }

@@ -111,6 +111,16 @@ export function changedSince(opened: Pick<WomanCase, "submitted">, now: Pick<Wom
   return CLINICIAN_FORM_KEYS.some((k) => version(opened.submitted[k]) !== version(now.submitted[k]));
 }
 
+/** The case with one form's visit as Avni now holds it: a draft just saved, on the visit booked for it or a new one. */
+export function withSaved(woman: WomanCase, form: ClinicianFormKey, visit: EncounterApiResponse): WomanCase {
+  return {
+    ...woman,
+    visits: { ...woman.visits, [form]: [...woman.visits[form].filter((v) => v.ID !== visit.ID), visit] },
+    submitted: { ...woman.submitted, [form]: visit },
+    booked: { ...woman.booked, [form]: woman.booked[form]?.ID === visit.ID ? null : woman.booked[form] },
+  };
+}
+
 export function registryOf(woman: WomanCase): ConceptRegistry {
   return KEYS.reduce((r, k) => r.add(woman.forms[k]), new ConceptRegistry());
 }

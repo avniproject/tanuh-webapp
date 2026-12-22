@@ -3,8 +3,9 @@
 // can say. The case's completion is the one event recorded in the answers themselves (CASE_OBS).
 
 import type { EncounterApiResponse } from "@/api/types";
-import { CASE_COMPLETED, CASE_OBS, CLINICIAN_FORMS, CLINICIAN_FORM_KEYS, FORM_STATUS_OBS } from "./breastConcepts";
+import { CASE_OBS, CLINICIAN_FORMS, CLINICIAN_FORM_KEYS, FORM_STATUS_OBS } from "./breastConcepts";
 import { savedStatus } from "./breastList";
+import { markedComplete } from "./imaging";
 import type { WomanCase } from "./womanCase";
 
 export interface AuditEntry {
@@ -48,12 +49,14 @@ export function auditEntries(woman: Pick<WomanCase, "screening" | "submitted">, 
   ];
   for (const k of CLINICIAN_FORM_KEYS) rows.push(...formEntries(CLINICIAN_FORMS[k].title, woman.submitted[k], FORM_STATUS_OBS[k]));
   const clinicianObs = woman.submitted.clinician?.observations ?? {};
-  if (clinicianObs[CASE_OBS.status] === CASE_COMPLETED) {
+  // Who marked it complete stays recorded when an update opens the case again (submit.ts).
+  const completedOn = text(clinicianObs[CASE_OBS.completedOn]);
+  if (completedOn || markedComplete(clinicianObs)) {
     rows.push({
       step: "Case",
-      event: "Marked complete",
+      event: markedComplete(clinicianObs) ? "Marked complete" : "Marked complete, opened again since",
       who: text(clinicianObs[CASE_OBS.completedBy]),
-      when: text(clinicianObs[CASE_OBS.completedOn]),
+      when: completedOn,
     });
   }
   return rows;

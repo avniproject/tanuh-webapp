@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EncounterApiResponse } from "@/api/types";
-import { changedSince } from "./womanCase";
+import { changedSince, withSaved, type WomanCase } from "./womanCase";
 
 // Mark case complete reads the case again first: it must not complete a case a colleague has changed
 // since this page was opened (a biopsy marked as advised keeps the case open).
@@ -19,5 +19,27 @@ describe("changedSince", () => {
     expect(changedSince(forms(), forms({ clinician: visit("c2", "t1") }))).toBe(true);
     expect(changedSince(forms({ imaging: null }), forms())).toBe(true);
     expect(changedSince(forms(), forms({ assessment: null }))).toBe(true);
+  });
+});
+
+describe("withSaved", () => {
+  const woman = {
+    visits: { screening: [], assessment: [], imaging: [visit("i", "t1")], clinician: [visit("b", "t1")] },
+    submitted: { assessment: null, imaging: visit("i", "t1"), clinician: null },
+    booked: { assessment: null, imaging: null, clinician: visit("b", "t1") },
+  } as unknown as WomanCase;
+
+  it("puts the visit as Avni now holds it in place of the one the page had", () => {
+    const now = withSaved(woman, "imaging", visit("i", "t2"));
+    expect(now.submitted.imaging).toEqual(visit("i", "t2"));
+    expect(now.visits.imaging).toEqual([visit("i", "t2")]);
+    expect(now.booked).toEqual(woman.booked);
+  });
+
+  it("no longer counts a booked visit as booked once a form is saved on it", () => {
+    const now = withSaved(woman, "clinician", visit("b", "t2"));
+    expect(now.submitted.clinician).toEqual(visit("b", "t2"));
+    expect(now.booked.clinician).toBeNull();
+    expect(now.visits.clinician).toHaveLength(1);
   });
 });

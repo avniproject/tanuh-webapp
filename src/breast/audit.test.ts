@@ -75,6 +75,16 @@ describe("auditEntries", () => {
     expect(rows.at(-1)).toEqual({ step: "Case", event: "Marked complete", who: "Dr B", when: "2026-12-05T08:00:00.000Z" });
   });
 
+  it("still says who marked it complete once the case has been opened again", () => {
+    const clinician = visit(
+      "Breast Clinician Assessment",
+      { "PS Case status": "Open", "PS Case completed by": "Dr B", "PS Case completed on": "2026-12-05T08:00:00.000Z" },
+      { "Created by": "dr.b", "Created at": "2026-12-05T07:00:00.000Z", "Last modified by": "dr.c", "Last modified at": "2026-12-09T08:00:00.000Z" },
+    );
+    const rows = auditEntries({ screening, submitted: { assessment: null, imaging: null, clinician } }, "Initial screening");
+    expect(rows.at(-1)).toEqual({ step: "Case", event: "Marked complete, opened again since", who: "Dr B", when: "2026-12-05T08:00:00.000Z" });
+  });
+
   it("leaves who and when empty when Avni did not record them", () => {
     const bare = { ...screening, audit: undefined };
     expect(auditEntries({ screening: bare, submitted: { assessment: null, imaging: null, clinician: null } }, "Initial screening")[0]).toMatchObject({

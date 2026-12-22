@@ -8,7 +8,7 @@ import type { FormView } from "@/forms/engine/formState";
 import { buildSubmission, completeFailure, submitClinicianForm, type SubmitDeps, type SubmitInput } from "./submit";
 
 const form = parseForm(clinicianJson);
-const [classification, notes] = allElements(form);
+const [classification, notes, finalDiagnosis] = allElements(form);
 const view: FormView = {
   answers: { [classification.concept.uuid]: classification.concept.answers[0].uuid, [notes.concept.uuid]: "Seen today." },
   statuses: new Map(),
@@ -41,6 +41,8 @@ const input = (over: Partial<SubmitInput> = {}): SubmitInput => ({
   existing: null,
   siblings: [],
   openClinicianVisit: false,
+  imagingVisit: null,
+  reviewVisit: null,
   placeUuids: new Set<string>(),
   loaded: { answers: {}, unmapped: new Set<string>() },
   now,
@@ -420,6 +422,135 @@ describe("the imaging form", () => {
     const obs = imaging({ ...coded("PS Imaging performed", "Mammogram") }, { existing: savedVisit });
     expect(obs["PS Left CC mammogram DICOM"]).toBeNull();
     expect(obs["PS Imaging form status"]).toBe("Submitted");
+  });
+});
+
+// 22 Dec 2026: a biopsy advised after a case was marked complete left it under Completed cases, on no work list.
+describe("an update to a case marked complete", () => {
+  const imagingForm = parseForm(imagingJson);
+  const coded = (of: ReturnType<typeof allElements>, name: string, answer: string) => {
+    const e = of.find((x) => x.concept.name === name)!;
+    return { [e.concept.uuid]: e.concept.answers.find((a) => a.name === answer)!.uuid };
+  };
+  const results = { "PS Imaging performed": "Mammogram", "PS Mammogram BI-RADS": "BI-RADS 2", "PS Breast density": "B · scattered fibroglandular" };
+  const imagingAnswers = (biopsy: Record<string, string>) =>
+    Object.entries({ ...results, ...biopsy }).reduce((a, [name, answer]) => ({ ...a, ...coded(allElements(imagingForm), name, answer) }), {});
+  const imagingVisit = (biopsy: Record<string, string>) =>
+    enc({ ID: "img", "Encounter type": "Breast Imaging and Reports", "Encounter date time": "2026-11-21T09:00:00.000Z", observations: { ...results, "PS Imaging form status": "Submitted", ...biopsy } });
+  const reviewVisit = (diagnosis: string, caseStatus: string | null = "Completed") =>
+    enc({
+      ID: "rev",
+      "Encounter date time": "2026-11-21T10:00:00.000Z",
+      observations: { "PS Clinician form status": "Submitted", "PS Final diagnosis": diagnosis, ...(caseStatus ? { "PS Case status": caseStatus } : {}) },
+    });
+  const NOT_ADVISED = { "PS Biopsy status": "Not advised" };
+  const ADVISED = { "PS Biopsy status": "Advised – not yet done" };
+  const RESULT = { "PS Biopsy status": "Result available", "PS Biopsy result": "Benign" };
+  const deps = (over: Partial<SubmitDeps> = {}): SubmitDeps => ({
+    create: vi.fn(),
+    patch: vi.fn().mockImplementation((uuid: string) => Promise.resolve(enc({ ID: uuid, audit: { "Last modified at": "2026-11-23T08:00:01.000Z" } }))),
+    findSubmitted: vi.fn().mockResolvedValue(null),
+    findBooked: vi.fn().mockResolvedValue(null),
+    clinicianVisitExists: vi.fn().mockResolvedValue(false),
+    schedule: vi.fn(),
+    onSaved: vi.fn(),
+    ...over,
+  });
+  /** Imaging & reports updated from one biopsy answer to another. */
+  const imagingUpdate = (from: Record<string, string>, to: Record<string, string>, review: EncounterApiResponse) =>
+    input({
+      formKey: "imaging",
+      form: imagingForm,
+      view: { answers: imagingAnswers(to), statuses: new Map() },
+      existing: imagingVisit(from),
+      imagingVisit: imagingVisit(from),
+      reviewVisit: review,
+    });
+  const patched = (d: SubmitDeps) => vi.mocked(d.patch).mock.calls.map(([uuid, body]) => [uuid, body.observations["PS Case status"]]);
+  const refused = (status: number) => Object.assign(new Error(String(status)), { isAxiosError: true, response: { status, data: "" } });
+
+  it("opens the case first, then saves the biopsy that is now advised", async () => {
+    const d = deps();
+    expect(await submitClinicianForm(imagingUpdate(NOT_ADVISED, ADVISED, reviewVisit("Benign")), d)).toEqual({ ok: true, warning: null });
+    expect(patched(d)).toEqual([["rev", "Open"], ["img", undefined]]);
+    expect(vi.mocked(d.patch).mock.calls[0][1]).toEqual({ "Encounter type": "Breast Clinician Assessment", observations: { "PS Case status": "Open" } });
+  });
+
+  // Otherwise a case read as open only for its pending biopsy would close itself as the result is typed.
+  it("opens it as well when the update records the result a pending biopsy was waiting for", async () => {
+    const d = deps();
+    await submitClinicianForm(imagingUpdate(ADVISED, RESULT, reviewVisit("Benign")), d);
+    expect(patched(d)).toEqual([["rev", "Open"], ["img", undefined]]);
+    const byDiagnosis = deps();
+    await submitClinicianForm(imagingUpdate(NOT_ADVISED, RESULT, reviewVisit("Suspicious – biopsy advised")), byDiagnosis);
+    expect(patched(byDiagnosis)).toEqual([["rev", "Open"], ["img", undefined]]);
+  });
+
+  it("leaves the case complete when no biopsy or recall is involved", async () => {
+    const d = deps();
+    await submitClinicianForm(imagingUpdate(NOT_ADVISED, NOT_ADVISED, reviewVisit("Benign")), d);
+    expect(patched(d)).toEqual([["img", undefined]]);
+  });
+
+  it("writes nothing extra on a case that is open", async () => {
+    for (const status of [null, "Open"]) {
+      const d = deps();
+      await submitClinicianForm(imagingUpdate(NOT_ADVISED, ADVISED, reviewVisit("Benign", status)), d);
+      expect(patched(d)).toEqual([["img", undefined]]);
+    }
+  });
+
+  it("opens it in the same save when the clinician review itself changes the diagnosis", async () => {
+    const reviewUpdate = (from: string, to: string) => {
+      const saved = reviewVisit(from);
+      const answers = { ...view.answers, ...coded(allElements(form), finalDiagnosis.concept.name, to) };
+      return input({ view: { answers, statuses: new Map() }, existing: saved, reviewVisit: saved, imagingVisit: imagingVisit(NOT_ADVISED) });
+    };
+    for (const [from, to, status] of [
+      ["Benign", "Suspicious – biopsy advised", "Open"],
+      ["Benign", "Incomplete – recall advised", "Open"],
+      ["Incomplete – recall advised", "Benign", "Open"],
+      ["Benign", "Probably benign", undefined],
+    ] as const) {
+      const d = deps();
+      await submitClinicianForm(reviewUpdate(from, to), d);
+      expect([from, to, patched(d)]).toEqual([from, to, [["rev", status]]]);
+    }
+  });
+
+  it("saves nothing when the case could not be opened, so the two never disagree", async () => {
+    const d = deps({ patch: vi.fn().mockRejectedValueOnce(refused(502)) });
+    const result = await submitClinicianForm(imagingUpdate(ADVISED, RESULT, reviewVisit("Benign")), d);
+    expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/^The form was not saved/) });
+    expect(d.patch).toHaveBeenCalledTimes(1);
+    expect(d.onSaved).not.toHaveBeenCalled();
+  });
+
+  it("says the form was not saved when only the second save fails: the case is left open, never closed", async () => {
+    const d = deps({ patch: vi.fn().mockResolvedValueOnce(enc({ ID: "rev" })).mockRejectedValueOnce(refused(502)) });
+    const result = await submitClinicianForm(imagingUpdate(ADVISED, RESULT, reviewVisit("Benign")), d);
+    expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/^The form was not saved/) });
+    expect(patched(d)).toEqual([["rev", "Open"], ["img", undefined]]);
+    expect(d.onSaved).not.toHaveBeenCalled();
+  });
+
+  it("still saves the form for an account that may not edit the review, and says who has to look", async () => {
+    const noRight = () => vi.fn().mockRejectedValueOnce(refused(403)).mockResolvedValue(enc({ ID: "img" }));
+    const settling = deps({ patch: noRight() });
+    expect(await submitClinicianForm(imagingUpdate(ADVISED, RESULT, reviewVisit("Benign")), settling)).toEqual({
+      ok: true,
+      warning: "Saved. This case was marked complete, and your account is not allowed to open it again. Ask the clinician to check the final diagnosis against the biopsy result.",
+    });
+    expect(settling.onSaved).toHaveBeenCalledTimes(1);
+    // A pending biopsy opens the case by itself, on the list and here.
+    const advising = deps({ patch: noRight() });
+    expect(await submitClinicianForm(imagingUpdate(NOT_ADVISED, ADVISED, reviewVisit("Benign")), advising)).toEqual({ ok: true, warning: null });
+  });
+
+  it("hands back the review as it now stands, so that unsent changes to it are not taken for old ones", async () => {
+    const onReopened = vi.fn();
+    await submitClinicianForm(imagingUpdate(NOT_ADVISED, ADVISED, reviewVisit("Benign")), deps({ onReopened }));
+    expect(onReopened).toHaveBeenCalledWith(expect.objectContaining({ ID: "rev", audit: { "Last modified at": "2026-11-23T08:00:01.000Z" } }));
   });
 });
 
