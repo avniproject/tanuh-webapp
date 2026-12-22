@@ -1,4 +1,4 @@
-import { Box, Button, Paper, type SxProps, type Theme } from "@mui/material";
+import { Box, Button, Paper, Stack, Typography, type SxProps, type Theme } from "@mui/material";
 import type { ReactNode } from "react";
 import { StatusBadge } from "@/components/StatusBadge";
 import { CR, TONES, type Tone } from "@/theme/tokens";
@@ -69,17 +69,22 @@ export function FormStatusPill({ status }: { status: FormStatus }) {
   return <StatusBadge tone={s.tone} label={s.label} tooltip={s.tooltip} testId="breast-form-status" state={status} />;
 }
 
-const IMAGING_TONE = { not_started: "neutral", results_pending: "caution", draft: "caution", submitted: "good" } as const;
+const IMAGING_TONE = { not_started: "neutral", results_pending: "caution", draft: "caution", submitted: "good", biopsy_pending: "caution" } as const;
 
-/** Where Imaging & reports stands, a pending biopsy included. */
-export function ImagingStatusPill({ status, biopsy }: { status: ImagingStatus; biopsy: BiopsyWait | null }) {
+/** Where Imaging & reports stands, a pending biopsy included: one pill or two, and what the biopsy waits for. */
+export function ImagingStatusPills({ status, biopsy }: { status: ImagingStatus; biopsy: BiopsyWait | null }) {
+  const { pills, waits } = imagingWords(status, biopsy);
   return (
-    <StatusBadge
-      {...imagingWords(status, biopsy)}
-      tone={biopsy ? "caution" : IMAGING_TONE[status]}
-      testId="breast-imaging-status"
-      state={biopsy ? `${status}_biopsy_pending` : status}
-    />
+    <Stack spacing={0.5} alignItems="flex-start">
+      {pills.map((p) => (
+        <StatusBadge key={p.state} {...p} tone={IMAGING_TONE[p.state]} testId="breast-imaging-status" />
+      ))}
+      {waits && (
+        <Typography variant="caption" color="text.secondary">
+          {waits}
+        </Typography>
+      )}
+    </Stack>
   );
 }
 
@@ -88,7 +93,7 @@ export function UnsentPill() {
   return (
     <StatusBadge
       tone="caution"
-      label="Changes not submitted"
+      label="Unsent changes"
       tooltip="This form was changed in this browser, and the changes are not in Avni. Open the case to submit them."
       testId="breast-form-unsent"
       state="unsent"

@@ -63,15 +63,12 @@ export function LeavingDialog({
         </Typography>
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2, flexWrap: "wrap", rowGap: 1 }}>
-        <PillButton variant={results ? "filled" : undefined} onClick={onClose}>
-          Go back
-        </PillButton>
+        {/* As in every question here, the filled button on the right is the one that loses nothing. */}
+        {!results && <PillButton onClick={onClose}>Go back</PillButton>}
         <PillButton onClick={() => onAnswer("remove")}>{results ? `Remove and ${update ? "update" : "submit"}` : "Remove them"}</PillButton>
-        {!results && (
-          <PillButton variant="filled" onClick={() => onAnswer("keep")}>
-            Keep them
-          </PillButton>
-        )}
+        <PillButton variant="filled" onClick={() => (results ? onClose() : onAnswer("keep"))}>
+          {results ? "Go back" : "Keep them"}
+        </PillButton>
       </DialogActions>
     </Dialog>
   );

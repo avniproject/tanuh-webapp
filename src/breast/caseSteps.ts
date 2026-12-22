@@ -64,7 +64,7 @@ export function stepLine(
   const wait = biopsyWait(imaging, review);
   if (step === "imaging" && wait) parts.push(`biopsy ${BIOPSY_WAIT_WORDS[wait]}`);
   if (step === "clinician" && recallAdvised(review)) parts.push("recall advised");
-  if (unsent) parts.push("changes not submitted");
+  if (unsent) parts.push("unsent changes");
   return parts.join(" · ");
 }
 

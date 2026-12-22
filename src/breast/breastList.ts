@@ -250,12 +250,19 @@ const BIOPSY_TIP: Record<BiopsyWait, string> = {
   advised_in_review: "The final diagnosis advises a biopsy. Biopsy status in Imaging & reports does not say so yet.",
 };
 
+interface ImagingWords {
+  /** Short ones, one under the other: a longer label pushes the table's last column, with Review, off a laptop's screen. */
+  pills: Array<{ state: ImagingStatus | "biopsy_pending"; label: string; tooltip: string }>;
+  /** What a pending biopsy waits for. */
+  waits: string | null;
+}
+
 /** The list's Imaging column. On a form that is not finished, a pending biopsy comes second: the form still has to be submitted. */
-export function imagingWords(status: ImagingStatus, biopsy: BiopsyWait | null): { label: string; tooltip: string } {
-  const { label, tooltip } = IMAGING_WORDS[status];
-  if (!biopsy) return { label, tooltip };
-  if (status === "submitted") return { label: `Biopsy pending · ${BIOPSY_WAIT_WORDS[biopsy]}`, tooltip: BIOPSY_TIP[biopsy] };
-  return { label: `${label} · biopsy pending`, tooltip: `${tooltip} ${BIOPSY_TIP[biopsy]}` };
+export function imagingWords(status: ImagingStatus, biopsy: BiopsyWait | null): ImagingWords {
+  const form = { state: status, ...IMAGING_WORDS[status] };
+  if (!biopsy) return { pills: [form], waits: null };
+  const pending = { state: "biopsy_pending" as const, label: "Biopsy pending", tooltip: BIOPSY_TIP[biopsy] };
+  return { pills: status === "submitted" ? [pending] : [form, pending], waits: BIOPSY_WAIT_WORDS[biopsy] };
 }
 
 /**
@@ -540,7 +547,7 @@ export const earlierLine = ({ caseId, hospital, needs }: EarlierCase, ofRow: str
 export function nextText(c: BreastCase): string {
   if (settled(c)) return "Completed";
   if (c.nextPending) return c.nextPending.label;
-  if (c.unsent.length) return "Changes not submitted";
+  if (c.unsent.length) return "Unsent changes";
   if (c.diagnosisToCheck) return "Biopsy result in · check the final diagnosis";
   if (!c.earlier.length) return "Nothing pending · ready to mark complete";
   const { tile } = EARLIER[c.earlier[0].needs];

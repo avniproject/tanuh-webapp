@@ -53,7 +53,7 @@ import {
   type ListView,
 } from "@/breast/breastList";
 import { loadBreastCases, watchBreastCases } from "@/breast/loadBreastCases";
-import { ClinicianStatusPill, FormStatusPill, ImagingStatusPill, RiskPill, UnsentPill } from "@/breast/ui";
+import { ClinicianStatusPill, FormStatusPill, ImagingStatusPills, RiskPill, UnsentPill } from "@/breast/ui";
 import { useAsync } from "@/hooks/useAsync";
 
 // Laid out as the oral review lists are (components/EncounterList.tsx): the same table, paging,
@@ -331,9 +331,9 @@ export function BreastListPage() {
                 <Typography variant="body2" sx={{ mt: 0.5 }}>
                   {referral(c)}
                 </Typography>
-                <Stack direction="row" spacing={1} sx={{ mt: 1, flexWrap: "wrap", rowGap: 0.5 }}>
+                <Stack direction="row" spacing={1} sx={{ mt: 1, flexWrap: "wrap", alignItems: "flex-start", rowGap: 0.5 }}>
                   <FormStatusPill status={c.assessment} />
-                  <ImagingStatusPill status={c.imaging} biopsy={c.biopsyWait} />
+                  <ImagingStatusPills status={c.imaging} biopsy={c.biopsyWait} />
                   <ClinicianStatusPill status={c.clinician} waitsForImaging={c.clinicianWaitsForImaging} />
                   {c.unsent.length > 0 && <UnsentPill />}
                 </Stack>
@@ -381,7 +381,7 @@ export function BreastListPage() {
                     </TableCell>
                     <TableCell>
                       <FormCell unsent={c.unsent.includes("imaging")}>
-                        <ImagingStatusPill status={c.imaging} biopsy={c.biopsyWait} />
+                        <ImagingStatusPills status={c.imaging} biopsy={c.biopsyWait} />
                         <EarlierCases of={c} />
                       </FormCell>
                     </TableCell>

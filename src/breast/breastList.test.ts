@@ -273,24 +273,40 @@ describe("imaging, drafts kept in Avni, and completion", () => {
     expect(one(mammogram).imaging).toBe("submitted");
   });
 
-  const words = (c: BreastCase) => imagingWords(c.imaging, c.biopsyWait).label;
+  const words = (c: BreastCase) => {
+    const { pills, waits } = imagingWords(c.imaging, c.biopsyWait);
+    return [...pills.map((p) => p.label), ...(waits ? [waits] : [])];
+  };
 
   // BP014: the column gave one fact. An unfinished form with a biopsy awaited read "Biopsy pending" and was not under Imaging pending.
   it("says both facts of an unfinished form with a biopsy pending, and counts it under both tiles", () => {
     const awaited = { "PS Biopsy status": "Done – result awaited" };
     const draft = one({ ...mammogram, ...awaited, "PS Imaging form status": "Draft" });
     const missing = one({ "PS Imaging performed": "Mammogram", ...awaited });
-    expect([draft, missing].map(words)).toEqual(["Draft · biopsy pending", "Results pending · biopsy pending"]);
+    expect([draft, missing].map(words)).toEqual([
+      ["Draft", "Biopsy pending", "result awaited"],
+      ["Results pending", "Biopsy pending", "result awaited"],
+    ]);
     expect([tileCount([draft, missing], "imaging"), tileCount([draft, missing], "biopsy")]).toEqual([2, 2]);
     const submitted = one({ ...mammogram, ...awaited });
-    expect(words(submitted)).toBe("Biopsy pending · result awaited");
+    expect(words(submitted)).toEqual(["Biopsy pending", "result awaited"]);
     expect([tileCount([submitted], "imaging"), tileCount([submitted], "biopsy")]).toEqual([0, 1]);
     expect([one(null), one({ "PS Imaging performed": "Mammogram" }), one({ ...mammogram, "PS Imaging form status": "Draft" }), one(mammogram)].map(words)).toEqual([
-      "Not started",
-      "Results pending",
-      "Draft",
-      "Submitted",
+      ["Not started"],
+      ["Results pending"],
+      ["Draft"],
+      ["Submitted"],
     ]);
+  });
+
+  // 23 Dec 2026: one pill said both facts, 38 letters long, and pushed Review off a screen 1,366 pixels wide.
+  it("puts no label in the imaging column longer than the ones it has always had", () => {
+    const states = ["not_started", "results_pending", "draft", "submitted"] as const;
+    const plain = states.flatMap((s) => imagingWords(s, null).pills.map((p) => p.label));
+    const waits = ["to_be_done", "result_awaited", "result_to_enter", "advised_in_review"] as const;
+    const withBiopsy = states.flatMap((s) => waits.flatMap((w) => imagingWords(s, w).pills.map((p) => p.label)));
+    const longest = Math.max(...plain.map((l) => l.length));
+    expect(withBiopsy.filter((l) => l.length > longest)).toEqual([]);
   });
 
   // Rows 22 and 23 of the 21 Dec testing workbook: the tile counts every open case whose biopsy was
@@ -315,7 +331,7 @@ describe("imaging, drafts kept in Avni, and completion", () => {
     const advised = one({ ...mammogram, "PS Biopsy status": "Not advised" }, suspicious);
     expect(tileCount([advised], "biopsy")).toBe(1);
     expect(advised.biopsyWait).toBe("advised_in_review");
-    expect(words(advised)).toBe("Biopsy pending · to be done");
+    expect(words(advised)).toEqual(["Biopsy pending", "to be done"]);
     expect(advised.nextPending?.label).toBe("Biopsy result");
 
     const settled = one({ ...mammogram, "PS Biopsy status": "Result available", "PS Biopsy result": "Benign" }, suspicious);
@@ -378,7 +394,7 @@ describe("imaging, drafts kept in Avni, and completion", () => {
     expect(nextText(one(null))).toBe("Imaging results");
     expect(nextText(one(mammogram, {}))).toBe("Nothing pending · ready to mark complete");
     expect(nextText(one(mammogram, { "PS Case status": "Completed" }))).toBe("Completed");
-    expect(nextText({ ...one(mammogram, {}), unsent: ["imaging"] })).toBe("Changes not submitted");
+    expect(nextText({ ...one(mammogram, {}), unsent: ["imaging"] })).toBe("Unsent changes");
     expect(nextText({ ...one(null), unsent: ["assessment"] })).toBe("Imaging results");
   });
 

@@ -291,8 +291,8 @@ describe("stepLine", () => {
   });
 
   it("says that changes to a submitted form were not submitted", () => {
-    expect(line("assessment", {}, {}, all, { inAvni: true, unsent: true })).toBe("Submitted · changes not submitted");
-    expect(line("imaging", biopsyAwaited, {}, all, { inAvni: true, unsent: true })).toBe("Submitted · biopsy result awaited · changes not submitted");
+    expect(line("assessment", {}, {}, all, { inAvni: true, unsent: true })).toBe("Submitted · unsent changes");
+    expect(line("imaging", biopsyAwaited, {}, all, { inAvni: true, unsent: true })).toBe("Submitted · biopsy result awaited · unsent changes");
   });
 
   // SF004: the form may be off the screen when its automatic save is refused.
