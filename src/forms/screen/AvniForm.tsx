@@ -27,6 +27,8 @@ interface Props {
   placesOf: (element: ElementDef) => PlaceOption[];
   placesFailed: boolean;
   submitLabel: string;
+  /** Over the progress bar, always in view: whose form it is. */
+  about: string;
   /** Under the progress bar: "Draft saved in this browser", "Submitted on 23 Nov 2026", … */
   savedNote: string | null;
   /** The clinician may read the form but not save it. */
@@ -139,6 +141,7 @@ export function AvniForm({
   placesOf,
   placesFailed,
   submitLabel,
+  about,
   savedNote,
   readOnly,
   submitting,
@@ -439,6 +442,7 @@ export function AvniForm({
         )}
         <Stack direction={{ xs: "column", sm: "row" }} spacing={2} alignItems={{ sm: "center" }}>
           <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+            <Typography sx={{ mb: 0.75, fontFamily: CR.font, fontSize: 13, fontWeight: 600, color: CR.text }}>{about}</Typography>
             <Box
               role="progressbar"
               aria-valuemin={0}

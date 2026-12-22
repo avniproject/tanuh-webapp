@@ -4,6 +4,7 @@ import { FORM_DRAFT, FORM_STATUS_OBS } from "./breastConcepts";
 import type { Draft } from "./drafts";
 import type { EarlierCase } from "./breastList";
 import {
+  caseLine,
   caseNotes,
   closingNote,
   earlierNote,
@@ -13,6 +14,7 @@ import {
   savedNote,
   stepDone,
   stepLine,
+  savedText,
   submitShown,
   unsentForms,
   type FormStatuses,
@@ -370,5 +372,19 @@ describe("what a form warns of", () => {
     expect(formWarning({ form: "clinician", status: "not_started", auto: undefined, changed: lost })).toBe(text);
     expect(formWarning({ form: "imaging", status: "submitted", auto: undefined, changed: lost })).toBe(text);
     expect(formWarning({ form: "imaging", status: "submitted", auto: undefined, changed: { unsaved: false, kept: false } })).toBeNull();
+  });
+});
+
+// GP034: once a long form was scrolled, nothing in view said whose it was.
+describe("which case a form is of", () => {
+  it("stands beside the submit button, with her age", () => {
+    expect(caseLine("P7BCS001", 46)).toBe("Case P7BCS001 · 46 years");
+    expect(caseLine("P7BCS001", undefined)).toBe("Case P7BCS001");
+    expect(caseLine(null, 46)).toBe("Case ID not recorded · 46 years");
+  });
+
+  it("is said when it is saved", () => {
+    expect(savedText("P7BCS001", "imaging")).toBe("Case P7BCS001: Imaging & reports saved.");
+    expect(savedText(null, "imaging")).toBe("Imaging & reports saved.");
   });
 });

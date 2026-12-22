@@ -4,7 +4,7 @@
 import { format } from "date-fns";
 import type { EncounterApiResponse } from "@/api/types";
 import type { AutosaveState } from "./autosave";
-import { CASE_OBS, CLINICIAN_FORM_KEYS, FORM_STATUS_OBS, type ClinicianFormKey } from "./breastConcepts";
+import { CASE_OBS, CLINICIAN_FORMS, CLINICIAN_FORM_KEYS, FORM_STATUS_OBS, type ClinicianFormKey } from "./breastConcepts";
 import { savedStatus, type EarlierCase, type FormStatus } from "./breastList";
 import { restorableDraft, type Draft } from "./drafts";
 import {
@@ -151,6 +151,12 @@ export function closingNote({ newest, earlierOpen }: { newest: boolean; earlierO
   const where = newest ? "She stays under Open cases until her earlier case is settled too." : "The list goes on showing her newer case.";
   return `Marking the case complete closes it; its forms can still be updated. ${where}`;
 }
+
+/** Whose form it is, beside its submit button: the header that says so scrolls away on a long form. */
+export const caseLine = (caseId: string | null, age: unknown): string =>
+  `${caseId ? `Case ${caseId}` : "Case ID not recorded"}${typeof age === "number" ? ` · ${age} years` : ""}`;
+
+export const savedText = (caseId: string | null, form: ClinicianFormKey): string => `${caseId ? `Case ${caseId}: ` : ""}${CLINICIAN_FORMS[form].title} saved.`;
 
 /** A submitted form offers Update only once an answer differs from what was submitted (workbook row 27). */
 export const submitShown = (status: FormStatus, changed: boolean): boolean => status !== "submitted" || changed;

@@ -23,6 +23,7 @@ import {
 } from "@/breast/breastConcepts";
 import { caseIdOf, placeName, referredForCare, riskClassOf, type FormStatus } from "@/breast/breastList";
 import {
+  caseLine,
   caseNotes,
   closingNote,
   earlierNote,
@@ -30,6 +31,7 @@ import {
   formWarning,
   openingStep,
   savedNote,
+  savedText,
   stepDone,
   stepLine,
   submitShown,
@@ -250,6 +252,17 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
     };
   }, [screeningUuid, reload, scope, saves]);
 
+  // The browser's tab names the case too, for somebody with several open: by its Case ID, never by her name.
+  const tabCase = woman && caseIdOf(woman.screening);
+  useEffect(() => {
+    if (!tabCase) return;
+    const plain = document.title;
+    document.title = `Case ${tabCase} · ${plain}`;
+    return () => {
+      document.title = plain;
+    };
+  }, [tabCase]);
+
   const registry = useMemo(() => (woman ? registryOf(woman) : null), [woman]);
   const subject = useMemo(() => (woman && registry ? ruleSubject(woman, registry) : null), [woman, registry]);
   // One visit under edit per form, with a stable id and time for as long as the page is open.
@@ -351,7 +364,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   };
   arrived.current = (formKey) => {
     setError(null);
-    setNotice(`${CLINICIAN_FORMS[formKey].title} saved.`);
+    setNotice(savedText(caseId, formKey));
     reloadCase();
   };
 
@@ -475,7 +488,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
       return;
     }
     if (result.warning) setNotice(result.warning, "warning");
-    else setNotice(`${CLINICIAN_FORMS[formKey].title} saved.`);
+    else setNotice(savedText(caseId, formKey));
     // What is on screen is now older than Avni. Drop it and load afresh, so the form redraws from
     // the saved visit and a second save cannot be built from, or sent to, what was there before.
     // If that load finds nothing left pending, it offers to mark the case complete.
@@ -520,6 +533,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
         placesOf={woman.placesOf}
         placesFailed={woman.placesFailed}
         submitLabel={status === "submitted" ? "Update" : CLINICIAN_FORMS[formKey].submit}
+        about={caseLine(caseId, obs[BREAST_OBS.age])}
         savedNote={savedNote({ ...saving, copy: kept, savedOn: submitted?.audit?.["Last modified at"] })}
         // No draft button: every change is kept in this browser as it is made, and sent to Avni soon after (caseSaves.ts).
         // A submitted form offers Update once an answer differs from it, here or in a copy brought back.
