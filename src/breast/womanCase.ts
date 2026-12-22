@@ -121,6 +121,20 @@ export function withSaved(woman: WomanCase, form: ClinicianFormKey, visit: Encou
   };
 }
 
+/**
+ * The case as Avni now holds it, but for the form being filled in, which stays as the page opened it: its answers
+ * are on the screen, and a newer copy taken in unseen would let this page save over a colleague's change.
+ */
+export function withFresh(opened: WomanCase, now: WomanCase, keep: ClinicianFormKey): WomanCase {
+  return {
+    ...opened,
+    visits: { ...now.visits, [keep]: opened.visits[keep] },
+    submitted: { ...now.submitted, [keep]: opened.submitted[keep] },
+    booked: { ...now.booked, [keep]: opened.booked[keep] },
+    newerScreening: now.newerScreening,
+  };
+}
+
 export function registryOf(woman: WomanCase): ConceptRegistry {
   return KEYS.reduce((r, k) => r.add(woman.forms[k]), new ConceptRegistry());
 }

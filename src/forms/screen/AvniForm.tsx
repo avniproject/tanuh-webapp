@@ -31,6 +31,8 @@ interface Props {
   onSaveDraft?: (view: FormView) => void;
   /** Why the form cannot be submitted yet, though it may be saved as a draft. Shown in place of a submit. */
   submitBlocked?: string | null;
+  /** Beside that reason: a way to look whether it still holds. */
+  blockedAction?: { label: string; onClick: () => void; disabled: boolean };
   /** No submit button for now: a submitted form offers Update only once an answer is changed. */
   submitHidden?: boolean;
   /** Shown above the sections: something the page works out for this form. */
@@ -126,6 +128,7 @@ export function AvniForm({
   onSubmit,
   onSaveDraft,
   submitBlocked,
+  blockedAction,
   submitHidden = false,
   header,
   below,
@@ -404,7 +407,17 @@ export function AvniForm({
           </Alert>
         )}
         {submitBlocked && (
-          <Alert severity="info" sx={{ mb: 1.25 }}>
+          <Alert
+            severity="info"
+            sx={{ mb: 1.25 }}
+            action={
+              blockedAction && (
+                <Button color="inherit" size="small" onClick={blockedAction.onClick} disabled={blockedAction.disabled} sx={{ whiteSpace: "nowrap" }}>
+                  {blockedAction.label}
+                </Button>
+              )
+            }
+          >
             {submitBlocked}
           </Alert>
         )}

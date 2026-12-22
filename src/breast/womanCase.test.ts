@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EncounterApiResponse } from "@/api/types";
-import { changedSince, withSaved, type WomanCase } from "./womanCase";
+import { changedSince, withFresh, withSaved, type WomanCase } from "./womanCase";
 
 // Mark case complete reads the case again first: it must not complete a case a colleague has changed
 // since this page was opened (a biopsy marked as advised keeps the case open).
@@ -41,5 +41,39 @@ describe("withSaved", () => {
     expect(now.submitted.clinician).toEqual(visit("b", "t2"));
     expect(now.booked.clinician).toBeNull();
     expect(now.visits.clinician).toHaveLength(1);
+  });
+});
+
+// A colleague submits the imaging results while a clinician writes the review: the results are read again under the open form.
+describe("withFresh", () => {
+  const opened = {
+    forms: "the forms as opened",
+    visits: { screening: [], assessment: [], imaging: [], clinician: [visit("b", "t1")] },
+    submitted: { assessment: null, imaging: null, clinician: null },
+    booked: { assessment: null, imaging: null, clinician: visit("b", "t1") },
+    newerScreening: false,
+  } as unknown as WomanCase;
+  const now = {
+    forms: "the forms as read again",
+    visits: { screening: [], assessment: [visit("a", "t2")], imaging: [visit("i", "t2")], clinician: [visit("b", "t2")] },
+    submitted: { assessment: visit("a", "t2"), imaging: visit("i", "t2"), clinician: visit("b", "t2") },
+    booked: { assessment: null, imaging: null, clinician: null },
+    newerScreening: true,
+  } as unknown as WomanCase;
+
+  it("takes in the other forms as Avni now holds them", () => {
+    const fresh = withFresh(opened, now, "clinician");
+    expect(fresh.submitted.imaging).toEqual(visit("i", "t2"));
+    expect(fresh.submitted.assessment).toEqual(visit("a", "t2"));
+    expect(fresh.visits.imaging).toEqual([visit("i", "t2")]);
+    expect(fresh.newerScreening).toBe(true);
+  });
+
+  it("leaves the form being filled in as it was opened, so saving it still notices a colleague's save", () => {
+    const fresh = withFresh(opened, now, "clinician");
+    expect(fresh.submitted.clinician).toBeNull();
+    expect(fresh.booked.clinician).toEqual(visit("b", "t1"));
+    expect(fresh.visits.clinician).toEqual([visit("b", "t1")]);
+    expect(fresh.forms).toBe(opened.forms);
   });
 });

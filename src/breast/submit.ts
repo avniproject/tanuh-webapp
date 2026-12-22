@@ -16,7 +16,7 @@ import type { FormView } from "@/forms/engine/formState";
 import { isVisible, statusKey } from "@/forms/engine/ruleRunner";
 import { BREAST_VISITS, CASE_OBS, CASE_OPEN, FORM_DRAFT, FORM_STATUS_OBS, FORM_SUBMITTED, type ClinicianFormKey } from "./breastConcepts";
 import { savedStatus } from "./breastList";
-import { GROUND_TRUTH_INPUTS, IMAGING_OBS, followUpPending, groundTruth, markedComplete, type Observations } from "./imaging";
+import { GROUND_TRUTH_INPUTS, IMAGING_OBS, followUpPending, groundTruth, imagingChanges, markedComplete, type Observations } from "./imaging";
 
 export interface SubmitInput {
   formKey: ClinicianFormKey;
@@ -52,6 +52,8 @@ export interface SubmitDeps {
   findSubmitted: () => Promise<EncounterApiResponse | null>;
   /** Read from Avni now: a visit of this form that is booked and still open, if any. */
   findBooked: () => Promise<EncounterApiResponse | null>;
+  /** Read from Avni now: the saved Imaging & reports of this screening, if any. */
+  imagingNow: () => Promise<EncounterApiResponse | null>;
   /** Read from Avni now: whether a Clinician Assessment is booked or saved for this screening. */
   clinicianVisitExists: () => Promise<boolean>;
   schedule: (visit: ScheduleEncounterBody) => Promise<void>;
@@ -63,8 +65,11 @@ export interface SubmitDeps {
 
 export type SubmitResult =
   | { ok: true; warning: string | null }
-  /** `stale`: Avni holds a submission the page did not know of; the page should reload. */
-  | { ok: false; message: string; stale?: boolean };
+  /**
+   * `stale`: Avni holds a submission the page did not know of; the page should reload. `imagingNow`: the imaging
+   * results changed under a review; the page should show these, and leave the review as it is typed.
+   */
+  | { ok: false; message: string; stale?: boolean; imagingNow?: EncounterApiResponse | null };
 
 export type Submission =
   | { kind: "create"; body: UpsertEncounterBody }
@@ -268,6 +273,19 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
     if (submission.kind === "create") {
       const booked = await deps.findBooked();
       if (booked) submission = buildSubmission({ ...input, existing: booked });
+    }
+    // A review is made on the imaging results this page shows, so they are read again before it is submitted.
+    if (input.formKey === "clinician" && input.mode === "submit") {
+      const imagingNow = await deps.imagingNow();
+      const changes = imagingChanges(input.imagingVisit?.observations ?? {}, imagingNow?.observations ?? {});
+      if (changes.length) {
+        const who = imagingNow?.audit?.["Last modified by"];
+        return {
+          ok: false,
+          imagingNow,
+          message: `Imaging & reports was changed${who ? ` by ${who}` : ""} after you opened this page: ${changes.join("; ")}. Your review was not saved. Check it against these results, then submit it again.`,
+        };
+      }
     }
     if (input.formKey === "imaging" && input.reviewVisit && reopensCase(input, submission.body.observations)) {
       const opened = await reopenCase(input.reviewVisit, deps);

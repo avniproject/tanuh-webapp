@@ -31,7 +31,17 @@ import { prefillPlaces } from "@/breast/places";
 import { SelfExamVideo } from "@/breast/SelfExamVideo";
 import { completeFailure, submitClinicianForm } from "@/breast/submit";
 import { Card, FormStatusPill, Pill, PillButton, RiskPill } from "@/breast/ui";
-import { OutsideArea, changedSince, loadWomanCase, registryOf, ruleSubject, visitAnswers, withSaved, type WomanCase } from "@/breast/womanCase";
+import {
+  OutsideArea,
+  changedSince,
+  loadWomanCase,
+  registryOf,
+  ruleSubject,
+  visitAnswers,
+  withFresh,
+  withSaved,
+  type WomanCase,
+} from "@/breast/womanCase";
 import { codedAnswerName } from "@/constants/tanuhConcepts";
 import type { Answers } from "@/forms/engine/answers";
 import { allElements } from "@/forms/engine/formDef";
@@ -118,6 +128,9 @@ export function BreastWomanPage() {
   // The load at which to ask whether to mark the case complete: the one after a submit or an update, or the
   // one on screen when the header's button is pressed. Any later load makes it stale, so it is asked once.
   const [askCompleteAt, setAskCompleteAt] = useState<number | null>(null);
+  // Looking for imaging results under a review that waits for them, and when they were last looked for.
+  const [checking, setChecking] = useState(false);
+  const [checkedAt, setCheckedAt] = useState<string | null>(null);
   useEffect(() => {
     if (!uploading) return;
     const hold = (e: BeforeUnloadEvent) => {
@@ -303,6 +316,28 @@ export function BreastWomanPage() {
     }
   };
 
+  // The rest of the case as Avni now holds it, under the review being written. A form drawn from here on starts from it.
+  const refreshAround = (next: (w: WomanCase) => WomanCase) => {
+    drafts.current = { clinician: drafts.current.clinician };
+    setWoman((w) => (w ? next(w) : w));
+  };
+
+  // A colleague may have submitted the imaging results since the page was opened. The review is left as it is typed.
+  const checkForResults = async () => {
+    setChecking(true);
+    setError(null);
+    try {
+      const now = await loadWomanCase(screeningUuid);
+      refreshAround((w) => withFresh(w, now, "clinician"));
+      setCheckedAt(new Date().toISOString());
+    } catch (err) {
+      if (err instanceof OutsideArea) reloadCase();
+      else setError(signInEnded(err) ? SIGN_IN_ENDED : "The case could not be read again. Check your connection, then try again.");
+    } finally {
+      setChecking(false);
+    }
+  };
+
   // Every save from this page is a submit or an update. Unsubmitted answers stay in this browser
   // (keepDraft); a form saved to Avni as a draft before that button was removed opens as a draft,
   // and its Submit finishes it.
@@ -346,6 +381,10 @@ export function BreastWomanPage() {
           const now = await listEncounters({ encounterType: BREAST_VISITS[formKey].name, subjectId: woman.subject.ID, size: 100 });
           return now.content.find((e) => !e.Voided && e["Encounter type"] === BREAST_VISITS[formKey].name && isScheduled(e)) ?? null;
         },
+        imagingNow: async () => {
+          const now = await listEncounters({ encounterType: BREAST_VISITS.imaging.name, subjectId: woman.subject.ID, size: 100 });
+          return formVisitFor(woman.screening, now.content.filter((e) => e["Encounter type"] === BREAST_VISITS.imaging.name));
+        },
         clinicianVisitExists: async () => {
           const now = await listEncounters({ encounterType: BREAST_VISITS.clinician.name, subjectId: woman.subject.ID, size: 100 });
           const mine = now.content.filter((e) => !e.Voided && e["Encounter type"] === BREAST_VISITS.clinician.name);
@@ -370,7 +409,13 @@ export function BreastWomanPage() {
     setSubmitting(false);
     if (!result.ok) {
       setError(result.message);
-      if (result.stale) reloadCase();
+      const { imagingNow } = result;
+      // With the imaging form gone altogether the case is read afresh; a review typed so far comes back from this browser.
+      if (result.stale || imagingNow === null) reloadCase();
+      else if (imagingNow) {
+        refreshAround((w) => withSaved(w, "imaging", imagingNow));
+        invalidateEncounterSweeps();
+      }
       return;
     }
     if (result.warning) setNotice(result.warning, "warning");
@@ -440,9 +485,12 @@ export function BreastWomanPage() {
         submitHidden={!submitShown(status, kept !== null || !!changed[formKey])}
         submitBlocked={
           formKey === "clinician" && !imagingIn && status !== "submitted"
-            ? "This can be submitted once imaging results are recorded in Imaging & reports, or imaging is marked not performed. Your answers are kept in this browser until then."
+            ? `This can be submitted once imaging results are recorded in Imaging & reports, or imaging is marked not performed. Your answers are kept in this browser until then.${
+                checkedAt ? ` No results yet at ${format(new Date(checkedAt), "HH:mm")}.` : ""
+              }`
             : null
         }
+        blockedAction={{ label: checking ? "Checking…" : "Check for results", onClick: () => void checkForResults(), disabled: checking }}
         below={(element, value) =>
           // Once she says yes to the video, it is offered right under that question.
           element.concept.name === SELF_EXAM_VIDEO_QUESTION &&

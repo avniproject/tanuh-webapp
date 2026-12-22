@@ -138,18 +138,20 @@ describe("buildSubmission", () => {
   });
 });
 
-describe("submitClinicianForm", () => {
-  const deps = (over: Partial<SubmitDeps> = {}): SubmitDeps => ({
-    create: vi.fn().mockResolvedValue(enc({ ID: "saved" })),
-    patch: vi.fn().mockResolvedValue(enc({ ID: "saved" })),
-    findSubmitted: vi.fn().mockResolvedValue(null),
-    findBooked: vi.fn().mockResolvedValue(null),
-    clinicianVisitExists: vi.fn().mockResolvedValue(false),
-    schedule: vi.fn().mockResolvedValue(undefined),
-    onSaved: vi.fn(),
-    ...over,
-  });
+/** Avni answering every read with "nothing there" and every save with success. */
+const deps = (over: Partial<SubmitDeps> = {}): SubmitDeps => ({
+  create: vi.fn().mockResolvedValue(enc({ ID: "saved" })),
+  patch: vi.fn().mockResolvedValue(enc({ ID: "saved" })),
+  findSubmitted: vi.fn().mockResolvedValue(null),
+  findBooked: vi.fn().mockResolvedValue(null),
+  imagingNow: vi.fn().mockResolvedValue(null),
+  clinicianVisitExists: vi.fn().mockResolvedValue(false),
+  schedule: vi.fn().mockResolvedValue(undefined),
+  onSaved: vi.fn(),
+  ...over,
+});
 
+describe("submitClinicianForm", () => {
   it("creates a new visit, then clears the draft", async () => {
     const d = deps();
     const result = await submitClinicianForm(input(), d);
@@ -270,15 +272,6 @@ describe("drafts kept in Avni", () => {
   });
 
   it("books the Clinician Assessment when the additional assessment is submitted, not at a draft", async () => {
-    const deps = (): SubmitDeps => ({
-      create: vi.fn().mockResolvedValue(enc({})),
-      patch: vi.fn().mockResolvedValue(enc({})),
-      findSubmitted: vi.fn().mockResolvedValue(null),
-      findBooked: vi.fn().mockResolvedValue(null),
-      clinicianVisitExists: vi.fn().mockResolvedValue(false),
-      schedule: vi.fn().mockResolvedValue(undefined),
-      onSaved: vi.fn(),
-    });
     const atDraft = deps();
     await submitClinicianForm(input({ formKey: "assessment", mode: "draft" }), atDraft);
     expect(atDraft.schedule).not.toHaveBeenCalled();
@@ -296,15 +289,7 @@ describe("drafts kept in Avni", () => {
     const opened = { ...saved({}), audit: { "Last modified at": "2026-11-22T00:00:00.000Z" } };
     const since = { ...saved({}), audit: { "Last modified at": "2026-11-23T07:00:00.000Z", "Last modified by": "radiology.desk" } };
     const patch = vi.fn();
-    const result = await submitClinicianForm(input({ existing: opened }), {
-      create: vi.fn(),
-      patch,
-      findSubmitted: vi.fn().mockResolvedValue(since),
-      findBooked: vi.fn().mockResolvedValue(null),
-      clinicianVisitExists: vi.fn().mockResolvedValue(false),
-      schedule: vi.fn(),
-      onSaved: vi.fn(),
-    });
+    const result = await submitClinicianForm(input({ existing: opened }), deps({ patch, findSubmitted: vi.fn().mockResolvedValue(since) }));
     expect(result).toMatchObject({ ok: false, stale: true });
     expect((result as { message: string }).message).toContain("radiology.desk");
     expect(patch).not.toHaveBeenCalled();
@@ -319,15 +304,7 @@ describe("drafts kept in Avni", () => {
       audit: { "Last modified at": "2026-11-23T07:00:00.000Z", "Last modified by": "radiology.desk" },
     };
     const patch = vi.fn();
-    const result = await submitClinicianForm(input({ mode: "draft", existing: booked }), {
-      create: vi.fn(),
-      patch,
-      findSubmitted: vi.fn().mockResolvedValue(since),
-      findBooked: vi.fn().mockResolvedValue(null),
-      clinicianVisitExists: vi.fn().mockResolvedValue(false),
-      schedule: vi.fn(),
-      onSaved: vi.fn(),
-    });
+    const result = await submitClinicianForm(input({ mode: "draft", existing: booked }), deps({ patch, findSubmitted: vi.fn().mockResolvedValue(since) }));
     expect(result).toMatchObject({ ok: false, stale: true });
     expect((result as { message: string }).message).toContain("radiology.desk");
     expect(patch).not.toHaveBeenCalled();
@@ -336,15 +313,7 @@ describe("drafts kept in Avni", () => {
   it("completes a booked visit nobody has saved yet", async () => {
     const booked = { ...enc({ ID: "booked", "Earliest scheduled date": "2026-11-21T00:00:00.000Z" }), audit: { "Last modified at": "2026-11-21T00:00:00.000Z" } };
     const patch = vi.fn().mockResolvedValue(enc({}));
-    const result = await submitClinicianForm(input({ existing: booked }), {
-      create: vi.fn(),
-      patch,
-      findSubmitted: vi.fn().mockResolvedValue(null),
-      findBooked: vi.fn().mockResolvedValue(null),
-      clinicianVisitExists: vi.fn().mockResolvedValue(false),
-      schedule: vi.fn(),
-      onSaved: vi.fn(),
-    });
+    const result = await submitClinicianForm(input({ existing: booked }), deps({ patch }));
     expect(result.ok).toBe(true);
     expect(patch).toHaveBeenCalledTimes(1);
   });
@@ -352,15 +321,7 @@ describe("drafts kept in Avni", () => {
   it("updates when nobody else has changed the form", async () => {
     const opened = { ...saved({}), audit: { "Last modified at": "2026-11-22T00:00:00.000Z" } };
     const patch = vi.fn().mockResolvedValue(enc({}));
-    const result = await submitClinicianForm(input({ existing: opened }), {
-      create: vi.fn(),
-      patch,
-      findSubmitted: vi.fn().mockResolvedValue(opened),
-      findBooked: vi.fn().mockResolvedValue(null),
-      clinicianVisitExists: vi.fn().mockResolvedValue(false),
-      schedule: vi.fn(),
-      onSaved: vi.fn(),
-    });
+    const result = await submitClinicianForm(input({ existing: opened }), deps({ patch, findSubmitted: vi.fn().mockResolvedValue(opened) }));
     expect(result.ok).toBe(true);
     expect(patch).toHaveBeenCalledTimes(1);
   });
@@ -446,16 +407,12 @@ describe("an update to a case marked complete", () => {
   const NOT_ADVISED = { "PS Biopsy status": "Not advised" };
   const ADVISED = { "PS Biopsy status": "Advised – not yet done" };
   const RESULT = { "PS Biopsy status": "Result available", "PS Biopsy result": "Benign" };
-  const deps = (over: Partial<SubmitDeps> = {}): SubmitDeps => ({
-    create: vi.fn(),
-    patch: vi.fn().mockImplementation((uuid: string) => Promise.resolve(enc({ ID: uuid, audit: { "Last modified at": "2026-11-23T08:00:01.000Z" } }))),
-    findSubmitted: vi.fn().mockResolvedValue(null),
-    findBooked: vi.fn().mockResolvedValue(null),
-    clinicianVisitExists: vi.fn().mockResolvedValue(false),
-    schedule: vi.fn(),
-    onSaved: vi.fn(),
-    ...over,
-  });
+  const saving = (over: Partial<SubmitDeps> = {}): SubmitDeps =>
+    deps({
+      patch: vi.fn().mockImplementation((uuid: string) => Promise.resolve(enc({ ID: uuid, audit: { "Last modified at": "2026-11-23T08:00:01.000Z" } }))),
+      imagingNow: vi.fn().mockResolvedValue(imagingVisit(NOT_ADVISED)),
+      ...over,
+    });
   /** Imaging & reports updated from one biopsy answer to another. */
   const imagingUpdate = (from: Record<string, string>, to: Record<string, string>, review: EncounterApiResponse) =>
     input({
@@ -470,7 +427,7 @@ describe("an update to a case marked complete", () => {
   const refused = (status: number) => Object.assign(new Error(String(status)), { isAxiosError: true, response: { status, data: "" } });
 
   it("opens the case first, then saves the biopsy that is now advised", async () => {
-    const d = deps();
+    const d = saving();
     expect(await submitClinicianForm(imagingUpdate(NOT_ADVISED, ADVISED, reviewVisit("Benign")), d)).toEqual({ ok: true, warning: null });
     expect(patched(d)).toEqual([["rev", "Open"], ["img", undefined]]);
     expect(vi.mocked(d.patch).mock.calls[0][1]).toEqual({ "Encounter type": "Breast Clinician Assessment", observations: { "PS Case status": "Open" } });
@@ -478,23 +435,23 @@ describe("an update to a case marked complete", () => {
 
   // Otherwise a case read as open only for its pending biopsy would close itself as the result is typed.
   it("opens it as well when the update records the result a pending biopsy was waiting for", async () => {
-    const d = deps();
+    const d = saving();
     await submitClinicianForm(imagingUpdate(ADVISED, RESULT, reviewVisit("Benign")), d);
     expect(patched(d)).toEqual([["rev", "Open"], ["img", undefined]]);
-    const byDiagnosis = deps();
+    const byDiagnosis = saving();
     await submitClinicianForm(imagingUpdate(NOT_ADVISED, RESULT, reviewVisit("Suspicious – biopsy advised")), byDiagnosis);
     expect(patched(byDiagnosis)).toEqual([["rev", "Open"], ["img", undefined]]);
   });
 
   it("leaves the case complete when no biopsy or recall is involved", async () => {
-    const d = deps();
+    const d = saving();
     await submitClinicianForm(imagingUpdate(NOT_ADVISED, NOT_ADVISED, reviewVisit("Benign")), d);
     expect(patched(d)).toEqual([["img", undefined]]);
   });
 
   it("writes nothing extra on a case that is open", async () => {
     for (const status of [null, "Open"]) {
-      const d = deps();
+      const d = saving();
       await submitClinicianForm(imagingUpdate(NOT_ADVISED, ADVISED, reviewVisit("Benign", status)), d);
       expect(patched(d)).toEqual([["img", undefined]]);
     }
@@ -512,14 +469,14 @@ describe("an update to a case marked complete", () => {
       ["Incomplete – recall advised", "Benign", "Open"],
       ["Benign", "Probably benign", undefined],
     ] as const) {
-      const d = deps();
+      const d = saving();
       await submitClinicianForm(reviewUpdate(from, to), d);
       expect([from, to, patched(d)]).toEqual([from, to, [["rev", status]]]);
     }
   });
 
   it("saves nothing when the case could not be opened, so the two never disagree", async () => {
-    const d = deps({ patch: vi.fn().mockRejectedValueOnce(refused(502)) });
+    const d = saving({ patch: vi.fn().mockRejectedValueOnce(refused(502)) });
     const result = await submitClinicianForm(imagingUpdate(ADVISED, RESULT, reviewVisit("Benign")), d);
     expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/^The form was not saved/) });
     expect(d.patch).toHaveBeenCalledTimes(1);
@@ -527,7 +484,7 @@ describe("an update to a case marked complete", () => {
   });
 
   it("says the form was not saved when only the second save fails: the case is left open, never closed", async () => {
-    const d = deps({ patch: vi.fn().mockResolvedValueOnce(enc({ ID: "rev" })).mockRejectedValueOnce(refused(502)) });
+    const d = saving({ patch: vi.fn().mockResolvedValueOnce(enc({ ID: "rev" })).mockRejectedValueOnce(refused(502)) });
     const result = await submitClinicianForm(imagingUpdate(ADVISED, RESULT, reviewVisit("Benign")), d);
     expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/^The form was not saved/) });
     expect(patched(d)).toEqual([["rev", "Open"], ["img", undefined]]);
@@ -536,21 +493,79 @@ describe("an update to a case marked complete", () => {
 
   it("still saves the form for an account that may not edit the review, and says who has to look", async () => {
     const noRight = () => vi.fn().mockRejectedValueOnce(refused(403)).mockResolvedValue(enc({ ID: "img" }));
-    const settling = deps({ patch: noRight() });
+    const settling = saving({ patch: noRight() });
     expect(await submitClinicianForm(imagingUpdate(ADVISED, RESULT, reviewVisit("Benign")), settling)).toEqual({
       ok: true,
       warning: "Saved. This case was marked complete, and your account is not allowed to open it again. Ask the clinician to check the final diagnosis against the biopsy result.",
     });
     expect(settling.onSaved).toHaveBeenCalledTimes(1);
     // A pending biopsy opens the case by itself, on the list and here.
-    const advising = deps({ patch: noRight() });
+    const advising = saving({ patch: noRight() });
     expect(await submitClinicianForm(imagingUpdate(NOT_ADVISED, ADVISED, reviewVisit("Benign")), advising)).toEqual({ ok: true, warning: null });
   });
 
   it("hands back the review as it now stands, so that unsent changes to it are not taken for old ones", async () => {
     const onReopened = vi.fn();
-    await submitClinicianForm(imagingUpdate(NOT_ADVISED, ADVISED, reviewVisit("Benign")), deps({ onReopened }));
+    await submitClinicianForm(imagingUpdate(NOT_ADVISED, ADVISED, reviewVisit("Benign")), saving({ onReopened }));
     expect(onReopened).toHaveBeenCalledWith(expect.objectContaining({ ID: "rev", audit: { "Last modified at": "2026-11-23T08:00:01.000Z" } }));
+  });
+});
+
+// 22 Dec 2026: a review could be submitted on imaging results a colleague had corrected after the page was opened.
+describe("a clinician review, and the imaging results it was made on", () => {
+  const results = (over: Record<string, unknown> = {}, by = "radiology.desk", at = "2026-11-23T07:00:00.000Z") =>
+    enc({
+      ID: "img",
+      "Encounter type": "Breast Imaging and Reports",
+      "Encounter date time": "2026-11-21T09:00:00.000Z",
+      observations: { "PS Imaging performed": "Mammogram", "PS Mammogram BI-RADS": "BI-RADS 2", "PS Breast density": "B · scattered fibroglandular", ...over },
+      audit: { "Last modified at": at, "Last modified by": by },
+    });
+  const submitWith = async (now: EncounterApiResponse | null, over: Partial<SubmitInput> = {}) => {
+    const d = deps({ imagingNow: vi.fn().mockResolvedValue(now) });
+    return { d, result: await submitClinicianForm(input({ imagingVisit: results(), ...over }), d) };
+  };
+
+  it("is not saved when they have changed: what changed is named, and the new results are handed back", async () => {
+    const now = results({ "PS Mammogram BI-RADS": "BI-RADS 4", "PS Biopsy status": "Advised – not yet done" });
+    const { d, result } = await submitWith(now);
+    expect(result).toEqual({
+      ok: false,
+      imagingNow: now,
+      message:
+        "Imaging & reports was changed by radiology.desk after you opened this page: Mammogram BI-RADS is now BI-RADS 4 (was BI-RADS 2); Biopsy status is now Advised – not yet done. Your review was not saved. Check it against these results, then submit it again.",
+    });
+    expect(d.create).not.toHaveBeenCalled();
+    expect(d.patch).not.toHaveBeenCalled();
+    expect(d.onSaved).not.toHaveBeenCalled();
+  });
+
+  it("is not saved when the results are gone", async () => {
+    const { result } = await submitWith(null);
+    expect(result).toMatchObject({ ok: false, imagingNow: null, message: expect.stringContaining("Mammogram BI-RADS is no longer recorded (was BI-RADS 2)") });
+  });
+
+  it("is saved when only something else about that form changed, such as a file or the time it was saved", async () => {
+    const { result } = await submitWith(results({ "PS Left CC mammogram DICOM": ["https://bucket/left.dcm"] }, "someone.else", "2026-11-23T07:59:00.000Z"));
+    expect(result).toEqual({ ok: true, warning: null });
+  });
+
+  it("is not saved when the results could not be read again", async () => {
+    const d = deps({ imagingNow: vi.fn().mockRejectedValue(Object.assign(new Error("Network Error"), { isAxiosError: true })) });
+    const result = await submitClinicianForm(input({ imagingVisit: results() }), d);
+    expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/^No connection: the form was not saved/) });
+    expect(d.create).not.toHaveBeenCalled();
+  });
+
+  it("is checked at an update as well, and not at a draft or for another form", async () => {
+    const done = enc({ ID: "rev", "Encounter date time": "2026-11-21T10:00:00.000Z" });
+    const changed = results({ "PS Mammogram BI-RADS": "BI-RADS 4" });
+    expect((await submitWith(changed, { existing: done })).result.ok).toBe(false);
+    for (const over of [{ mode: "draft" }, { formKey: "assessment" }] as const) {
+      const { d, result } = await submitWith(changed, over);
+      expect(result.ok).toBe(true);
+      expect(d.imagingNow).not.toHaveBeenCalled();
+    }
   });
 });
 

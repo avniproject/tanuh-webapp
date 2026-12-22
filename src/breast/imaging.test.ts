@@ -5,6 +5,7 @@ import {
   caseComplete,
   caseProgress,
   groundTruth,
+  imagingChanges,
   imagingRecorded,
   nextPending,
   pendingItems,
@@ -19,6 +20,22 @@ const mammogram = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 const submitted = { assessment: "submitted", imaging: "submitted", clinician: "submitted" } as const;
+
+describe("imagingChanges", () => {
+  it("names each answer a review depends on that differs, with what it was", () => {
+    const now = mammogram({ "PS Imaging performed": "Mammogram and ultrasound", "PS Ultrasound BI-RADS": "BI-RADS 3", "PS Breast density": null });
+    expect(imagingChanges(mammogram(), now)).toEqual([
+      "Imaging performed is now Mammogram and ultrasound (was Mammogram)",
+      "Breast density is no longer recorded (was B · scattered fibroglandular)",
+      "Ultrasound BI-RADS is now BI-RADS 3",
+    ]);
+  });
+
+  it("finds nothing in files, notes, or an answer that comes back as a list of one", () => {
+    expect(imagingChanges(mammogram(), mammogram({ "PS Left CC mammogram DICOM": ["x"], "PS Mammogram BI-RADS": ["BI-RADS 1"] }))).toEqual([]);
+    expect(imagingChanges({}, {})).toEqual([]);
+  });
+});
 
 describe("imagingRecorded", () => {
   it("is false until someone says what imaging was done", () => {

@@ -68,6 +68,29 @@ export function imagingRecorded(obs: Observations): boolean {
   return (!hadMammogram(performed) || mammogramRecorded(obs)) && (!hadUltrasound(performed) || ultrasoundRecorded(obs));
 }
 
+/** The answers a clinician review is made on. */
+const REVIEWED: readonly string[] = [
+  IMAGING_OBS.performed,
+  IMAGING_OBS.mammogramBirads,
+  IMAGING_OBS.density,
+  IMAGING_OBS.ultrasoundBirads,
+  IMAGING_OBS.biopsyStatus,
+  IMAGING_OBS.biopsyResult,
+];
+
+/**
+ * Those answers where two readings of Imaging & reports differ, each in words. The time of the last save is
+ * not compared: a file added, or the same answers saved again, changes nothing a review was made on.
+ */
+export function imagingChanges(before: Observations, now: Observations): string[] {
+  return REVIEWED.flatMap((name) => {
+    const [was, is] = [answer(before, name), answer(now, name)];
+    if (was === is) return [];
+    const label = name.replace(/^PS /, "");
+    return [is ? `${label} is now ${is}${was ? ` (was ${was})` : ""}` : `${label} is no longer recorded (was ${was})`];
+  });
+}
+
 /** What a submitted review concludes; a draft concludes nothing yet. A review saved before forms kept a status is submitted. */
 const submittedDiagnosis = (review: Observations): string =>
   answer(review, FORM_STATUS_OBS.clinician) === FORM_DRAFT ? "" : (answer(review, REVIEW_OBS.finalDiagnosis) ?? "");
