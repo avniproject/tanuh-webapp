@@ -2,6 +2,7 @@ import { getCachedEncounters, getEncounterCacheScope, keepAnswers, listEncounter
 import type { EncounterApiResponse } from "@/api/types";
 import { BREAST_OBS, BREAST_VISITS, CASE_OBS, FORM_STATUS_OBS, REVIEW_OBS } from "./breastConcepts";
 import { IMAGING_OBS } from "./imaging";
+import { versionOf } from "./version";
 
 /**
  * The answers the breast list reads, and all a stored breast visit keeps. The list names every answer it reads
@@ -19,13 +20,14 @@ export const BREAST_LIST_ANSWERS: readonly string[] = [
 ];
 
 // The format of the breast visits' stored copy. A new number reads every type again from the start, once, in each
-// browser. 1: the first, 21 Dec 2026. 2: a build that reached no site. 3: the final diagnosis is kept too, and an
-// organisation without the imaging visit type (Tanuh staging, 21 Dec 2026) had stored visits of every type under its name.
+// browser. 1: the first, 21 Dec 2026. 2 and 3: builds that reached no site. 4: the final diagnosis and the form's
+// version are kept too, and an organisation without the imaging visit type (Tanuh staging, 21 Dec 2026) had stored
+// visits of every type under its name.
 // Raise it as well when a data fix deletes breast visits outright: a stored copy learns of a voided visit but never of
 // a deleted one, which would stay listed (the oral copy's 6, api/encounters.ts).
-export const BREAST_STORE_SCHEMA = 3;
+export const BREAST_STORE_SCHEMA = 4;
 
-export const trimBreastVisit = (e: EncounterApiResponse): CachedEncounter => keepAnswers(e, BREAST_LIST_ANSWERS);
+export const trimBreastVisit = (e: EncounterApiResponse): CachedEncounter => ({ ...keepAnswers(e, BREAST_LIST_ANSWERS), formVersion: versionOf(e) });
 
 const BREAST_SHAPE: StoreShape = { schema: BREAST_STORE_SCHEMA, trim: trimBreastVisit };
 

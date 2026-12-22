@@ -10,7 +10,7 @@ import { evaluate, type FormView } from "@/forms/engine/formState";
 import type { EarlierVisit, Subject } from "@/forms/engine/ruleRunner";
 import type { PlaceOption } from "@/forms/screen/fields";
 import { BREAST_OBS, BREAST_VISITS, CLINICIAN_FORM_KEYS, type ClinicianFormKey } from "./breastConcepts";
-import { earlierBiopsy, formVisitFor, mayOpenCase, nextReferralAt, pathInArea, placeName, referredInArea, type EarlierCase } from "./breastList";
+import { earlierCases, formVisitFor, mayOpenCase, nextReferralAt, pathInArea, placeName, referredInArea, type EarlierCase } from "./breastList";
 import { placesFor, prefillPlaces, type AddressLevelType } from "./places";
 
 type VisitKey = "screening" | ClinicianFormKey;
@@ -24,8 +24,8 @@ export interface WomanCase {
   submitted: Record<ClinicianFormKey, EncounterApiResponse | null>;
   /** When she was next referred, which began another case, or null: this case's forms stop there (breastList.ts, formVisitFor). */
   nextReferralAt: string | null;
-  /** An earlier case of hers in the user's area that still waits for a biopsy. */
-  earlierBiopsy: EarlierCase | null;
+  /** Her earlier cases in the user's area that still need somebody, the newest first. */
+  earlier: EarlierCase[];
   /** A visit of each clinician form that is booked and still open. */
   booked: Record<ClinicianFormKey, EncounterApiResponse | null>;
   /** She has been screened again since; the list shows that later screening. */
@@ -60,6 +60,25 @@ async function placeData(): Promise<PlaceData | null> {
 export const bookedVisitFor = (visits: EncounterApiResponse[], until: string | null): EncounterApiResponse | null =>
   visits.find((v) => isScheduled(v) && (until === null || v["Earliest scheduled date"]! < until)) ?? null;
 
+/** Her visits of one form as Avni has them now, deleted ones left out. */
+export async function visitsOf(subjectUuid: string, of: VisitKey): Promise<EncounterApiResponse[]> {
+  // size must exceed any real per-woman count: the API pages by last change, not by date.
+  const { content } = await listEncounters({ encounterType: BREAST_VISITS[of].name, subjectId: subjectUuid, size: 100 });
+  // Avni answers a visit type it cannot resolve with visits of every type, so each list is checked.
+  return content.filter((e) => !e.Voided && e["Encounter type"] === BREAST_VISITS[of].name);
+}
+
+/**
+ * The date a form's rules run as of: the form's own, or now, and always after its screening. The rules read only the
+ * visits before that date. With a screening whose date was corrected to a later one they would miss its answers, hide
+ * the questions that depend on them, and an update would then clear those answers in Avni.
+ */
+export function rulesDate(screening: EncounterApiResponse, visit: EncounterApiResponse | null, now: Date): Date {
+  const own = visit?.["Encounter date time"] ? new Date(visit["Encounter date time"]) : now;
+  const afterScreening = new Date(Date.parse(screening["Encounter date time"]!) + 1);
+  return own > afterScreening ? own : afterScreening;
+}
+
 /** The case is referred to a hospital outside the user's area (or to none): it is not hers to open. */
 export class OutsideArea extends Error {}
 
@@ -73,38 +92,31 @@ export async function loadWomanCase(screeningUuid: string): Promise<WomanCase> {
   if (!referredInArea(screening.observations, catchment.nodes)) throw new OutsideArea();
   // Her screenings are read next, and nothing else of hers until the check passes: a woman screened
   // again and referred elsewhere is the other hospital's case now (mayOpenCase).
-  const hers = await listEncounters({ encounterType: BREAST_VISITS.screening.name, subjectId: screening["Subject ID"], size: 100 });
-  const screenings = hers.content.filter((e) => e["Encounter type"] === BREAST_VISITS.screening.name);
-  if (!mayOpenCase(screening, screenings, catchment.nodes)) throw new OutsideArea();
   const subjectUuid = screening["Subject ID"];
+  if (!mayOpenCase(screening, await visitsOf(subjectUuid, "screening"), catchment.nodes)) throw new OutsideArea();
   const [subject, places, ...rest] = await Promise.all([
     getSubject(subjectUuid),
     placeData(),
     ...KEYS.map((k) => getFormDef(BREAST_VISITS[k].formUuid)),
-    // size must exceed any real per-woman count: the API pages by last change, not by date.
-    ...KEYS.map((k) => listEncounters({ encounterType: BREAST_VISITS[k].name, subjectId: subjectUuid, size: 100 })),
+    ...KEYS.map((k) => visitsOf(subjectUuid, k)),
   ]);
   const defs = rest.slice(0, KEYS.length) as FormDef[];
-  const lists = (rest.slice(KEYS.length) as Array<{ content: EncounterApiResponse[] }>).map((p, i) =>
-    // Avni answers a visit type it cannot resolve with visits of every type, so each list is checked.
-    p.content.filter((e) => !e.Voided && e["Encounter type"] === BREAST_VISITS[KEYS[i]].name),
-  );
+  const lists = rest.slice(KEYS.length) as EncounterApiResponse[][];
   const byKey = <T,>(values: T[]) => Object.fromEntries(KEYS.map((k, i) => [k, values[i]])) as Record<VisitKey, T>;
   const forms = byKey(defs);
   const visits = byKey(lists);
   const each = <T,>(of: (k: ClinicianFormKey) => T) =>
     Object.fromEntries(CLINICIAN_FORM_KEYS.map((k) => [k, of(k)])) as Record<ClinicianFormKey, T>;
   const until = nextReferralAt(screening, visits.screening);
-  const earlier = earlierBiopsy(screening, visits.screening, visits.imaging, visits.clinician);
   return {
     screening,
     subject,
     forms,
     visits,
-    submitted: each((k) => formVisitFor(screening, visits[k], until)),
+    submitted: each((k) => formVisitFor(screening, visits[k], visits.screening)),
     booked: each((k) => bookedVisitFor(visits[k], until)),
     nextReferralAt: until,
-    earlierBiopsy: earlier && pathInArea(earlier.facilityPath, catchment.nodes) ? earlier : null,
+    earlier: earlierCases(screening, visits.screening, visits.imaging, visits.clinician).filter((e) => pathInArea(e.facilityPath, catchment.nodes)),
     newerScreening: visits.screening.some(
       (s) => s["Encounter date time"] != null && s["Encounter date time"] > screening["Encounter date time"]!,
     ),
@@ -145,7 +157,7 @@ export function withFresh(opened: WomanCase, now: WomanCase, keep: ClinicianForm
     booked: { ...now.booked, [keep]: opened.booked[keep] },
     newerScreening: now.newerScreening,
     nextReferralAt: now.nextReferralAt,
-    earlierBiopsy: now.earlierBiopsy,
+    earlier: now.earlier,
   };
 }
 
@@ -212,6 +224,6 @@ function evaluateForm(woman: WomanCase, form: ClinicianFormKey): FormView {
   return evaluate(woman.forms[form], answers, ruleSubject(woman, registry), {
     uuid: visit?.ID ?? `new-${form}`,
     encounterType: BREAST_VISITS[form].name,
-    encounterDateTime: new Date(visit?.["Encounter date time"] ?? Date.now()),
+    encounterDateTime: rulesDate(woman.screening, visit, new Date()),
   });
 }

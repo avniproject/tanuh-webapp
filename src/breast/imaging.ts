@@ -95,6 +95,18 @@ export function imagingChanges(before: Observations, now: Observations): string[
 const submittedDiagnosis = (review: Observations): string =>
   answer(review, FORM_STATUS_OBS.clinician) === FORM_DRAFT ? "" : (answer(review, REVIEW_OBS.finalDiagnosis) ?? "");
 
+/** Read by its words: the dash in the answer differs between sites. */
+const biopsyAdvised = (review: Observations): boolean => /biopsy advised/i.test(submittedDiagnosis(review));
+
+/** Whether a review comes to advise a biopsy that its last saved version did not. */
+export const newlyAdvisesBiopsy = (before: Observations, now: Observations): boolean => biopsyAdvised(now) && !biopsyAdvised(before);
+
+/** A draft may still hold a result whose status was changed since (submit.ts): there it counts under its own status only. */
+export function biopsyResultIn(imaging: Observations): boolean {
+  if (answer(imaging, IMAGING_OBS.biopsyResult) === null) return false;
+  return answer(imaging, FORM_STATUS_OBS.imaging) !== FORM_DRAFT || answer(imaging, IMAGING_OBS.biopsyStatus) === BIOPSY_STATUS.available;
+}
+
 /** What is still awaited of a biopsy. */
 export type BiopsyWait = "to_be_done" | "result_awaited" | "result_to_enter" | "advised_in_review";
 
@@ -117,16 +129,21 @@ export function biopsyWait(imaging: Observations, review: Observations): BiopsyW
   const status = answer(imaging, IMAGING_OBS.biopsyStatus);
   if (status === BIOPSY_STATUS.advised) return "to_be_done";
   if (status === BIOPSY_STATUS.awaited) return "result_awaited";
-  // A draft may still hold a result whose status was changed since (submit.ts): there it counts under its own status only.
-  const draft = answer(imaging, FORM_STATUS_OBS.imaging) === FORM_DRAFT;
-  if (answer(imaging, IMAGING_OBS.biopsyResult) && (!draft || status === BIOPSY_STATUS.available)) return null;
+  if (biopsyResultIn(imaging)) return null;
   if (status === BIOPSY_STATUS.available) return "result_to_enter";
   if (status && status !== BIOPSY_STATUS.notAdvised) return null;
-  // Read by its words: the dash in the answer differs between sites.
-  return /biopsy advised/i.test(submittedDiagnosis(review)) ? "advised_in_review" : null;
+  return biopsyAdvised(review) ? "advised_in_review" : null;
 }
 
 export const biopsyPending = (imaging: Observations, review: Observations): boolean => biopsyWait(imaging, review) !== null;
+
+/**
+ * A biopsy result is in and the final diagnosis still advises a biopsy. Either nobody has changed the diagnosis since,
+ * or another biopsy is wanted, which the forms cannot say while they hold the first one. Nothing counts as pending, so
+ * the app says it in words and does not offer to complete the case.
+ */
+export const diagnosisToCheck = (imaging: Observations, review: Observations): boolean =>
+  biopsyResultIn(imaging) && biopsyAdvised(review) && !biopsyPending(imaging, review);
 
 /** The final diagnosis asks the woman back. Nothing on the forms records that she came, so it stands until the diagnosis is changed. */
 export const recallAdvised = (review: Observations): boolean => /recall advised/i.test(submittedDiagnosis(review));

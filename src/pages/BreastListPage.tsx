@@ -37,8 +37,11 @@ import {
   ALL_TILE,
   TAB_LABEL,
   TILES,
+  atHospital,
+  earlierLine,
   emptyList,
   filterCases,
+  hospitalsIn,
   inTab,
   keptHospital,
   listLine,
@@ -49,7 +52,6 @@ import {
   type CaseTile,
   type ListView,
 } from "@/breast/breastList";
-import { BIOPSY_WAIT_WORDS } from "@/breast/imaging";
 import { loadBreastCases, watchBreastCases } from "@/breast/loadBreastCases";
 import { ClinicianStatusPill, FormStatusPill, ImagingStatusPill, RiskPill, UnsentPill } from "@/breast/ui";
 import { useAsync } from "@/hooks/useAsync";
@@ -82,14 +84,13 @@ function readListState(key: string): ListView {
 
 const screened = (c: BreastCase) => format(new Date(c.screenedOn), "dd MMM yyyy");
 
-/** Why a row counts under Biopsy pending when the biopsy belongs to her earlier case; that case opens from this one. */
-function EarlierBiopsy({ of: { earlierBiopsy } }: { of: BreastCase }) {
-  if (!earlierBiopsy) return null;
-  return (
-    <Typography variant="caption" color="text.secondary" component="div">
-      Earlier case{earlierBiopsy.caseId ? ` ${earlierBiopsy.caseId}` : ""}: biopsy {BIOPSY_WAIT_WORDS[earlierBiopsy.wait]}
+/** Her earlier cases that still need somebody, which can be why a row is under a tile; each opens from this one's page. */
+function EarlierCases({ of }: { of: BreastCase }) {
+  return of.earlier.map((e) => (
+    <Typography key={e.screeningUuid} variant="caption" color="text.secondary" component="div">
+      {earlierLine(e, of.hospital)}
     </Typography>
-  );
+  ));
 }
 
 /** One form's cell in the table: its status, and under it that changes to it were not submitted. */
@@ -130,10 +131,7 @@ export function BreastListPage() {
     [user?.userUUID],
     watchBreastCases,
   );
-  const hospitals = useMemo(
-    () => [...new Set((data ?? []).map((c) => c.hospital).filter((h): h is string => !!h))].sort(),
-    [data],
-  );
+  const hospitals = useMemo(() => hospitalsIn(data ?? []), [data]);
   // A hospital remembered from before that is no longer listed would empty every tile, with no
   // dropdown to clear it when one hospital is left: it is dropped once the list is in.
   useEffect(() => {
@@ -142,18 +140,15 @@ export function BreastListPage() {
     if (data && still !== hospital) setHospital(still);
   }, [data, hospital, hospitals]);
   // Tiles count the tab's cases at the chosen hospital, whatever tile is on.
-  const inView = useMemo(
-    () => inTab(data ?? [], tab).filter((c) => !hospital || c.hospital === hospital),
-    [data, tab, hospital],
-  );
-  const rows = useMemo(() => filterCases(inView, tile, search), [inView, tile, search]);
+  const inView = useMemo(() => atHospital(inTab(data ?? [], tab), hospital), [data, tab, hospital]);
+  const rows = useMemo(() => filterCases(inView, tile, search, hospital), [inView, tile, search, hospital]);
   // A narrower list starts again from its first page.
   useEffect(() => setPage(0), [tab, tile, search, hospital]);
   const view: ListView = { tab, tile, hospital, search };
   const empty = data && data.length > 0 && rows.length === 0 ? emptyList(data, view) : null;
   const tiles: Array<{ key: CaseTile | null; label: string; means?: string; count: number }> = [
     { key: null, label: ALL_TILE[tab], count: inView.length },
-    ...TILES[tab].map((t) => ({ ...t, count: tileCount(inView, t.key) })),
+    ...TILES[tab].map((t) => ({ ...t, count: tileCount(inView, t.key, hospital) })),
   ];
   // A refresh can shorten the list below the page she is on.
   const page = Math.min(chosenPage, Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1));
@@ -342,7 +337,7 @@ export function BreastListPage() {
                   <ClinicianStatusPill status={c.clinician} waitsForImaging={c.clinicianWaitsForImaging} />
                   {c.unsent.length > 0 && <UnsentPill />}
                 </Stack>
-                <EarlierBiopsy of={c} />
+                <EarlierCases of={c} />
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
                   {nextText(c)}
                 </Typography>
@@ -387,7 +382,7 @@ export function BreastListPage() {
                     <TableCell>
                       <FormCell unsent={c.unsent.includes("imaging")}>
                         <ImagingStatusPill status={c.imaging} biopsy={c.biopsyWait} />
-                        <EarlierBiopsy of={c} />
+                        <EarlierCases of={c} />
                       </FormCell>
                     </TableCell>
                     <TableCell>

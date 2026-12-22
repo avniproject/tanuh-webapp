@@ -39,11 +39,13 @@ import type { MeResponse } from "@/auth/authContext";
 const EPOCH = "2000-01-01T00:00:00.000Z";
 
 // A stored row: the trimmed encounter, plus the worker's opinion and the queue's two signals worked out before the
-// photo groups are dropped. edgeVerdict is null when it was derived and there is none.
+// photo groups are dropped. edgeVerdict is null when it was derived and there is none. formVersion: a breast form's
+// saved version, worked out before its other answers are dropped (breast/version.ts).
 export type CachedEncounter = EncounterApiResponse & {
   workerOpinion?: WorkerOpinion;
   flwPositive?: boolean;
   edgeVerdict?: EdgeVerdict | null;
+  formVersion?: string | null;
 };
 
 interface ListParams {

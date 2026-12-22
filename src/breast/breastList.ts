@@ -5,24 +5,44 @@ import {
   BREAST_VISITS,
   CLINICIAN_FORM_KEYS,
   FORM_DRAFT,
-  FORM_REFERENCE,
   FORM_STATUS_OBS,
   HIGH_RISK,
   LOW_RISK,
+  answersScreening,
+  isFormReference,
   type ClinicianFormKey,
 } from "./breastConcepts";
 import { codedAnswerName } from "@/constants/tanuhConcepts";
 import { draftMark, restorableDraft, type Draft } from "./drafts";
-import { biopsyWait, caseComplete, caseProgress, imagingRecorded, nextPending, type BiopsyWait, type ProgressItem } from "./imaging";
+import {
+  BIOPSY_WAIT_WORDS,
+  IMAGING_OBS,
+  IMAGING_PERFORMED,
+  biopsyResultIn,
+  biopsyWait,
+  caseComplete,
+  caseProgress,
+  diagnosisToCheck,
+  imagingRecorded,
+  markedComplete,
+  nextPending,
+  type BiopsyWait,
+  type Observations,
+  type ProgressItem,
+} from "./imaging";
 
 export type FormStatus = "not_started" | "draft" | "submitted";
 export type ReferralReason = "Red-flag symptom" | "AI high risk" | "FLW decision";
 
-/** An earlier case of a woman who was referred again since, still waiting for a biopsy. */
+/** What an earlier case still needs: a biopsy, somebody to review its results, or to be marked complete. */
+export type EarlierNeed = BiopsyWait | "result_to_review" | "imaging_to_review" | "to_close";
+
+/** An earlier case of a woman who was referred again since, on which somebody still has something to do. */
 export interface EarlierCase {
   screeningUuid: string;
   caseId: string | null;
-  wait: BiopsyWait;
+  needs: EarlierNeed;
+  hospital: string | null;
   /** Where that case was referred, as BreastCase.facilityPath: it is named only to users of that area. */
   facilityPath: Record<string, string> | null;
 }
@@ -56,10 +76,12 @@ export interface BreastCase {
   /** Everything the case needs, in order, and the first of them still waited for. */
   progress: ProgressItem[];
   nextPending: ProgressItem | null;
+  /** Nothing is pending, but a biopsy result is in under a final diagnosis that still advises a biopsy (imaging.ts). */
+  diagnosisToCheck: boolean;
   /** Submitted forms with changes kept in this browser and not sent with Update: the list would show nothing of them otherwise. */
   unsent: ClinicianFormKey[];
-  /** The list has one row per woman, from her newest referral; a biopsy still awaited on the case before it is kept in sight here. */
-  earlierBiopsy: EarlierCase | null;
+  /** The list has one row per woman, from her newest referral; her cases before it stay in sight here while they need somebody, the newest first. */
+  earlier: EarlierCase[];
   /** Someone pressed "Mark case complete", and no biopsy or recall is pending since. */
   completed: boolean;
 }
@@ -81,6 +103,9 @@ export function placeName(value: unknown): string | null {
   const titles = Object.values(value as Record<string, unknown>).map(text).filter((t): t is string => !!t);
   return titles.length ? titles[0] : null;
 }
+
+/** The hospital a screening refers to: the picked place, else the name typed in. */
+const hospitalOf = (obs: Record<string, unknown>): string | null => placeName(obs[BREAST_OBS.facility]) ?? text(obs[BREAST_OBS.otherFacility]);
 
 function subjectId(screening: EncounterApiResponse): string {
   const encounterId = text(screening.observations?.[BREAST_OBS.encounterId]);
@@ -113,15 +138,22 @@ function reasonOf(obs: Record<string, unknown>): ReferralReason {
 
 /**
  * The form visit that answers a screening: the newest completed one that belongs to it. A form names its screening in
- * its External ID (submit.ts), and then goes by that alone, so a corrected screening date loses nothing. One without
- * such a reference, saved before a booked visit was given one, goes by its date: from the screening `until` her next
- * referral, which starts another case (nextReferralAt).
+ * its External ID (submit.ts) and goes by that alone while that screening is one of her cases, so a corrected screening
+ * date loses nothing. Any other form goes by its date, from this screening up to her next referral, which starts
+ * another case: one saved without a reference, or for a screening that was deleted since or no longer refers her.
  */
-export function formVisitFor(screening: EncounterApiResponse, visits: EncounterApiResponse[], until: string | null): EncounterApiResponse | null {
+export function formVisitFor(
+  screening: EncounterApiResponse,
+  visits: EncounterApiResponse[],
+  screenings: readonly EncounterApiResponse[],
+): EncounterApiResponse | null {
   const from = screening["Encounter date time"]!;
+  const until = nextReferralAt(screening, screenings);
+  const cases = referralsOf(screening["Subject ID"], screenings);
   const belongs = (v: EncounterApiResponse): boolean => {
-    const named = v["External ID"]?.match(FORM_REFERENCE)?.[1];
-    if (named) return named === screening.ID || named.startsWith(`${screening.ID}-`);
+    const reference = v["External ID"];
+    if (answersScreening(reference, screening.ID)) return true;
+    if (isFormReference(reference) && cases.some((s) => answersScreening(reference, s.ID))) return false;
     const at = v["Encounter date time"]!;
     return at >= from && (until === null || at < until);
   };
@@ -144,21 +176,39 @@ const referralsOf = (subjectUuid: string, screenings: readonly EncounterApiRespo
 export const nextReferralAt = (screening: EncounterApiResponse, screenings: readonly EncounterApiResponse[]): string | null =>
   referralsOf(screening["Subject ID"], screenings).find((s) => s["Encounter date time"]! > screening["Encounter date time"]!)?.["Encounter date time"] ?? null;
 
-/** Her newest case before this one that still waits for a biopsy, or null. */
-export function earlierBiopsy(
+/**
+ * What an earlier case still needs, or null. A biopsy that is awaited; its result, until a clinician has reviewed it and
+ * marked the case complete; or imaging results no clinician has reviewed. Nothing else holds it: with only a Detailed
+ * assessment done the newer case starts again from there, and a woman advised to come back for a recall has come back.
+ */
+function earlierNeed(imaging: Observations, review: EncounterApiResponse | null): EarlierNeed | null {
+  const reviewObs = review?.observations ?? {};
+  const wait = biopsyWait(imaging, reviewObs);
+  if (wait) return wait;
+  const reviewed = !!review && savedStatus(review, FORM_STATUS_OBS.clinician) === "submitted";
+  if (biopsyResultIn(imaging)) return !reviewed ? "result_to_review" : markedComplete(reviewObs) ? null : "to_close";
+  const imaged = imagingRecorded(imaging) && codedAnswerName(imaging[IMAGING_OBS.performed]) !== IMAGING_PERFORMED.none;
+  return imaged && !reviewed ? "imaging_to_review" : null;
+}
+
+/** Her cases before this one that still need somebody, the newest first. */
+export function earlierCases(
   screening: EncounterApiResponse,
   screenings: readonly EncounterApiResponse[],
   imagingVisits: EncounterApiResponse[],
   reviews: EncounterApiResponse[],
-): EarlierCase | null {
-  const before = referralsOf(screening["Subject ID"], screenings).filter((s) => s["Encounter date time"]! < screening["Encounter date time"]!);
-  for (const s of before.reverse()) {
-    const answersIn = (visits: EncounterApiResponse[]) => formVisitFor(s, visits, nextReferralAt(s, screenings))?.observations ?? {};
-    const wait = biopsyWait(answersIn(imagingVisits), answersIn(reviews));
-    const obs = s.observations ?? {};
-    if (wait) return { screeningUuid: s.ID, caseId: text(obs[BREAST_OBS.encounterId]), wait, facilityPath: placePath(obs[BREAST_OBS.facility]) };
-  }
-  return null;
+): EarlierCase[] {
+  return referralsOf(screening["Subject ID"], screenings)
+    .filter((s) => s["Encounter date time"]! < screening["Encounter date time"]!)
+    .reverse()
+    .flatMap((s) => {
+      const needs = earlierNeed(formVisitFor(s, imagingVisits, screenings)?.observations ?? {}, formVisitFor(s, reviews, screenings));
+      if (!needs) return [];
+      const obs = s.observations ?? {};
+      return [
+        { screeningUuid: s.ID, caseId: text(obs[BREAST_OBS.encounterId]), needs, hospital: hospitalOf(obs), facilityPath: placePath(obs[BREAST_OBS.facility]) },
+      ];
+    });
 }
 
 /** A saved form is a draft only when it says so; one saved before drafts were kept in Avni says nothing. */
@@ -193,16 +243,16 @@ export function buildBreastCases(
     .sort((a, b) => b["Encounter date time"]!.localeCompare(a["Encounter date time"]!))
     .map((s) => {
       const [assessments, imaging, reviews] = forms.map((visits) => visits.get(s["Subject ID"]) ?? []);
+      const referrals = hers.get(s["Subject ID"])!;
       const obs = s.observations ?? {};
       const age = obs[BREAST_OBS.age];
       const saved: Record<ClinicianFormKey, EncounterApiResponse | null> = {
-        assessment: formVisitFor(s, assessments, null),
-        imaging: formVisitFor(s, imaging, null),
-        clinician: formVisitFor(s, reviews, null),
+        assessment: formVisitFor(s, assessments, referrals),
+        imaging: formVisitFor(s, imaging, referrals),
+        clinician: formVisitFor(s, reviews, referrals),
       };
       // A copy here counts while the case page would bring it back, and no longer.
-      const keptHere = (k: ClinicianFormKey): boolean =>
-        restorableDraft(drafts.get(draftMark(s.ID, k)) ?? null, saved[k]?.audit?.["Last modified at"]) !== null;
+      const keptHere = (k: ClinicianFormKey): boolean => restorableDraft(drafts.get(draftMark(s.ID, k)) ?? null, saved[k]) !== null;
       // A form saved to Avni says itself whether it is a draft; before the first save, a copy here makes it one.
       const statusOf = (k: ClinicianFormKey): FormStatus => {
         const visit = saved[k];
@@ -214,6 +264,7 @@ export function buildBreastCases(
       const reviewObs = saved.clinician?.observations ?? {};
       const biopsy = biopsyWait(imagingObs, reviewObs);
       const progress = caseProgress(steps, imagingObs, reviewObs);
+      const completed = caseComplete(imagingObs, reviewObs);
       return {
         screeningUuid: s.ID,
         subjectUuid: s["Subject ID"],
@@ -222,7 +273,7 @@ export function buildBreastCases(
         screenedOn: s["Encounter date time"]!,
         age: typeof age === "number" ? age : null,
         risk: riskClassOf(obs),
-        hospital: placeName(obs[BREAST_OBS.facility]) ?? text(obs[BREAST_OBS.otherFacility]),
+        hospital: hospitalOf(obs),
         facilityPath: placePath(obs[BREAST_OBS.facility]),
         reason: reasonOf(obs),
         assessment: steps.assessment,
@@ -233,9 +284,10 @@ export function buildBreastCases(
         biopsyWait: biopsy,
         progress,
         nextPending: nextPending(progress),
+        diagnosisToCheck: !completed && diagnosisToCheck(imagingObs, reviewObs),
         unsent: CLINICIAN_FORM_KEYS.filter((k) => steps[k] === "submitted" && keptHere(k)),
-        earlierBiopsy: earlierBiopsy(s, hers.get(s["Subject ID"])!, imaging, reviews),
-        completed: caseComplete(imagingObs, reviewObs),
+        earlier: earlierCases(s, referrals, imaging, reviews),
+        completed,
       };
     });
 }
@@ -266,9 +318,7 @@ function placePath(value: unknown): Record<string, string> | null {
  */
 export function inFacilities(cases: BreastCase[], nodes: readonly CatchmentLocationNode[]): BreastCase[] {
   const inArea = areaMatcher(nodes);
-  return cases
-    .filter((c) => inArea(c.facilityPath))
-    .map((c) => (c.earlierBiopsy && !inArea(c.earlierBiopsy.facilityPath) ? { ...c, earlierBiopsy: null } : c));
+  return cases.filter((c) => inArea(c.facilityPath)).map((c) => ({ ...c, earlier: c.earlier.filter((e) => inArea(e.facilityPath)) }));
 }
 
 /** Whether one screening's referral is to a place in the user's area: the case page's check, the list's rule. */
@@ -321,8 +371,18 @@ function areaMatcher(nodes: readonly CatchmentLocationNode[]): (path: Record<str
 export const keptHospital = (saved: string | null, hospitals: readonly string[]): string | null =>
   saved && hospitals.includes(saved) ? saved : null;
 
-/** Nothing is left to do for her: the case is complete, and no earlier one of hers waits for a biopsy. */
-const settled = (c: BreastCase): boolean => c.completed && !c.earlierBiopsy;
+/** Every hospital the list has work at, an earlier case's included. */
+export const hospitalsIn = (cases: BreastCase[]): string[] =>
+  [...new Set(cases.flatMap((c) => [c.hospital, ...c.earlier.map((e) => e.hospital)]).filter((h): h is string => !!h))].sort();
+
+const isAt = (of: { hospital: string | null }, hospital: string): boolean => !hospital || of.hospital === hospital;
+
+/** The women with a case at a hospital, the newest one or an earlier one that still needs somebody there; all of them for "". */
+export const atHospital = (cases: BreastCase[], hospital: string): BreastCase[] =>
+  cases.filter((c) => isAt(c, hospital) || c.earlier.some((e) => isAt(e, hospital)));
+
+/** Nothing is left to do for her: the case is complete, and no earlier one of hers needs anybody. */
+const settled = (c: BreastCase): boolean => c.completed && !c.earlier.length;
 
 export const inTab = (cases: BreastCase[], tab: CaseTab): BreastCase[] => cases.filter((c) => (tab === "completed") === settled(c));
 
@@ -348,18 +408,34 @@ export const TILES: Record<CaseTab, ReadonlyArray<{ key: CaseTile; label: string
 const MATCHES: Record<CaseTile, (c: BreastCase) => boolean> = {
   assessment: (c) => c.assessment !== "submitted",
   imaging: (c) => c.imaging === "not_started" || c.imaging === "results_pending" || c.imaging === "draft",
-  biopsy: (c) => c.biopsyWait !== null || c.earlierBiopsy !== null,
+  biopsy: (c) => c.biopsyWait !== null,
   clinician: (c) => c.clinician !== "submitted",
   drafts: (c) => c.assessment === "draft" || c.clinician === "draft" || c.imagingDraft || c.unsent.length > 0,
   high: (c) => c.risk === HIGH_RISK,
 };
 
-export const tileCount = (cases: BreastCase[], tile: CaseTile): number => cases.filter(MATCHES[tile]).length;
+/** What a row says of an earlier case by what it needs, and the tile it counts under: none, once it only has to be marked complete. */
+const EARLIER: Record<EarlierNeed, { tile: CaseTile | null; words: string }> = {
+  to_be_done: { tile: "biopsy", words: `biopsy ${BIOPSY_WAIT_WORDS.to_be_done}` },
+  result_awaited: { tile: "biopsy", words: `biopsy ${BIOPSY_WAIT_WORDS.result_awaited}` },
+  result_to_enter: { tile: "biopsy", words: `biopsy ${BIOPSY_WAIT_WORDS.result_to_enter}` },
+  advised_in_review: { tile: "biopsy", words: `biopsy ${BIOPSY_WAIT_WORDS.advised_in_review}` },
+  result_to_review: { tile: "clinician", words: "biopsy result not reviewed" },
+  imaging_to_review: { tile: "clinician", words: "imaging results not reviewed" },
+  to_close: { tile: null, words: "biopsy result in, not marked complete" },
+};
 
-/** One tab's rows under at most one tile and a Case ID search. */
-export function filterCases(cases: BreastCase[], tile: CaseTile | null, search: string): BreastCase[] {
+/** With a hospital chosen, each case of hers counts for the work that is at that hospital. */
+const isUnder = (c: BreastCase, tile: CaseTile, hospital: string): boolean =>
+  (isAt(c, hospital) && MATCHES[tile](c)) || c.earlier.some((e) => isAt(e, hospital) && EARLIER[e.needs].tile === tile);
+
+export const tileCount = (cases: BreastCase[], tile: CaseTile, hospital = ""): number => cases.filter((c) => isUnder(c, tile, hospital)).length;
+
+/** One tab's rows under at most one tile and a Case ID search, which finds an earlier case that needs somebody too. */
+export function filterCases(cases: BreastCase[], tile: CaseTile | null, search: string, hospital = ""): BreastCase[] {
   const q = search.trim().toLowerCase();
-  return cases.filter((c) => (!tile || MATCHES[tile](c)) && (!q || (c.caseId ?? "").toLowerCase().includes(q)));
+  const found = (c: BreastCase): boolean => [c, ...c.earlier].some(({ caseId }) => (caseId ?? "").toLowerCase().includes(q));
+  return cases.filter((c) => (!tile || isUnder(c, tile, hospital)) && (!q || found(c)));
 }
 
 /** What narrows the list: the tab, at most one tile, a hospital and a Case ID search ("" for none). */
@@ -394,9 +470,10 @@ export function emptyList(all: BreastCase[], { tab, tile, hospital, search }: Li
   const at = hospital ? ` at ${hospital}` : "";
   if (q) {
     const matches = filterCases(all, null, q);
-    if (!matches.length) return { text: `No case matches Case ID “${q}”.`, found: null };
+    // A case can be referred to another area, or be an earlier one that needs nobody: the list holds neither.
+    if (!matches.length) return { text: `No case on your list matches Case ID “${q}”.`, found: null };
     const other: CaseTab = tab === "open" ? "completed" : "open";
-    const here = matches.filter((c) => !hospital || c.hospital === hospital);
+    const here = atHospital(matches, hospital);
     const places: Array<[number, string]> = [
       [inTab(here, tab).length, `under ${ALL_TILE[tab]}`],
       [inTab(here, other).length, `under ${TAB_LABEL[other]}`],
@@ -410,15 +487,22 @@ export function emptyList(all: BreastCase[], { tab, tile, hospital, search }: Li
   }
   if (chosen) return { text: `No case is under ${chosen.label}${at}.`, found: null };
   const here = hospital ? " at this hospital" : "";
-  return { text: tab === "open" ? `No open case${here}.` : `No case${here} has been marked complete yet.`, found: null };
+  return { text: `No ${tab} case${here}.`, found: null };
 }
 
-/** The "Next pending" column: what the case waits for, or that it is ready to be marked complete. */
+/** Which earlier case a row speaks of, where it is when that is another hospital, and what it needs. */
+export const earlierLine = ({ caseId, hospital, needs }: EarlierCase, ofRow: string | null): string =>
+  `Earlier case${caseId ? ` ${caseId}` : ""}${hospital && hospital !== ofRow ? ` at ${hospital}` : ""}: ${EARLIER[needs].words}`;
+
+/** The "Next pending" column: what the case waits for, then what an earlier one does, or that it is ready to be marked complete. */
 export function nextText(c: BreastCase): string {
   if (settled(c)) return "Completed";
   if (c.nextPending) return c.nextPending.label;
   if (c.unsent.length) return "Changes not submitted";
-  return c.earlierBiopsy ? "Earlier case: biopsy result" : "Nothing pending · ready to mark complete";
+  if (c.diagnosisToCheck) return "Biopsy result in · check the final diagnosis";
+  if (!c.earlier.length) return "Nothing pending · ready to mark complete";
+  const { tile } = EARLIER[c.earlier[0].needs];
+  return `Earlier case: ${tile === "biopsy" ? "biopsy result" : tile === "clinician" ? "clinician review" : "check and mark complete"}`;
 }
 
 /** The number beside the module's name: open cases in the user's hospitals. */

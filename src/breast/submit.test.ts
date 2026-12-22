@@ -7,6 +7,7 @@ import clinicianJson from "@/forms/engine/__fixtures__/breast-clinician-assessme
 import imagingJson from "@/forms/engine/__fixtures__/breast-imaging-and-reports-form.json";
 import { allElements, parseForm, type FormDef } from "@/forms/engine/formDef";
 import { evaluate, type FormView } from "@/forms/engine/formState";
+import { BREAST_VISITS, type ClinicianFormKey } from "./breastConcepts";
 import { buildSubmission, completeFailure, submitClinicianForm, type SubmitDeps, type SubmitInput } from "./submit";
 
 const form = parseForm(clinicianJson);
@@ -30,7 +31,9 @@ const enc = (over: Partial<EncounterApiResponse>): EncounterApiResponse => ({
   ...over,
 });
 const subject = { ID: "woman", observations: { "Patient ID": "P4001" } } as unknown as SubjectApiResponse;
-const screening = enc({ ID: "scr-1", "Encounter type": "Breast Cancer Screening", "Encounter date time": "2026-11-20T05:00:00.000Z" });
+const referral = (ID: string, on: string) =>
+  enc({ ID, "Encounter type": "Breast Cancer Screening", "Encounter date time": on, observations: { "PS Refer for breast care": "Yes" } });
+const screening = referral("scr-1", "2026-11-20T05:00:00.000Z");
 const now = new Date("2026-11-23T08:00:00.000Z");
 const input = (over: Partial<SubmitInput> = {}): SubmitInput => ({
   formKey: "clinician",
@@ -39,11 +42,11 @@ const input = (over: Partial<SubmitInput> = {}): SubmitInput => ({
   view,
   subject,
   screening,
+  screenings: [screening],
   existing: null,
   siblings: [],
   openClinicianVisit: false,
   imagingVisit: null,
-  reviewVisit: null,
   placeUuids: new Set<string>(),
   loaded: { answers: {}, unmapped: new Set<string>() },
   saved: null,
@@ -85,6 +88,12 @@ describe("buildSubmission", () => {
   it("never changes a reference the visit already has", () => {
     const own = enc({ ID: "done", "External ID": "breast-clinician-scr-1", "Encounter date time": "2026-11-21T09:00:00.000Z" });
     expect(buildSubmission(input({ existing: own })).body).not.toHaveProperty("External ID");
+  });
+
+  it("gives a form a new reference when the screening it named is no longer a case, and keeps one that is not the app's", () => {
+    const moved = enc({ ID: "done", "External ID": "breast-clinician-scr-gone", "Encounter date time": "2026-11-21T09:00:00.000Z" });
+    expect(buildSubmission(input({ existing: moved })).body["External ID"]).toBe("breast-clinician-scr-1-done");
+    expect(buildSubmission(input({ existing: { ...moved, "External ID": "ABC-123" } })).body).not.toHaveProperty("External ID");
   });
 
   it("updates a submitted visit in place, keeping its date and its Encounter ID", () => {
@@ -144,18 +153,34 @@ describe("buildSubmission", () => {
   });
 });
 
-/** Avni answering every read with "nothing there" and every save with success. */
-const deps = (over: Partial<SubmitDeps> = {}): SubmitDeps => ({
+/** Avni holding these visits of hers and answering every save with success. */
+const deps = (over: Partial<SubmitDeps> = {}, ...held: EncounterApiResponse[]): SubmitDeps => ({
   create: vi.fn().mockResolvedValue(enc({ ID: "saved" })),
   patch: vi.fn().mockResolvedValue(enc({ ID: "saved" })),
-  findSubmitted: vi.fn().mockResolvedValue(null),
-  findBooked: vi.fn().mockResolvedValue(null),
-  imagingNow: vi.fn().mockResolvedValue(null),
-  clinicianVisitExists: vi.fn().mockResolvedValue(false),
+  visitsNow: vi.fn((of: ClinicianFormKey) => Promise.resolve(held.filter((v) => v["Encounter type"] === BREAST_VISITS[of].name))),
   schedule: vi.fn().mockResolvedValue(undefined),
   onSaved: vi.fn(),
   ...over,
 });
+
+/** The same, and a save changes what it holds, as Avni does it: a visit of a reference it has is replaced, a partial update is merged. */
+const avni = (...visits: EncounterApiResponse[]) => {
+  const held = [...visits];
+  let saves = 0;
+  const modified = () => ({ "Last modified at": `2026-12-22T10:00:0${++saves}.000Z`, "Last modified by": "dr.b" });
+  const patch = vi.fn(async (uuid: string, { observations, ...rest }: Parameters<SubmitDeps["patch"]>[1]) => {
+    const at = held.findIndex((v) => v.ID === uuid);
+    held[at] = { ...held[at], ...rest, observations: { ...held[at].observations, ...observations }, audit: modified() };
+    return held[at];
+  });
+  const create = vi.fn(async (body: Parameters<SubmitDeps["create"]>[0]) => {
+    const saved = enc({ ...(body as Partial<EncounterApiResponse>), ID: `new-${saves + 1}`, audit: modified() });
+    held.push(saved);
+    return saved;
+  });
+  const visitsNow = vi.fn((of: ClinicianFormKey) => Promise.resolve(held.filter((v) => v["Encounter type"] === BREAST_VISITS[of].name)));
+  return { held, deps: deps({ patch, create, visitsNow }) };
+};
 
 describe("submitClinicianForm", () => {
   it("creates a new visit, then clears the draft", async () => {
@@ -169,20 +194,21 @@ describe("submitClinicianForm", () => {
   });
 
   it("refuses to create over a form someone has submitted since the page was opened", async () => {
-    const d = deps({ findSubmitted: vi.fn().mockResolvedValue(enc({ ID: "theirs", "Encounter date time": "2026-11-22T00:00:00.000Z" })) });
+    const d = deps({}, enc({ ID: "theirs", "Encounter date time": "2026-11-22T00:00:00.000Z" }));
     const result = await submitClinicianForm(input(), d);
     expect(result).toEqual({
       ok: false,
       stale: true,
-      message: "This form was saved by someone else, or in another tab, after you opened this page. Your answers were not saved and are no longer shown. The page now shows the saved form; enter your changes again.",
+      message: "This form was saved by someone else, or in another tab, after you opened this page. Your answers were not saved and are no longer shown. The page now shows what is saved; enter your changes again.",
     });
     expect(d.create).not.toHaveBeenCalled();
     expect(d.onSaved).not.toHaveBeenCalled();
   });
 
   it("updates an existing visit through the partial update, never the full replace", async () => {
-    const d = deps();
-    await submitClinicianForm(input({ existing: enc({ ID: "done", "Encounter date time": "2026-11-21T09:00:00.000Z" }) }), d);
+    const done = enc({ ID: "done", "Encounter date time": "2026-11-21T09:00:00.000Z" });
+    const d = deps({}, done);
+    await submitClinicianForm(input({ existing: done }), d);
     expect(d.patch).toHaveBeenCalledWith("done", expect.objectContaining({ "Encounter type": "Breast Clinician Assessment" }));
     expect(d.create).not.toHaveBeenCalled();
   });
@@ -227,8 +253,7 @@ describe("submitClinicianForm", () => {
 
   it("fills in a visit booked after the page was opened, instead of creating a second one", async () => {
     // A colleague submitted the Additional assessment meanwhile, which booked this Clinician Assessment.
-    const booked = enc({ ID: "booked-since", "Encounter date time": null as unknown as string });
-    const d = deps({ findBooked: vi.fn().mockResolvedValue(booked) });
+    const d = deps({}, enc({ ID: "booked-since", "Earliest scheduled date": "2026-11-23T00:00:00.000Z" }));
     const result = await submitClinicianForm(input(), d);
     expect(result.ok).toBe(true);
     expect(d.create).not.toHaveBeenCalled();
@@ -237,10 +262,11 @@ describe("submitClinicianForm", () => {
   });
 
   it("books no second Clinician Assessment when one was booked or saved after the page was opened", async () => {
-    const d = deps({ clinicianVisitExists: vi.fn().mockResolvedValue(true) });
-    const result = await submitClinicianForm(input({ formKey: "assessment" }), d);
-    expect(result).toEqual({ ok: true, warning: null });
-    expect(d.schedule).not.toHaveBeenCalled();
+    for (const over of [{ "Earliest scheduled date": "2026-11-23T00:00:00.000Z" }, { "Encounter date time": "2026-11-23T07:00:00.000Z" }]) {
+      const d = deps({}, enc({ ID: "since", ...over }));
+      expect(await submitClinicianForm(input({ formKey: "assessment" }), d)).toEqual({ ok: true, warning: null });
+      expect(d.schedule).not.toHaveBeenCalled();
+    }
   });
 
   it("still counts the form as saved when only the booking fails, and says so", async () => {
@@ -281,24 +307,37 @@ describe("drafts kept in Avni", () => {
     const atDraft = deps();
     await submitClinicianForm(input({ formKey: "assessment", mode: "draft" }), atDraft);
     expect(atDraft.schedule).not.toHaveBeenCalled();
-    const fromDraft = deps();
     const draft = enc({ ID: "a", "Encounter type": "Breast Cancer Risk Assessment", "Encounter date time": "2026-11-22T00:00:00.000Z", observations: { "PS Assessment form status": "Draft" } });
+    const fromDraft = deps({}, draft);
     await submitClinicianForm(input({ formKey: "assessment", mode: "submit", existing: draft }), fromDraft);
     expect(fromDraft.schedule).toHaveBeenCalledTimes(1);
-    const again = deps();
     const done = { ...draft, observations: { "PS Assessment form status": "Submitted" } };
+    const again = deps({}, done);
     await submitClinicianForm(input({ formKey: "assessment", mode: "submit", existing: done }), again);
     expect(again.schedule).not.toHaveBeenCalled();
   });
 
   it("refuses an update when a colleague changed the form after the page was opened", async () => {
     const opened = { ...saved({}), audit: { "Last modified at": "2026-11-22T00:00:00.000Z" } };
-    const since = { ...saved({}), audit: { "Last modified at": "2026-11-23T07:00:00.000Z", "Last modified by": "radiology.desk" } };
-    const patch = vi.fn();
-    const result = await submitClinicianForm(input({ existing: opened }), deps({ patch, findSubmitted: vi.fn().mockResolvedValue(since) }));
-    expect(result).toMatchObject({ ok: false, stale: true });
-    expect((result as { message: string }).message).toContain("radiology.desk");
-    expect(patch).not.toHaveBeenCalled();
+    const since = { ...saved({ "PS Clinician case notes": "Theirs." }), audit: { "Last modified at": "2026-11-23T07:00:00.000Z", "Last modified by": "radiology.desk" } };
+    const d = deps({}, since);
+    expect(await submitClinicianForm(input({ existing: opened }), d)).toEqual({
+      ok: false,
+      stale: true,
+      message: "This form was changed by radiology.desk after you opened this page. Nothing was saved. The page now shows what is saved; make your change again.",
+    });
+    expect(d.patch).not.toHaveBeenCalled();
+  });
+
+  it("refuses an update to a form that was deleted after the page was opened", async () => {
+    const d = deps();
+    expect(await submitClinicianForm(input({ existing: saved({}) }), d)).toEqual({
+      ok: false,
+      stale: true,
+      message: "This form was deleted after you opened this page. Nothing was saved. The page now shows what is saved; make your change again.",
+    });
+    expect(d.patch).not.toHaveBeenCalled();
+    expect(d.create).not.toHaveBeenCalled();
   });
 
   it("refuses to save over a booked visit that a colleague saved after the page was opened", async () => {
@@ -309,27 +348,71 @@ describe("drafts kept in Avni", () => {
       observations: { "PS Clinician form status": "Submitted" },
       audit: { "Last modified at": "2026-11-23T07:00:00.000Z", "Last modified by": "radiology.desk" },
     };
-    const patch = vi.fn();
-    const result = await submitClinicianForm(input({ mode: "draft", existing: booked }), deps({ patch, findSubmitted: vi.fn().mockResolvedValue(since) }));
+    const d = deps({}, since);
+    const result = await submitClinicianForm(input({ mode: "draft", existing: booked }), d);
     expect(result).toMatchObject({ ok: false, stale: true });
     expect((result as { message: string }).message).toContain("radiology.desk");
-    expect(patch).not.toHaveBeenCalled();
+    expect(d.patch).not.toHaveBeenCalled();
   });
 
   it("completes a booked visit nobody has saved yet", async () => {
     const booked = { ...enc({ ID: "booked", "Earliest scheduled date": "2026-11-21T00:00:00.000Z" }), audit: { "Last modified at": "2026-11-21T00:00:00.000Z" } };
-    const patch = vi.fn().mockResolvedValue(enc({}));
-    const result = await submitClinicianForm(input({ existing: booked }), deps({ patch }));
-    expect(result.ok).toBe(true);
-    expect(patch).toHaveBeenCalledTimes(1);
+    const d = deps({}, booked);
+    expect((await submitClinicianForm(input({ existing: booked }), d)).ok).toBe(true);
+    expect(vi.mocked(d.patch).mock.calls.map(([uuid]) => uuid)).toEqual(["booked"]);
   });
 
   it("updates when nobody else has changed the form", async () => {
     const opened = { ...saved({}), audit: { "Last modified at": "2026-11-22T00:00:00.000Z" } };
-    const patch = vi.fn().mockResolvedValue(enc({}));
-    const result = await submitClinicianForm(input({ existing: opened }), deps({ patch, findSubmitted: vi.fn().mockResolvedValue(opened) }));
-    expect(result.ok).toBe(true);
-    expect(patch).toHaveBeenCalledTimes(1);
+    const d = deps({}, opened);
+    expect((await submitClinicianForm(input({ existing: opened }), d)).ok).toBe(true);
+    expect(d.patch).toHaveBeenCalledTimes(1);
+  });
+});
+
+// 22 Dec 2026: both cases of a woman referred twice took the visit booked for the first, and the review saved second replaced the other.
+describe("the visit booked for a woman with two cases", () => {
+  const second = referral("scr-2", "2026-12-10T05:00:00.000Z");
+  const booked = enc({ ID: "booked", "Earliest scheduled date": "2026-11-23T00:00:00.000Z", audit: { "Last modified at": "2026-11-23T08:00:00.000Z" } });
+  const review = (of: EncounterApiResponse, note: string) =>
+    input({
+      screening: of,
+      screenings: [screening, second],
+      existing: booked,
+      siblings: [booked],
+      view: viewOf({ ...view.answers, [notes.concept.uuid]: note }),
+      now: new Date("2026-12-22T08:00:00.000Z"),
+    });
+  const reviews = (held: EncounterApiResponse[]) => held.map((v) => [v["External ID"], v.observations?.["PS Clinician case notes"]]);
+
+  it("is filled by the review saved first, and the other case gets a visit of its own", async () => {
+    // Both pages were opened while the visit was still free.
+    for (const [first, then] of [[screening, second], [second, screening]]) {
+      const { held, deps: d } = avni(booked);
+      expect((await submitClinicianForm(review(first, "The first."), d)).ok).toBe(true);
+      expect((await submitClinicianForm(review(then, "The other."), d)).ok).toBe(true);
+      expect(reviews(held)).toEqual([
+        [`breast-clinician-${first.ID}-booked`, "The first."],
+        [`breast-clinician-${then.ID}`, "The other."],
+      ]);
+    }
+  });
+
+  it("does not pass a case marked complete on to her other case", async () => {
+    const { held, deps: d } = avni(booked);
+    await submitClinicianForm(review(screening, "The first."), d);
+    held[0] = { ...held[0], observations: { ...held[0].observations, "PS Case status": "Completed" } };
+    await submitClinicianForm(review(second, "The other."), d);
+    expect(held.map((v) => v.observations?.["PS Case status"])).toEqual(["Completed", undefined]);
+  });
+
+  it("is left alone when it was cancelled or deleted after the page was opened", async () => {
+    for (const over of [{ "Cancel date time": "2026-12-20T00:00:00.000Z" }, null]) {
+      const { held, deps: d } = over ? avni({ ...booked, ...over }) : avni();
+      expect((await submitClinicianForm(review(screening, "Seen."), d)).ok).toBe(true);
+      expect(d.patch).not.toHaveBeenCalled();
+      expect(reviews(held.slice(-1))).toEqual([["breast-clinician-scr-1", "Seen."]]);
+    }
   });
 });
 
@@ -402,7 +485,13 @@ describe("an update to a case marked complete", () => {
   const imagingAnswers = (biopsy: Record<string, string>) =>
     Object.entries({ ...results, ...biopsy }).reduce((a, [name, answer]) => ({ ...a, ...coded(allElements(imagingForm), name, answer) }), {});
   const imagingVisit = (biopsy: Record<string, string>) =>
-    enc({ ID: "img", "Encounter type": "Breast Imaging and Reports", "Encounter date time": "2026-11-21T09:00:00.000Z", observations: { ...results, "PS Imaging form status": "Submitted", ...biopsy } });
+    enc({
+      ID: "img",
+      "Encounter type": "Breast Imaging and Reports",
+      "Encounter date time": "2026-11-21T09:00:00.000Z",
+      observations: { ...results, "PS Imaging form status": "Submitted", ...biopsy },
+      audit: { "Last modified at": "2026-11-21T09:00:00.000Z" },
+    });
   const reviewVisit = (diagnosis: string, caseStatus: string | null = "Completed") =>
     enc({
       ID: "rev",
@@ -412,85 +501,105 @@ describe("an update to a case marked complete", () => {
   const NOT_ADVISED = { "PS Biopsy status": "Not advised" };
   const ADVISED = { "PS Biopsy status": "Advised – not yet done" };
   const RESULT = { "PS Biopsy status": "Result available", "PS Biopsy result": "Benign" };
-  const saving = (over: Partial<SubmitDeps> = {}): SubmitDeps =>
-    deps({
-      patch: vi.fn().mockImplementation((uuid: string) => Promise.resolve(enc({ ID: uuid, audit: { "Last modified at": "2026-11-23T08:00:01.000Z" } }))),
-      imagingNow: vi.fn().mockResolvedValue(imagingVisit(NOT_ADVISED)),
-      ...over,
-    });
+  const patching = vi.fn().mockImplementation((uuid: string) => Promise.resolve(enc({ ID: uuid, audit: { "Last modified at": "2026-11-23T08:00:01.000Z" } })));
+  /** An update to one of the two forms, and both as they are in Avni. */
+  interface Update {
+    of: SubmitInput;
+    held: EncounterApiResponse[];
+  }
+  const save = async ({ of, held }: Update, over: Partial<SubmitDeps> = {}) => {
+    patching.mockClear();
+    const d = deps({ patch: patching, ...over }, ...held);
+    return { d, result: await submitClinicianForm(of, d) };
+  };
   /** Imaging & reports updated from one biopsy answer to another. */
-  const imagingUpdate = (from: Record<string, string>, to: Record<string, string>, review: EncounterApiResponse) =>
-    input({
+  const imagingUpdate = (from: Record<string, string>, to: Record<string, string>, review: EncounterApiResponse): Update => ({
+    of: input({
       formKey: "imaging",
       form: imagingForm,
       view: viewOf(imagingAnswers(to)),
       existing: imagingVisit(from),
       imagingVisit: imagingVisit(from),
-      reviewVisit: review,
-    });
+    }),
+    held: [imagingVisit(from), review],
+  });
   const patched = (d: SubmitDeps) => vi.mocked(d.patch).mock.calls.map(([uuid, body]) => [uuid, body.observations["PS Case status"]]);
   const refused = (status: number) => Object.assign(new Error(String(status)), { isAxiosError: true, response: { status, data: "" } });
 
   it("opens the case first, then saves the biopsy that is now advised", async () => {
-    const d = saving();
-    expect(await submitClinicianForm(imagingUpdate(NOT_ADVISED, ADVISED, reviewVisit("Benign")), d)).toEqual({ ok: true, warning: null });
+    const { d, result } = await save(imagingUpdate(NOT_ADVISED, ADVISED, reviewVisit("Benign")));
+    expect(result).toEqual({ ok: true, warning: null });
     expect(patched(d)).toEqual([["rev", "Open"], ["img", undefined]]);
     expect(vi.mocked(d.patch).mock.calls[0][1]).toEqual({ "Encounter type": "Breast Clinician Assessment", observations: { "PS Case status": "Open" } });
   });
 
   // Otherwise a case read as open only for its pending biopsy would close itself as the result is typed.
   it("opens it as well when the update records the result a pending biopsy was waiting for", async () => {
-    const d = saving();
-    await submitClinicianForm(imagingUpdate(ADVISED, RESULT, reviewVisit("Benign")), d);
-    expect(patched(d)).toEqual([["rev", "Open"], ["img", undefined]]);
-    const byDiagnosis = saving();
-    await submitClinicianForm(imagingUpdate(NOT_ADVISED, RESULT, reviewVisit("Suspicious – biopsy advised")), byDiagnosis);
-    expect(patched(byDiagnosis)).toEqual([["rev", "Open"], ["img", undefined]]);
+    expect(patched((await save(imagingUpdate(ADVISED, RESULT, reviewVisit("Benign")))).d)).toEqual([["rev", "Open"], ["img", undefined]]);
+    expect(patched((await save(imagingUpdate(NOT_ADVISED, RESULT, reviewVisit("Suspicious – biopsy advised")))).d)).toEqual([["rev", "Open"], ["img", undefined]]);
   });
 
-  it("leaves the case complete when no biopsy or recall is involved", async () => {
-    const d = saving();
-    await submitClinicianForm(imagingUpdate(NOT_ADVISED, NOT_ADVISED, reviewVisit("Benign")), d);
-    expect(patched(d)).toEqual([["img", undefined]]);
+  // 22 Dec 2026: a malignant result typed straight into a completed case stayed under Completed cases, beside "Benign".
+  it("opens it when a result nobody was waiting for comes in, or a result is corrected", async () => {
+    const malignant = { ...RESULT, "PS Biopsy result": "Malignant" };
+    for (const [from, to] of [
+      [NOT_ADVISED, malignant],
+      [RESULT, malignant],
+      [RESULT, NOT_ADVISED],
+      [NOT_ADVISED, { ...NOT_ADVISED, "PS Mammogram BI-RADS": "BI-RADS 5" }],
+    ]) {
+      const { d } = await save(imagingUpdate(from, to, reviewVisit("Benign")));
+      expect([from, to, patched(d)]).toEqual([from, to, [["rev", "Open"], ["img", undefined]]]);
+    }
+  });
+
+  it("leaves the case complete when no answer changed that the review rests on, such as when a report is added", async () => {
+    const file = { [allElements(imagingForm).find((e) => e.concept.name === "PS Biopsy report")!.concept.uuid]: ["https://bucket/report.pdf"] };
+    const updates: Array<[Record<string, string>, FormView["answers"]]> = [[NOT_ADVISED, {}], [RESULT, file]];
+    for (const [answers, more] of updates) {
+      const { of, held } = imagingUpdate(answers, answers, reviewVisit("Benign"));
+      const { d } = await save({ of: { ...of, view: { ...of.view, answers: { ...of.view.answers, ...more } } }, held });
+      expect(patched(d)).toEqual([["img", undefined]]);
+    }
   });
 
   it("writes nothing extra on a case that is open", async () => {
     for (const status of [null, "Open"]) {
-      const d = saving();
-      await submitClinicianForm(imagingUpdate(NOT_ADVISED, ADVISED, reviewVisit("Benign", status)), d);
+      const { d } = await save(imagingUpdate(NOT_ADVISED, ADVISED, reviewVisit("Benign", status)));
       expect(patched(d)).toEqual([["img", undefined]]);
     }
   });
 
   it("opens it in the same save when the clinician review itself changes the diagnosis", async () => {
-    const reviewUpdate = (from: string, to: string) => {
-      const saved = reviewVisit(from);
+    const reviewUpdate = (from: string, to: string, biopsy: Record<string, string>): Update => {
+      const [saved, imaging] = [reviewVisit(from), imagingVisit(biopsy)];
       const answers = { ...view.answers, ...coded(allElements(form), finalDiagnosis.concept.name, to) };
-      return input({ view: viewOf(answers), existing: saved, reviewVisit: saved, imagingVisit: imagingVisit(NOT_ADVISED) });
+      return { of: input({ view: viewOf(answers), existing: saved, imagingVisit: imaging }), held: [saved, imaging] };
     };
-    for (const [from, to, status] of [
-      ["Benign", "Suspicious – biopsy advised", "Open"],
-      ["Benign", "Incomplete – recall advised", "Open"],
-      ["Incomplete – recall advised", "Benign", "Open"],
-      ["Benign", "Probably benign", undefined],
+    for (const [from, to, biopsy, status] of [
+      ["Benign", "Suspicious – biopsy advised", NOT_ADVISED, "Open"],
+      ["Benign", "Incomplete – recall advised", NOT_ADVISED, "Open"],
+      ["Incomplete – recall advised", "Benign", NOT_ADVISED, "Open"],
+      ["Benign", "Probably benign", NOT_ADVISED, undefined],
+      // Another biopsy advised after the first one's result: nothing would be awaited on the forms, and the case would stay closed.
+      ["Benign", "Suspicious – biopsy advised", RESULT, "Open"],
+      ["Suspicious – biopsy advised", "Suspicious – biopsy advised", RESULT, undefined],
     ] as const) {
-      const d = saving();
-      await submitClinicianForm(reviewUpdate(from, to), d);
+      const { d } = await save(reviewUpdate(from, to, biopsy));
       expect([from, to, patched(d)]).toEqual([from, to, [["rev", status]]]);
     }
   });
 
   it("saves nothing when the case could not be opened, so the two never disagree", async () => {
-    const d = saving({ patch: vi.fn().mockRejectedValueOnce(refused(502)) });
-    const result = await submitClinicianForm(imagingUpdate(ADVISED, RESULT, reviewVisit("Benign")), d);
+    const { d, result } = await save(imagingUpdate(ADVISED, RESULT, reviewVisit("Benign")), { patch: vi.fn().mockRejectedValueOnce(refused(502)) });
     expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/^The form was not saved/) });
     expect(d.patch).toHaveBeenCalledTimes(1);
     expect(d.onSaved).not.toHaveBeenCalled();
   });
 
   it("says the form was not saved when only the second save fails: the case is left open, never closed", async () => {
-    const d = saving({ patch: vi.fn().mockResolvedValueOnce(enc({ ID: "rev" })).mockRejectedValueOnce(refused(502)) });
-    const result = await submitClinicianForm(imagingUpdate(ADVISED, RESULT, reviewVisit("Benign")), d);
+    const patch = vi.fn().mockResolvedValueOnce(enc({ ID: "rev" })).mockRejectedValueOnce(refused(502));
+    const { d, result } = await save(imagingUpdate(ADVISED, RESULT, reviewVisit("Benign")), { patch });
     expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/^The form was not saved/) });
     expect(patched(d)).toEqual([["rev", "Open"], ["img", undefined]]);
     expect(d.onSaved).not.toHaveBeenCalled();
@@ -498,21 +607,56 @@ describe("an update to a case marked complete", () => {
 
   it("still saves the form for an account that may not edit the review, and says who has to look", async () => {
     const noRight = () => vi.fn().mockRejectedValueOnce(refused(403)).mockResolvedValue(enc({ ID: "img" }));
-    const settling = saving({ patch: noRight() });
-    expect(await submitClinicianForm(imagingUpdate(ADVISED, RESULT, reviewVisit("Benign")), settling)).toEqual({
+    const settling = await save(imagingUpdate(ADVISED, RESULT, reviewVisit("Benign")), { patch: noRight() });
+    expect(settling.result).toEqual({
       ok: true,
-      warning: "Saved. This case was marked complete, and your account is not allowed to open it again. Ask the clinician to check the final diagnosis against the biopsy result.",
+      warning: "Saved. This case was marked complete, and your account is not allowed to open it again. Ask the clinician to check the final diagnosis against these results.",
     });
-    expect(settling.onSaved).toHaveBeenCalledTimes(1);
+    expect(settling.d.onSaved).toHaveBeenCalledTimes(1);
     // A pending biopsy opens the case by itself, on the list and here.
-    const advising = saving({ patch: noRight() });
-    expect(await submitClinicianForm(imagingUpdate(NOT_ADVISED, ADVISED, reviewVisit("Benign")), advising)).toEqual({ ok: true, warning: null });
+    expect((await save(imagingUpdate(NOT_ADVISED, ADVISED, reviewVisit("Benign")), { patch: noRight() })).result).toEqual({ ok: true, warning: null });
   });
 
-  it("hands back the review as it now stands, so that unsent changes to it are not taken for old ones", async () => {
+  it("hands back the review as it now stands, so the page reads the case as open even when the form's own save then fails", async () => {
     const onReopened = vi.fn();
-    await submitClinicianForm(imagingUpdate(NOT_ADVISED, ADVISED, reviewVisit("Benign")), saving({ onReopened }));
-    expect(onReopened).toHaveBeenCalledWith(expect.objectContaining({ ID: "rev", audit: { "Last modified at": "2026-11-23T08:00:01.000Z" } }));
+    await save(imagingUpdate(NOT_ADVISED, ADVISED, reviewVisit("Benign")), { onReopened });
+    expect(onReopened).toHaveBeenCalledWith(expect.objectContaining({ ID: "rev" }));
+  });
+});
+
+// 22 Dec 2026: the app writes the case's status on the review, and that write made a review being typed count as out of date.
+describe("a review on which only the case's status was written since the page was opened", () => {
+  const opened = enc({
+    ID: "rev",
+    "Encounter date time": "2026-11-21T10:00:00.000Z",
+    observations: { "PS Clinician form status": "Submitted", "PS Final diagnosis": "Benign", "PS Clinician case notes": "As opened.", "PS Case status": "Completed" },
+    audit: { "Last modified at": "2026-11-21T10:00:00.000Z" },
+  });
+  const since = (over: Record<string, unknown>) => ({
+    ...opened,
+    observations: { ...opened.observations, "PS Case status": "Open", ...over },
+    audit: { "Last modified at": "2026-11-23T07:00:00.000Z", "Last modified by": "radiology.desk" },
+  });
+
+  it("is saved with what was typed", async () => {
+    const d = deps({}, since({}));
+    expect(await submitClinicianForm(input({ existing: opened }), d)).toEqual({ ok: true, warning: null });
+    expect(vi.mocked(d.patch).mock.calls[0][1].observations["PS Clinician case notes"]).toBe("Seen today.");
+  });
+
+  it("names the imaging results that opened the case again, and leaves the review as it is typed", async () => {
+    const imaging = (biopsy: string) =>
+      enc({ ID: "img", "Encounter type": "Breast Imaging and Reports", "Encounter date time": "2026-11-21T09:00:00.000Z", observations: { "PS Biopsy status": biopsy } });
+    const now = imaging("Advised – not yet done");
+    const result = await submitClinicianForm(input({ existing: opened, imagingVisit: imaging("Not advised") }), deps({}, since({}), now));
+    expect(result).toMatchObject({ ok: false, imagingNow: now, message: expect.stringContaining("Biopsy status is now Advised – not yet done") });
+    expect(result).not.toHaveProperty("stale");
+  });
+
+  it("is still refused once a person has changed it", async () => {
+    const d = deps({}, since({ "PS Clinician case notes": "Changed by a colleague." }));
+    expect(await submitClinicianForm(input({ existing: opened }), d)).toMatchObject({ ok: false, stale: true });
+    expect(d.patch).not.toHaveBeenCalled();
   });
 });
 
@@ -552,11 +696,11 @@ describe("answers a save would take off the case", () => {
         ],
       },
     });
-    for (const call of [d.patch, d.findSubmitted, d.imagingNow, d.onSaved]) expect(call).not.toHaveBeenCalled();
+    for (const call of [d.patch, d.visitsNow, d.onSaved]) expect(call).not.toHaveBeenCalled();
   });
 
   it("are removed once the clinician says so", async () => {
-    const d = deps();
+    const d = deps({}, existing("Submitted"));
     expect(await submitClinicianForm(changed("Submitted", { leaving: "remove" }), d)).toEqual({ ok: true, warning: null });
     expect(vi.mocked(d.patch).mock.calls[0][1].observations).toMatchObject({
       "PS Imaging performed": "Ultrasound",
@@ -568,7 +712,7 @@ describe("answers a save would take off the case", () => {
   });
 
   it("stay in Avni at an automatic save, which nobody pressed a button for", async () => {
-    const d = deps();
+    const d = deps({}, existing("Draft"));
     expect(await submitClinicianForm(changed("Draft", { mode: "draft" }), d)).toEqual({ ok: true, warning: null });
     expect(vi.mocked(d.patch).mock.calls[0][1].observations).toEqual({
       "Encounter ID": "P4001BIR001",
@@ -656,7 +800,7 @@ describe("a clinician review, and the imaging results it was made on", () => {
       audit: { "Last modified at": at, "Last modified by": by },
     });
   const submitWith = async (now: EncounterApiResponse | null, over: Partial<SubmitInput> = {}) => {
-    const d = deps({ imagingNow: vi.fn().mockResolvedValue(now) });
+    const d = deps({}, ...[now, over.existing].filter((v) => !!v));
     return { d, result: await submitClinicianForm(input({ imagingVisit: results(), ...over }), d) };
   };
 
@@ -685,7 +829,8 @@ describe("a clinician review, and the imaging results it was made on", () => {
   });
 
   it("is not saved when the results could not be read again", async () => {
-    const d = deps({ imagingNow: vi.fn().mockRejectedValue(Object.assign(new Error("Network Error"), { isAxiosError: true })) });
+    const lost = Object.assign(new Error("Network Error"), { isAxiosError: true });
+    const d = deps({ visitsNow: vi.fn((of) => (of === "imaging" ? Promise.reject(lost) : Promise.resolve([]))) });
     const result = await submitClinicianForm(input({ imagingVisit: results() }), d);
     expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/^No connection: the form was not saved/) });
     expect(d.create).not.toHaveBeenCalled();
@@ -698,7 +843,7 @@ describe("a clinician review, and the imaging results it was made on", () => {
     for (const over of [{ mode: "draft" }, { formKey: "assessment" }] as const) {
       const { d, result } = await submitWith(changed, over);
       expect(result.ok).toBe(true);
-      expect(d.imagingNow).not.toHaveBeenCalled();
+      expect(d.visitsNow).not.toHaveBeenCalledWith("imaging");
     }
   });
 });

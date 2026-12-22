@@ -6,7 +6,7 @@ import clinicianJson from "@/forms/engine/__fixtures__/breast-clinician-assessme
 import imagingJson from "@/forms/engine/__fixtures__/breast-imaging-and-reports-form.json";
 import { allElements, parseForm } from "@/forms/engine/formDef";
 import { isVisible } from "@/forms/engine/ruleRunner";
-import { bookedVisitFor, changedSince, openedView, withFresh, withSaved, type WomanCase } from "./womanCase";
+import { bookedVisitFor, changedSince, openedView, rulesDate, withFresh, withSaved, type WomanCase } from "./womanCase";
 
 // Mark case complete reads the case again first: it must not complete a case a colleague has changed
 // since this page was opened (a biopsy marked as advised keeps the case open).
@@ -64,7 +64,7 @@ describe("withFresh", () => {
     booked: { assessment: null, imaging: null, clinician: visit("b", "t1") },
     newerScreening: false,
     nextReferralAt: null,
-    earlierBiopsy: null,
+    earlier: [],
   } as unknown as WomanCase;
   const now = {
     forms: "the forms as read again",
@@ -73,7 +73,7 @@ describe("withFresh", () => {
     booked: { assessment: null, imaging: null, clinician: null },
     newerScreening: true,
     nextReferralAt: "2026-12-22T05:00:00.000Z",
-    earlierBiopsy: { screeningUuid: "s0" },
+    earlier: [{ screeningUuid: "s0" }],
   } as unknown as WomanCase;
 
   it("takes in the other forms as Avni now holds them", () => {
@@ -83,7 +83,7 @@ describe("withFresh", () => {
     expect(fresh.visits.imaging).toEqual([visit("i", "t2")]);
     expect(fresh.newerScreening).toBe(true);
     expect(fresh.nextReferralAt).toBe(now.nextReferralAt);
-    expect(fresh.earlierBiopsy).toEqual(now.earlierBiopsy);
+    expect(fresh.earlier).toEqual(now.earlier);
   });
 
   it("leaves the form being filled in as it was opened, so saving it still notices a colleague's save", () => {
@@ -92,6 +92,23 @@ describe("withFresh", () => {
     expect(fresh.booked.clinician).toEqual(visit("b", "t1"));
     expect(fresh.visits.clinician).toEqual([visit("b", "t1")]);
     expect(fresh.forms).toBe(opened.forms);
+  });
+});
+
+describe("rulesDate: the date a form's rules run as of", () => {
+  const on = (date: string | null) => ({ "Encounter date time": date }) as unknown as EncounterApiResponse;
+  const now = new Date("2026-12-22T08:00:00.000Z");
+
+  it("is the form's own date, or now for a form not saved yet", () => {
+    expect(rulesDate(on("2026-12-01T05:00:00.000Z"), on("2026-12-05T05:00:00.000Z"), now).toISOString()).toBe("2026-12-05T05:00:00.000Z");
+    expect(rulesDate(on("2026-12-01T05:00:00.000Z"), null, now)).toEqual(now);
+    expect(rulesDate(on("2026-12-01T05:00:00.000Z"), on(null), now)).toEqual(now);
+  });
+
+  // The rules read the visits before that date, so a screening moved to a later date would be left out.
+  it("is just after the screening, when its date was corrected to one after the form's", () => {
+    expect(rulesDate(on("2026-12-10T05:00:00.000Z"), on("2026-12-05T05:00:00.000Z"), now).toISOString()).toBe("2026-12-10T05:00:00.001Z");
+    expect(rulesDate(on("2026-12-23T05:00:00.000Z"), null, now).toISOString()).toBe("2026-12-23T05:00:00.001Z");
   });
 });
 
@@ -127,7 +144,7 @@ describe("openedView", () => {
     submitted: { assessment: a, imaging: null, clinician: null },
     booked: { assessment: null, imaging: null, clinician: null },
     nextReferralAt: null,
-    earlierBiopsy: null,
+    earlier: [],
     newerScreening: false,
     placesOf: () => [{ uuid: "h1", name: "Devanahalli MC", type: "Mammography Centre" }],
     placesFailed: false,
@@ -141,6 +158,12 @@ describe("openedView", () => {
     expect(isVisible(no.statuses, pcosAge)).toBe(false);
     expect(no.answers[pcosAge.concept.uuid]).toBeUndefined();
     expect(no.kept[pcosAge.concept.uuid]).toBe(24);
+  });
+
+  // Read as of the form's own date, the rules would not see such a screening, and the answers it opens would be hidden.
+  it("shows the answers the screening opens also when its date was corrected to one after the form's", () => {
+    const moved = { ...screening({ "PS PCOS diagnosed": "Yes" }), "Encounter date time": "2026-12-05T05:00:00.000Z" };
+    expect(openedView(woman(moved, assessment), "assessment").answers[pcosAge.concept.uuid]).toBe(24);
   });
 
   it("starts a form never saved with the only hospital of the area filled in", () => {

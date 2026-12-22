@@ -1,8 +1,8 @@
-// Where a breast case stands, step by step: which step it opens on, which step cards show as done,
-// and when a submitted form offers Update. Pure, so the page and its tests read the same rules.
+// Where a breast case stands, step by step: which step it opens on, which step cards show as done, what the page
+// says above them, and when a submitted form offers Update. Pure, so the page and its tests read the same rules.
 import type { EncounterApiResponse } from "@/api/types";
 import { CASE_OBS, CLINICIAN_FORM_KEYS, FORM_STATUS_OBS, type ClinicianFormKey } from "./breastConcepts";
-import { savedStatus, type FormStatus } from "./breastList";
+import { savedStatus, type EarlierCase, type FormStatus } from "./breastList";
 import { restorableDraft, type Draft } from "./drafts";
 import {
   BIOPSY_WAIT_WORDS,
@@ -10,6 +10,7 @@ import {
   biopsyPending,
   biopsyWait,
   caseComplete,
+  diagnosisToCheck,
   imagingRecorded,
   recallAdvised,
   type Observations,
@@ -38,7 +39,7 @@ export function formStatuses(submitted: SavedForms, copyOf: CopyOf): FormStatuse
  * Marking the case complete would close it without them.
  */
 export function unsentForms(submitted: SavedForms, copyOf: CopyOf): ClinicianFormKey[] {
-  return CLINICIAN_FORM_KEYS.filter((k) => restorableDraft(copyOf(k), submitted[k]?.audit?.["Last modified at"]) !== null);
+  return CLINICIAN_FORM_KEYS.filter((k) => restorableDraft(copyOf(k), submitted[k]) !== null);
 }
 
 /** The line under a form's name on its step card. `inAvni`: the form is saved there; `unsent`: it has changes that are only here. */
@@ -95,21 +96,53 @@ export function caseNotes(imaging: Observations, review: Observations): string[]
   const notes: string[] = [];
   const wait = biopsyWait(imaging, review);
   const recall = recallAdvised(review);
-  if (review[CASE_OBS.completedOn] && !caseComplete(imaging, review)) {
+  const completed = caseComplete(imaging, review);
+  const toCheck = !completed && diagnosisToCheck(imaging, review);
+  if (review[CASE_OBS.completedOn] && !completed) {
     notes.push(
       wait
         ? "This case was marked complete. It is open again because a biopsy is pending."
         : recall
           ? "This case was marked complete. It is open again because the final diagnosis advises a recall."
-          : "This case was marked complete and has been opened again since. Check that the final diagnosis still holds, then mark it complete.",
+          : `This case was marked complete and has been opened again since.${toCheck ? "" : " Check that the final diagnosis still holds, then mark it complete."}`,
     );
   }
   if (wait === "advised_in_review") {
-    const [stands, ask] = imaging[IMAGING_OBS.biopsyStatus] ? ["says “Not advised”", "Correct the status"] : ["is not recorded", "Record it"];
-    notes.push(`The final diagnosis advises a biopsy, but Biopsy status in Imaging & reports ${stands}. ${ask} there. The case stays open until a biopsy result is recorded.`);
+    const [stands, ask] = imaging[IMAGING_OBS.biopsyStatus] ? ["says “Not advised”", "correct the status"] : ["is not recorded", "record it"];
+    notes.push(
+      `The final diagnosis advises a biopsy, but Biopsy status in Imaging & reports ${stands}. If the diagnosis stands, ${ask} there. The case stays open until a biopsy result is recorded or the final diagnosis is changed.`,
+    );
+  }
+  if (toCheck) {
+    notes.push(
+      "A biopsy result is recorded, and the final diagnosis still advises a biopsy. If the result settles it, change the final diagnosis. If another biopsy is needed, first write this result in the case notes, then set Biopsy status in Imaging & reports to “Advised – not yet done”: the form holds one result at a time.",
+    );
   }
   if (recall) notes.push("The final diagnosis advises a recall. The case stays open until the final diagnosis is changed.");
   return notes;
+}
+
+/** What the case page says of an earlier case of hers: which one, where when that is another hospital, and what it needs. */
+export function earlierNote({ caseId, hospital, needs }: EarlierCase, ofPage: string | null): string {
+  const at = hospital && hospital !== ofPage ? ` at ${hospital}` : "";
+  const which = `An earlier case of hers${caseId ? `, ${caseId}${at},` : at}`;
+  switch (needs) {
+    case "result_to_review":
+      return `${which} has a biopsy result and no submitted clinician review.`;
+    case "imaging_to_review":
+      return `${which} has imaging results and no submitted clinician review.`;
+    case "to_close":
+      return `${which} has a biopsy result and is not marked complete. Check its final diagnosis there.`;
+    default:
+      return `${which} is still waiting for a biopsy (${BIOPSY_WAIT_WORDS[needs]}).`;
+  }
+}
+
+/** What marking the case complete will do, for the question before it. The list has one row per woman, from her newest case. */
+export function closingNote({ newest, earlierOpen }: { newest: boolean; earlierOpen: boolean }): string {
+  if (newest && !earlierOpen) return "Marking the case complete moves it to Completed cases; its forms can still be updated.";
+  const where = newest ? "She stays under Open cases until her earlier case is settled too." : "The list goes on showing her newer case.";
+  return `Marking the case complete closes it; its forms can still be updated. ${where}`;
 }
 
 /** A submitted form offers Update only once an answer differs from what was submitted (workbook row 27). */

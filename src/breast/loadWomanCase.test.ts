@@ -23,7 +23,9 @@ vi.mock("@/auth/httpClient", () => ({
       if (url.startsWith("/api/subject/")) return { data: { ID: last, observations: {} } };
       if (url.startsWith("/api/encounter/")) return { data: server.visits.find((v) => v.ID === last) };
       if (url === "/api/encounters") {
-        return { data: { content: server.visits.filter((v) => v["Encounter type"] === p.encounterType && v["Subject ID"] === p.subjectId) } };
+        // `answersAs`: Avni answers a visit type it cannot resolve with visits of every type.
+        const hits = server.visits.filter((v) => (v.answersAs ?? v["Encounter type"]) === p.encounterType && v["Subject ID"] === p.subjectId);
+        return { data: { content: hits } };
       }
       throw new Error(`not faked: ${url}`);
     },
@@ -34,8 +36,11 @@ import assessmentForm from "@/forms/engine/__fixtures__/breast-cancer-risk-asses
 import clinicianForm from "@/forms/engine/__fixtures__/breast-clinician-assessment-form.json";
 import imagingForm from "@/forms/engine/__fixtures__/breast-imaging-and-reports-form.json";
 import screeningForm from "@/forms/engine/__fixtures__/breast-cancer-screening-questionnaire.json";
+import { allElements } from "@/forms/engine/formDef";
+import { evaluate } from "@/forms/engine/formState";
+import { isVisible } from "@/forms/engine/ruleRunner";
 import { BREAST_VISITS } from "./breastConcepts";
-import { loadWomanCase, registryOf, ruleSubject } from "./womanCase";
+import { loadWomanCase, registryOf, ruleSubject, rulesDate, visitsOf } from "./womanCase";
 
 const visit = (type: keyof typeof BREAST_VISITS, ID: string, on: string, observations: Record<string, unknown> = {}, reference: string | null = null) => ({
   ID,
@@ -80,16 +85,26 @@ describe("a case of a woman who was screened and referred again", () => {
     expect(first.newerScreening).toBe(true);
   });
 
-  it("names the earlier case on the newer one while its biopsy is awaited", async () => {
-    expect((await loadWomanCase("second")).earlierBiopsy).toMatchObject({ screeningUuid: "first", caseId: "P1BCS001", wait: "to_be_done" });
-    expect((await loadWomanCase("first")).earlierBiopsy).toBeNull();
+  it("names the earlier case on the newer one until its biopsy has a result and it is marked complete", async () => {
+    const named = async (id: string) => (await loadWomanCase(id)).earlier.map((e) => [e.screeningUuid, e.caseId, e.needs]);
+    expect(await named("second")).toEqual([["first", "P1BCS001", "to_be_done"]]);
+    expect(await named("first")).toEqual([]);
     server.visits[1] = visit("imaging", "imaging-1", "11-05", { ...biopsyAdvised, "PS Biopsy status": "Result available", "PS Biopsy result": "Benign" });
-    expect((await loadWomanCase("second")).earlierBiopsy).toBeNull();
+    expect(await named("second")).toEqual([["first", "P1BCS001", "to_close"]]);
+    server.visits[2] = visit("clinician", "review-1", "11-06", { "PS Case status": "Completed" });
+    expect(await named("second")).toEqual([]);
   });
 
   it("does not name an earlier case referred outside the user's area", async () => {
     server.visits[0] = visit("screening", "first", "11-01", { ...referred("P1BCS001"), "PS Breast referral facility": { "Mammography Centre": "KMCH" } });
-    expect((await loadWomanCase("second")).earlierBiopsy).toBeNull();
+    expect((await loadWomanCase("second")).earlier).toEqual([]);
+  });
+
+  // 22 Dec 2026: she was screened twice by mistake; once the second screening was deleted, every form filled for it vanished.
+  it("shows the forms of a screening that was deleted on the case that is left", async () => {
+    server.visits[3] = { ...server.visits[3], Voided: true };
+    const first = await loadWomanCase("first");
+    expect([first.submitted.imaging?.ID, first.nextReferralAt]).toEqual(["imaging-2", null]);
   });
 
   // The Detailed assessment shows questions by "the latest answer in any visit": the later screening's answers would hide and clear the earlier case's.
@@ -100,5 +115,30 @@ describe("a case of a woman who was screened and referred again", () => {
     };
     expect(await seen("first")).toEqual(["first", "imaging-1", "review-1"]);
     expect(await seen("second")).toEqual(["first", "imaging-1", "imaging-2", "review-1", "second"]);
+  });
+
+  // 22 Dec 2026: a screening date corrected to one after the forms hid every question that depends on the screening, and an update cleared them.
+  it("shows the same questions once the screening's date was moved past the form's", async () => {
+    const shown = async () => {
+      const woman = await loadWomanCase("first");
+      const form = woman.forms.assessment;
+      const draft = { uuid: "a", encounterType: BREAST_VISITS.assessment.name, encounterDateTime: rulesDate(woman.screening, woman.submitted.assessment, new Date()) };
+      const { statuses } = evaluate(form, {}, ruleSubject(woman, registryOf(woman)), draft);
+      return allElements(form).filter((e) => isVisible(statuses, e)).map((e) => e.concept.name);
+    };
+    const screened = (on: string) => visit("screening", "first", on, { ...referred("P1BCS001"), "PS PCOS diagnosed": "Yes" });
+    server.visits = [screened("11-01"), visit("assessment", "assessment-1", "11-03", {}, "breast-assessment-first")];
+    const before = await shown();
+    expect(before).toContain("PS PCOS medication");
+    server.visits[0] = screened("11-20");
+    expect(await shown()).toEqual(before);
+  });
+});
+
+describe("visitsOf: her visits of one form, as Avni has them now", () => {
+  it("leaves out a deleted visit, and visits of another type that Avni answers with", async () => {
+    const [kept, deleted, other] = [visit("imaging", "kept", "12-05"), { ...visit("imaging", "deleted", "12-05"), Voided: true }, visit("clinician", "other", "12-05")];
+    server.visits = [kept, deleted, { ...other, answersAs: BREAST_VISITS.imaging.name }];
+    expect((await visitsOf("w1", "imaging")).map((v) => v.ID)).toEqual(["kept"]);
   });
 });
