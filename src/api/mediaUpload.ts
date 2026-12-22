@@ -3,6 +3,7 @@ import { http } from "@/auth/httpClient";
 import { getSignedMediaUrl, evictSignedMediaUrl } from "@/api/media";
 import { SignInEnded } from "@/auth/signInEnded";
 import { DicomRefused, cleanDicom, secretUids, uidsToReplace } from "@/breast/dicomClean";
+import { counted } from "./uploadsGoing";
 
 // PE-317: files a clinician attaches (mammogram DICOM, reports) go straight to the storage bucket,
 // the way the mobile app sends photos (avni-client MediaQueueService): ask Avni for a one-time
@@ -115,7 +116,7 @@ export interface UploadOptions {
   /** The zone the file was added to: it decides whether DICOM is accepted. */
   kind: UploadKind;
   onProgress?: (fraction: number) => void;
-  /** Aborted when the person cancels the upload. */
+  /** Aborted when the person cancels the upload, or its form leaves the screen. */
   signal?: AbortSignal;
   /** An upload with no progress for this long is stopped (UploadStalled). */
   stallMs?: number;
@@ -172,7 +173,9 @@ export function uidSecret(
  * DICOM file in a report zone too (WrongZone), and anything the zone does not take (WrongType):
  * nothing is sent for any of them.
  */
-export async function uploadFile(file: File, options: UploadOptions): Promise<Uploaded> {
+export const uploadFile = (file: File, options: UploadOptions): Promise<Uploaded> => counted(() => send(file, options));
+
+async function send(file: File, options: UploadOptions): Promise<Uploaded> {
   const { kind, onProgress, signal, stallMs = STALL_MS } = options;
   const content = await contentOf(file);
   if (content === "dcm" && kind === "document") throw new WrongZone();

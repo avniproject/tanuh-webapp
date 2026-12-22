@@ -88,8 +88,8 @@ export interface FileFieldProps {
   onChange: (value: FieldUpdate) => void;
   disabled: boolean;
   id: string;
-  /** Told when an upload starts (+1) and ends (-1), so the form can hold saves until it is in. */
-  onUploading?: (delta: 1 | -1) => void;
+  /** Told when an upload starts and when it has ended, so the form can hold saves until it is in, and cancel it if the form goes. */
+  onUploading?: (upload: AbortController, going: boolean) => void;
 }
 
 export function FileField({ element, value, onChange, disabled, id, onUploading }: FileFieldProps) {
@@ -121,7 +121,7 @@ export function FileField({ element, value, onChange, disabled, id, onUploading 
       const key = ++nextKey.current;
       const cancel = new AbortController();
       setSending((s) => [...s, { key, fraction: 0, cancel }]);
-      onUploading?.(1);
+      onUploading?.(cancel, true);
       uploadFile(file, {
         kind,
         signal: cancel.signal,
@@ -138,7 +138,7 @@ export function FileField({ element, value, onChange, disabled, id, onUploading 
         })
         .finally(() => {
           setSending((s) => s.filter((x) => x.key !== key));
-          onUploading?.(-1);
+          onUploading?.(cancel, false);
         });
     });
   };

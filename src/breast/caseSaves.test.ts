@@ -261,6 +261,20 @@ describe("a save whose answer was lost", () => {
     expect(copy("assessment")).toMatchObject({ answers: { ...height(158), ...weight(60) }, basedOn: versionOf(avni.held[0]) });
   });
 
+  // While a file uploads, the page does not read the case afresh, and the form goes on from what is on the screen.
+  it("was the submit: what was typed since stays a change on a page that is not read afresh yet", async () => {
+    const avni = fakeAvni();
+    const { saves, line, copy, type, loseNext, view } = open(avni);
+    type("assessment", height(158));
+    loseNext();
+    await saves.submit("assessment", view("assessment"));
+    type("assessment", weight(60));
+    line.down = false;
+    await saves.flush();
+    expect(type("assessment", {})).toEqual({ unsaved: true, kept: true });
+    expect(copy("assessment")).toMatchObject({ answers: { ...height(158), ...weight(60) }, basedOn: versionOf(avni.held[0]) });
+  });
+
   it("was the submit, and the next one fails: what was typed since still waits for Update", async () => {
     const avni = fakeAvni();
     const { saves, shown, line, copy, type, loseNext, view } = open(avni);

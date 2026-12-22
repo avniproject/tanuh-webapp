@@ -31,8 +31,8 @@ export interface FieldProps {
   /** Shown under the control: the question was left unanswered at a submit attempt. */
   required: boolean;
   id: string;
-  /** A file question reports each upload starting (+1) and ending (-1). */
-  onUploading?: (delta: 1 | -1) => void;
+  /** A file question tells of each upload when it starts (`going`) and when it has ended, by what cancels it. */
+  onUploading?: (upload: AbortController, going: boolean) => void;
 }
 
 const inputSx = {

@@ -238,9 +238,10 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     },
     changed: (form, view) => {
       if (!woman) return { unsaved: true, kept: false };
-      const kept = keep(woman, form, view, autosave.holds(form, view.answers));
       // A review is its writer's alone until it is submitted, and a submitted form is changed only by Update.
-      if (form !== "clinician" && !isSubmitted(woman, form)) autosave.changed(form, view, openedView(woman, form).answers);
+      const saves = form !== "clinician" && !isSubmitted(woman, form);
+      const kept = keep(woman, form, view, saves && autosave.holds(form, view.answers));
+      if (saves) autosave.changed(form, view, openedView(woman, form).answers);
       return kept;
     },
     submit: async (form, view, leaving) => {

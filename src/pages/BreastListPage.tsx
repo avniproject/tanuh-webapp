@@ -392,7 +392,15 @@ export function BreastListPage() {
                     </TableCell>
                     <TableCell>{nextText(c)}</TableCell>
                     <TableCell align="right">
-                      <Button size="small" variant="outlined" onClick={() => open(c)}>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        onClick={(event) => {
+                          // The row opens the case too: opened twice, it is twice in the history, and the first Back stays on it.
+                          event.stopPropagation();
+                          open(c);
+                        }}
+                      >
                         {c.completed ? "View" : "Review"}
                       </Button>
                     </TableCell>

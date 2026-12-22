@@ -188,13 +188,25 @@ export function AvniForm({
 
   // PE-317: a file is on the form only once its upload has finished. Until then nothing may save the
   // form or take it off the screen, or the file is left in storage with nothing pointing to it.
+  const uploads = useRef(new Set<AbortController>());
   const [uploading, setUploading] = useState(0);
-  const trackUpload = (delta: 1 | -1) => setUploading((n) => Math.max(0, n + delta));
+  const trackUpload = (upload: AbortController, going: boolean) => {
+    if (going) uploads.current.add(upload);
+    else uploads.current.delete(upload);
+    setUploading(uploads.current.size);
+  };
   const onUploadingRef = useRef(onUploadingChange);
   onUploadingRef.current = onUploadingChange;
   useEffect(() => onUploadingRef.current?.(uploading), [uploading]);
-  // A form taken off the screen holds nothing up any more.
-  useEffect(() => () => onUploadingRef.current?.(0), []);
+  // A form taken off the screen has no place for a file any more, so what is on its way is cancelled. One whose question
+  // is only hidden goes on: the form holds its answer.
+  useEffect(() => {
+    const going = uploads.current;
+    return () => {
+      going.forEach((upload) => upload.abort());
+      onUploadingRef.current?.(0);
+    };
+  }, []);
   const stillUploading = uploadingNote(uploading);
 
   // Typed answers that break their question's pattern or range, in question-group rows too.

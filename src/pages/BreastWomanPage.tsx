@@ -4,10 +4,11 @@ import { format } from "date-fns";
 import { clearCatchmentCache } from "@/api/impl";
 import { SIGN_IN_ENDED, signInEnded } from "@/auth/signInEnded";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
+import { Link as RouterLink, useBlocker, useNavigate, useParams } from "react-router-dom";
 import { invalidateEncounterSweeps, patchEncounter, scheduleEncounter, submitEncounter } from "@/api/encounters";
 import { useAuth } from "@/auth/authContext";
 import { BackButton } from "@/components/BackButton";
+import { UploadingDialog } from "@/components/UploadingDialog";
 import { BREAST_HOME, breastSubjectPath } from "@/auth/programmes";
 import {
   BREAST_OBS,
@@ -136,9 +137,7 @@ export function BreastWomanPage() {
 function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   const navigate = useNavigate();
   // Always to the list, which keeps its own tab, tile and search: the browser's history may hold this same case.
-  const goBack = () => {
-    if (!uploading) navigate(BREAST_HOME);
-  };
+  const goBack = () => navigate(BREAST_HOME);
   const { state } = useAuth();
   const user = state.status === "ready" ? state.user : null;
   const scope: DraftScope = useMemo(
@@ -161,7 +160,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   const [autosaved, setAutosaved] = useState<Partial<Record<ClinicianFormKey, { state: AutosaveState; at: Date; reason?: string }>>>({});
   // Answers of the user's that somebody else's save kept out of Avni (aside.ts).
   const [asides, setAsides] = useState<Asides>({});
-  // Files still uploading on the open form: until they are in, the step, the page and the case stay put.
+  // Files still uploading on the open form: until they are in, the step and the case stay put, and leaving is asked about.
   const [uploading, setUploading] = useState(0);
   // A submit that would take something off the case, waiting for the clinician's word (leaving.ts).
   const [asking, setAsking] = useState<{ formKey: ClinicianFormKey; view: FormView; leaving: Leaving } | null>(null);
@@ -181,6 +180,11 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
     window.addEventListener("beforeunload", hold);
     return () => window.removeEventListener("beforeunload", hold);
   }, [uploading]);
+  // The same for every way out of the page inside the app: the header, the page trail, a link, the browser's Back button.
+  const leaving = useBlocker(({ currentLocation, nextLocation }) => uploading > 0 && nextLocation.pathname !== currentLocation.pathname);
+  useEffect(() => {
+    if (!uploading && leaving.state === "blocked") leaving.reset(); // it has ended: the form shows the file, or why it failed
+  }, [uploading, leaving]);
 
   // PE-414: everything this page saves goes through here (caseSaves.ts). A form not yet submitted goes to Avni as a
   // draft while she works, so a colleague can carry on with it; a clinician review only when it is submitted.
@@ -367,7 +371,8 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   arrived.current = (formKey) => {
     setError(null);
     setNotice(savedText(caseId, formKey));
-    reloadCase();
+    // A file on its way needs the form it was added to: it goes on as a change to the submitted form.
+    if (!uploading) reloadCase();
   };
 
   const discard = async (formKey: ClinicianFormKey) => {
@@ -822,6 +827,12 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
 
       <AuditLog entries={auditEntries(woman, SCREENING_STEP)} />
 
+      <UploadingDialog
+        files={leaving.state === "blocked" ? uploading : 0}
+        doing="leave"
+        onStay={() => leaving.reset?.()}
+        onGo={() => leaving.proceed?.()}
+      />
       <LeavingDialog
         leaving={asking?.leaving ?? null}
         update={!!asking && statusOf(asking.formKey) === "submitted"}

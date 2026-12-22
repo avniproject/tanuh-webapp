@@ -20,6 +20,7 @@ import {
   uploadRefusal,
   uploadsEnabled,
 } from "./mediaUpload";
+import { uploadsGoing } from "./uploadsGoing";
 
 describe("uploadRefusal", () => {
   it("refuses a file over 100 MB and an empty one, whatever it is called", () => {
@@ -214,6 +215,20 @@ describe("uploadFile", () => {
     const { link } = await uploadFile(file, { kind: "document" });
     expect(await textOf(sent.body)).toBe("%PDF-1.4 report");
     expect(link).toMatch(/\.pdf$/);
+  });
+
+  it("counts as on its way from the moment it is chosen until it has ended", async () => {
+    let during = 0;
+    sent.put = async () => {
+      during = uploadsGoing();
+      return { status: 200 };
+    };
+    const done = uploadFile(new File(["%PDF-1.4 report"], "report.pdf"), { kind: "document" });
+    expect(uploadsGoing()).toBe(1);
+    await done;
+    expect([during, uploadsGoing()]).toEqual([1, 0]);
+    await expect(uploadFile(new File(["not a report"], "report.pdf"), { kind: "document" })).rejects.toBeInstanceOf(WrongType);
+    expect(uploadsGoing()).toBe(0);
   });
 
   it("stops an upload that makes no progress for the stall time", async () => {

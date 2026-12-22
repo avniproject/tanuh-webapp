@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { BrowserRouter, Route, Routes, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Navigate, Route, RouterProvider, Routes, createBrowserRouter, useLocation, useNavigate, useParams } from "react-router-dom";
 import { CssBaseline, ThemeProvider, Tab, Tabs, Box, Button, CircularProgress } from "@mui/material";
 import { theme } from "@/theme";
 import { AuthProvider } from "@/auth/AuthProvider";
@@ -233,19 +233,27 @@ function GatedRoutes() {
   );
 }
 
+// One route for every address, with the app's own routes inside it (GatedRoutes). It is this kind of router because only
+// this kind can hold the browser's Back button, which a case does while its files upload (BreastWomanPage). The router
+// catches a crash inside its routes itself, with a bare page, so the app's own boundary stands inside, around the rest.
+const router = createBrowserRouter([
+  {
+    path: "*",
+    element: (
+      <ErrorBoundary>
+        <AuthProvider>
+          <GatedRoutes />
+        </AuthProvider>
+      </ErrorBoundary>
+    ),
+  },
+]);
+
 export default function App() {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
-      {/* Outside the router and auth provider so a crash in either is caught;
-          inside the theme so the fallback is styled. */}
-      <ErrorBoundary>
-        <BrowserRouter>
-          <AuthProvider>
-            <GatedRoutes />
-          </AuthProvider>
-        </BrowserRouter>
-      </ErrorBoundary>
+      <RouterProvider router={router} />
     </ThemeProvider>
   );
 }
