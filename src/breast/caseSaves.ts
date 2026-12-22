@@ -10,6 +10,7 @@ import { createAutosave, type AutosaveState, type SaveOutcome, type Saver } from
 import { CLINICIAN_FORM_KEYS, type ClinicianFormKey } from "./breastConcepts";
 import { caseIdOf } from "./breastList";
 import { takeUpCopies } from "./copies";
+import { discardDraft, type DiscardResult } from "./discard";
 import { changedAnswers, deleteDraft, loadDraft, markSent, sameAnswers, saveDraft, settleSent, type About, type DraftScope } from "./drafts";
 import type { Sent } from "./lostReply";
 import { submitClinicianForm, wasSubmitted, type SubmitDeps, type SubmitResult } from "./submit";
@@ -55,6 +56,11 @@ export interface CaseSaves extends Saver {
   changed: (form: ClinicianFormKey, view: FormView) => { unsaved: boolean; kept: boolean };
   /** Submits a form. Null when the case was read afresh before its turn came: nothing was sent then. */
   submit: (form: ClinicianFormKey, view: FormView, leaving?: "remove" | "keep") => Promise<SubmitResult | null>;
+  /**
+   * Takes back what was entered on a form and not submitted: this browser's copy, and a draft from Avni. The case is to
+   * be read afresh then. Null when it was read afresh before its turn came: nothing went then.
+   */
+  discard: (form: ClinicianFormKey) => Promise<DiscardResult | null>;
   /**
    * Makes the answers set aside changes to the form as it stands now. The form is drawn from this browser's copy then,
    * so the case is to be read afresh. False when this browser could not keep them: they stay set aside.
@@ -243,6 +249,26 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
       const { result } = await send(woman, form, view, "submit", leaving);
       if (!result.ok) autosave.resume();
       return result;
+    },
+    discard: async (form) => {
+      const began = reading;
+      // A draft on its way is waited for, or its answers would come after they were taken off.
+      await autosave.pause();
+      if (!woman || reading !== began) return null;
+      const { screening, visits, submitted, subject } = woman;
+      if (!isSubmitted(woman, form) && (submitted[form] || unsure[form])) {
+        const result = await discardDraft(
+          { formKey: form, screening, screenings: visits.screening, draft: submitted[form], me, unsure: unsure[form] },
+          { patch: api.patch, visitsNow: (of) => api.visitsOf(subject.ID, of) },
+        );
+        if (!result.ok) {
+          autosave.resume();
+          return result;
+        }
+        api.invalidate();
+      }
+      deleteDraft(storage, scope, screening.ID, form);
+      return { ok: true };
     },
     putBack: (form) => {
       const aside = asides[form];

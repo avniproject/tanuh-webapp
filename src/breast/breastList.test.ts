@@ -407,6 +407,10 @@ describe("formVisitFor: the form that answers a screening", () => {
     expect(formVisitFor(next, [afterNext], [s, next])).toBeNull();
   });
 
+  it("is never a draft that was discarded, whatever its date (discard.ts)", () => {
+    expect(formVisitFor(s, [form(15, "discarded-imaging-1")], [s])).toBeNull();
+  });
+
   it("knows the longer reference of a visit that was booked first", () => {
     const review = form(15, `breast-clinician-${s.ID}-visit-1`);
     expect(formVisitFor(s, [review], [s])).toBe(review);

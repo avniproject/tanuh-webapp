@@ -44,6 +44,8 @@ interface Props {
   blockedAction?: BarAction;
   /** No submit button for now: a submitted form offers Update only once an answer is changed. */
   submitHidden?: boolean;
+  /** Beside the submit button: a way to take back what was entered. */
+  discard?: BarAction | null;
   /** Shown above the sections: something the page works out for this form. */
   header?: React.ReactNode;
   /** Shown under a question, for what the page adds to it: the self-examination video under its question. */
@@ -147,6 +149,7 @@ export function AvniForm({
   submitBlocked,
   blockedAction,
   submitHidden = false,
+  discard,
   header,
   below,
   onUploadingChange,
@@ -458,6 +461,11 @@ export function AvniForm({
               {savedNote ? ` · ${savedNote}` : ""}
             </Typography>
           </Box>
+          {!readOnly && discard && (
+            <Button size="large" onClick={discard.onClick} disabled={discard.disabled} sx={{ whiteSpace: "nowrap" }}>
+              {discard.label}
+            </Button>
+          )}
           {!readOnly && !submitHidden && (
             <Button
               variant="contained"

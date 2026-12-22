@@ -54,6 +54,9 @@ export function answersScreening(externalId: Reference, screeningUuid: string): 
   const named = externalId?.match(FORM_REFERENCE)?.[1];
   return named === screeningUuid || !!named?.startsWith(`${screeningUuid}-`);
 }
+/** What takes its place on a draft that was discarded: that visit is no case's form any more (discard.ts). */
+export const discardedReference = (visitUuid: string): string => `discarded-${visitUuid}`;
+export const isDiscarded = (externalId: Reference): boolean => !!externalId?.startsWith("discarded-");
 
 export const BREAST_OBS = {
   refer: "PS Refer for breast care",

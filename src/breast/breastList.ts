@@ -9,6 +9,7 @@ import {
   HIGH_RISK,
   LOW_RISK,
   answersScreening,
+  isDiscarded,
   isFormReference,
   type ClinicianFormKey,
 } from "./breastConcepts";
@@ -143,7 +144,8 @@ function reasonOf(obs: Record<string, unknown>): ReferralReason {
  * The form visit that answers a screening: the newest completed one that belongs to it. A form names its screening in
  * its External ID (submit.ts) and goes by that alone while that screening is one of her cases, so a corrected screening
  * date loses nothing. Any other form goes by its date, from this screening up to her next referral, which starts
- * another case: one saved without a reference, or for a screening that was deleted since or no longer refers her.
+ * another case: one saved without a reference, or for a screening that was deleted since or no longer refers her. A
+ * draft that was discarded (discard.ts) belongs to none.
  */
 export function formVisitFor(
   screening: EncounterApiResponse,
@@ -155,6 +157,7 @@ export function formVisitFor(
   const cases = referralsOf(screening["Subject ID"], screenings);
   const belongs = (v: EncounterApiResponse): boolean => {
     const reference = v["External ID"];
+    if (isDiscarded(reference)) return false;
     if (answersScreening(reference, screening.ID)) return true;
     if (isFormReference(reference) && cases.some((s) => answersScreening(reference, s.ID))) return false;
     const at = v["Encounter date time"]!;

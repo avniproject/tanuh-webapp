@@ -44,6 +44,8 @@ import { openCase, type AutosaveState } from "@/breast/autosave";
 import { createCaseSaves } from "@/breast/caseSaves";
 import { CompleteDialog } from "@/breast/CompleteDialog";
 import { IMAGING_OBS, caseComplete, caseProgress, diagnosisToCheck, groundTruth, imagingRecorded, pendingItems, pendingNames } from "@/breast/imaging";
+import { discardQuestion } from "@/breast/discard";
+import { DiscardDialog } from "@/breast/DiscardDialog";
 import { loadDraft, restorableDraft, type DraftScope } from "@/breast/drafts";
 import { LeavingDialog, LeavingNote } from "@/breast/LeavingDialog";
 import { leavingOf, type Leaving } from "@/breast/leaving";
@@ -158,6 +160,9 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   const [uploading, setUploading] = useState(0);
   // A submit that would take something off the case, waiting for the clinician's word (leaving.ts).
   const [asking, setAsking] = useState<{ formKey: ClinicianFormKey; view: FormView; leaving: Leaving } | null>(null);
+  // The form whose changes or draft are to go, waiting for the user's word (discard.ts), and that they are going.
+  const [toDiscard, setToDiscard] = useState<ClinicianFormKey | null>(null);
+  const [discarding, setDiscarding] = useState(false);
   // Whether to ask to mark the case complete, and at which load: the one after a submit or an update, or the one
   // on screen when the header's button is `pressed`. Any later load makes it stale, so it is asked once.
   const [askComplete, setAskComplete] = useState<{ load: number; pressed: boolean } | null>(null);
@@ -333,7 +338,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   const outcome = groundTruth(imagingObs);
   // The step, and the case, stay put while files upload and while a save or a check is under way: a form drawn meanwhile
   // would start from answers that the save or the check is about to replace, and an update would put them back.
-  const held = uploading > 0 || submitting || checking;
+  const held = uploading > 0 || submitting || checking || discarding;
 
   const reloadCase = () => {
     drafts.current = {};
@@ -348,6 +353,21 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
     setError(null);
     setNotice(`${CLINICIAN_FORMS[formKey].title} saved.`);
     reloadCase();
+  };
+
+  const discard = async (formKey: ClinicianFormKey) => {
+    const { title } = CLINICIAN_FORMS[formKey];
+    const changesOnly = statusOf(formKey) === "submitted";
+    setDiscarding(true);
+    setError(null);
+    setNotice(null);
+    const result = await saves.discard(formKey);
+    setDiscarding(false);
+    setToDiscard(null);
+    if (!result) return;
+    if (result.ok) setNotice(changesOnly ? `Your changes to ${title} were discarded.` : `The draft of ${title} was discarded.`);
+    else setError(result.message);
+    if (result.ok || result.stale) reloadCase();
   };
 
   const putBack = (formKey: ClinicianFormKey) => {
@@ -481,6 +501,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
     if (submitted && visit.uuid !== submitted.ID) visit = drafts.current[formKey] = { ...visit, uuid: submitted.ID };
     const status = statusOf(formKey);
     const saving = { form: formKey, status, auto: autosaved[formKey], changed: changed[formKey] };
+    const hasChanges = kept !== null || !!changed[formKey]?.unsaved;
     const opened = openedView(woman, formKey);
     // Saved answers that are not on the screen: hidden results a colleague's draft still holds, and answers the screening has closed since.
     const offScreen = submitted ? leavingOf(woman.forms[formKey], opened, opened, () => false) : null;
@@ -502,7 +523,12 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
         savedNote={savedNote({ ...saving, copy: kept, savedOn: submitted?.audit?.["Last modified at"] })}
         // No draft button: every change is kept in this browser as it is made, and sent to Avni soon after (caseSaves.ts).
         // A submitted form offers Update once an answer differs from it, here or in a copy brought back.
-        submitHidden={!submitShown(status, kept !== null || !!changed[formKey]?.unsaved)}
+        submitHidden={!submitShown(status, hasChanges)}
+        discard={
+          status === "draft" || (status === "submitted" && hasChanges)
+            ? { label: status === "draft" ? "Discard draft" : "Discard changes", onClick: () => setToDiscard(formKey), disabled: held }
+            : null
+        }
         submitBlocked={
           formKey === "clinician" && !imagingIn && status !== "submitted"
             ? `This can be submitted once imaging results are recorded in Imaging & reports, or imaging is marked not performed. Your answers are kept in this browser until then.${
@@ -756,6 +782,20 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
         screeningChange={screeningChange(woman.screening)}
         onAnswer={(answer) => asking && void submit(asking.formKey, asking.view, answer)}
         onClose={() => setAsking(null)}
+      />
+      <DiscardDialog
+        question={
+          toDiscard &&
+          discardQuestion(toDiscard, {
+            status: statusOf(toDiscard) === "submitted" ? "submitted" : "draft",
+            saved: woman.submitted[toDiscard],
+            caseId,
+            me: user?.username ?? "",
+          })
+        }
+        busy={discarding}
+        onDiscard={() => toDiscard && void discard(toDiscard)}
+        onClose={() => setToDiscard(null)}
       />
       <CompleteDialog
         // Not offered by itself while the final diagnosis has to be looked at (caseNotes says why); the button still opens it.

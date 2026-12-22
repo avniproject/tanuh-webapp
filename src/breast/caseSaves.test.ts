@@ -7,7 +7,7 @@ import { memoryStorage } from "./__fixtures__/memoryStorage";
 import { coded, given, made, womanWith } from "./__fixtures__/womanCase";
 import { loadAside, type Aside } from "./aside";
 import { AUTOSAVE_DELAY_MS, AUTOSAVE_RETRY_MS } from "./autosave";
-import { BREAST_VISITS, CLINICIAN_FORM_KEYS, type ClinicianFormKey } from "./breastConcepts";
+import { BREAST_VISITS, CLINICIAN_FORM_KEYS, isDiscarded, type ClinicianFormKey } from "./breastConcepts";
 import { createCaseSaves } from "./caseSaves";
 import { loadDraft, type DraftScope } from "./drafts";
 import { versionOf } from "./version";
@@ -23,7 +23,7 @@ type Avni = ReturnType<typeof fakeAvni>;
 function asRead(avni: Avni): WomanCase {
   const saved: Partial<Record<ClinicianFormKey, EncounterApiResponse>> = {};
   for (const form of CLINICIAN_FORM_KEYS) {
-    const visit = avni.held.find((v) => v["Encounter type"] === BREAST_VISITS[form].name);
+    const visit = avni.held.find((v) => v["Encounter type"] === BREAST_VISITS[form].name && !isDiscarded(v["External ID"]));
     if (visit) saved[form] = visit;
   }
   return womanWith({ "Encounter ID": "P7BCS001" }, saved);
@@ -422,6 +422,90 @@ describe("answers that somebody else's save kept out of Avni", () => {
     saves.dismiss("imaging");
     saves.putBack("imaging");
     expect(Object.keys(shown.asides)).toEqual(["assessment"]);
+  });
+});
+
+// SF016, GP032: a wrong change came back at every opening, and a draft on the wrong woman's case stayed there.
+describe("discarding", () => {
+  it("changes to a submitted form forgets them here and sends nothing", async () => {
+    const avni = fakeAvni([draftOf({ "PS Assessment form status": "Submitted", "PS Height cm": 158 })]);
+    const { saves, copy, type, reread } = open(avni);
+    type("assessment", height(170));
+    expect(await saves.discard("assessment")).toEqual({ ok: true });
+    expect(copy("assessment")).toBeNull();
+    reread();
+    await saves.flush();
+    expect([avni.create.mock.calls.length, avni.patch.mock.calls.length, avni.visitsNow.mock.calls.length]).toEqual([0, 0, 0]);
+  });
+
+  it("a draft waits for the save on its way, empties it in Avni, and the next answers start a form of their own", async () => {
+    const avni = fakeAvni();
+    const land = landing(avni);
+    const { saves, copy, type, reread, invalidate } = open(avni);
+    type("assessment", height(158));
+    void saves.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    type("assessment", weight(60));
+    const discarded = saves.discard("assessment");
+    land();
+    expect(await discarded).toEqual({ ok: true });
+    expect(copy("assessment")).toBeNull();
+    expect(invalidate).toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_RETRY_MS);
+    expect(avni.held.map((v) => v.observations)).toEqual([{ "PS Assessment form status": "Draft" }]);
+    reread();
+    type("assessment", height(170));
+    await saves.flush();
+    expect(avni.held.map((v) => [v["External ID"], v.observations?.["PS Height cm"]])).toEqual([
+      ["discarded-new-1", undefined],
+      ["breast-assessment-s", 170],
+    ]);
+  });
+
+  it("a review that was never sent asks Avni nothing", async () => {
+    const avni = fakeAvni();
+    const { saves, copy, type } = open(avni);
+    type("clinician", notes("wrong woman"));
+    expect(await saves.discard("clinician")).toEqual({ ok: true });
+    expect([copy("clinician"), avni.visitsNow.mock.calls.length]).toEqual([null, 0]);
+  });
+
+  it("a draft whose only save got no answer looks for it in Avni", async () => {
+    const avni = fakeAvni();
+    const { saves, line, copy, type, loseNext, invalidate } = open(avni);
+    loseNext();
+    type("assessment", height(158));
+    await saves.flush();
+    line.down = false;
+    invalidate.mockClear();
+    expect(await saves.discard("assessment")).toEqual({ ok: true });
+    expect([copy("assessment"), avni.held[0]["External ID"]]).toEqual([null, "discarded-new-1"]);
+    expect(invalidate).toHaveBeenCalled();
+  });
+
+  it("does nothing once the case was read afresh while it waited", async () => {
+    const avni = fakeAvni();
+    const land = landing(avni);
+    const { saves, type, reread } = open(avni);
+    type("assessment", height(158));
+    void saves.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    const discarded = saves.discard("assessment");
+    reread();
+    land();
+    expect(await discarded).toBeNull();
+    expect(avni.held[0].observations).toMatchObject({ "PS Height cm": 158 });
+  });
+
+  it("that fails leaves the answers, and goes on saving them", async () => {
+    const avni = fakeAvni([draftOf({ "PS Height cm": 158 })]);
+    const { saves, copy, type } = open(avni);
+    type("assessment", weight(60));
+    avni.patch.mockRejectedValueOnce(answered(500));
+    expect(await saves.discard("assessment")).toMatchObject({ ok: false });
+    expect(copy("assessment")).toMatchObject({ answers: weight(60) });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(avni.held[0].observations).toMatchObject({ "PS Height cm": 158, "PS Weight kg": 60 });
   });
 });
 

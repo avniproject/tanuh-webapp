@@ -1,0 +1,99 @@
+// Taking back what was entered on a form. Changes to a submitted form are only in this browser, so forgetting them there
+// is enough (caseSaves.ts). A draft is in Avni too, where a clinician's account may not delete a visit: its answers are
+// taken off, and its External ID says from then on that it is no case's form (breastList.ts, formVisitFor). The empty
+// visit stays on her record, marked as a draft, until somebody with that right deletes it.
+import { format } from "date-fns";
+import type { EncounterApiResponse } from "@/api/types";
+import { SIGN_IN_ENDED, signInEnded } from "@/auth/signInEnded";
+import { ENCOUNTER_ID_CONCEPT } from "@/constants/tanuhConcepts";
+import { BREAST_VISITS, CLINICIAN_FORMS, FORM_STATUS_OBS, discardedReference, type ClinicianFormKey } from "./breastConcepts";
+import { formVisitFor, savedStatus } from "./breastList";
+import { sameObservations } from "./lostReply";
+import type { SubmitDeps, SubmitInput } from "./submit";
+import { sameVersion } from "./version";
+
+export interface DiscardInput extends Pick<SubmitInput, "formKey" | "screening" | "screenings" | "me" | "unsure"> {
+  /** The draft in Avni as the page holds it; null when none is known of. */
+  draft: EncounterApiResponse | null;
+}
+
+/** `stale`: Avni holds something the page did not know of; the page should reload. */
+export type DiscardResult = { ok: true } | { ok: false; message: string; stale?: true };
+
+function whyNot(err: unknown): string {
+  if (signInEnded(err)) return SIGN_IN_ENDED;
+  const status = (err as { response?: { status?: number } } | null)?.response?.status;
+  if (!status) return "The draft could not be discarded. Check your connection, then try again.";
+  if (status === 403) return "Your account is not allowed to change this form, so the draft was not discarded.";
+  return `The draft could not be discarded (error ${status}). Try again; if it fails again, report it.`;
+}
+
+export async function discardDraft(
+  { formKey, screening, screenings, draft, me, unsure }: DiscardInput,
+  { patch, visitsNow }: Pick<SubmitDeps, "patch" | "visitsNow">,
+): Promise<DiscardResult> {
+  const now = async () => formVisitFor(screening, await visitsNow(formKey), screenings);
+  try {
+    const current = await now();
+    if (!current) return { ok: true };
+    const answers = current.observations ?? {};
+    const submitted = savedStatus(current, FORM_STATUS_OBS[formKey]) === "submitted";
+    const known = sameVersion(current, draft) || (!!unsure && sameObservations(answers, unsure.observations));
+    if (submitted || !known) {
+      const by = current.audit?.["Last modified by"];
+      const how = `${submitted ? "submitted" : "saved"} ${by === me ? "under your own login" : `by ${by || "someone else"}`}`;
+      return { ok: false, stale: true, message: `This form was ${how} after you opened this page, so the draft was not discarded. The page now shows what is saved.` };
+    }
+    const appsOwn: string[] = [ENCOUNTER_ID_CONCEPT.name, FORM_STATUS_OBS[formKey]];
+    await patch(current.ID, {
+      "Encounter type": BREAST_VISITS[formKey].name,
+      "External ID": discardedReference(current.ID),
+      observations: Object.fromEntries(Object.keys(answers).filter((name) => !appsOwn.includes(name)).map((name) => [name, null])),
+    });
+    return { ok: true };
+  } catch (err) {
+    // It may have gone in all the same.
+    const gone = await now().then((visit) => visit === null, () => false);
+    return gone ? { ok: true } : { ok: false, message: whyNot(err) };
+  }
+}
+
+export interface DiscardQuestion {
+  title: string;
+  text: string[];
+  button: string;
+}
+
+const at = (iso: string | null | undefined): string => (iso ? ` on ${format(new Date(iso), "d MMM yyyy, HH:mm")}` : "");
+
+/** What is asked first. `saved`: the form as Avni holds it, null for one that is only in this browser. */
+export function discardQuestion(
+  form: ClinicianFormKey,
+  { status, saved, caseId, me }: { status: "draft" | "submitted"; saved: EncounterApiResponse | null; caseId: string | null; me: string },
+): DiscardQuestion {
+  const { title } = CLINICIAN_FORMS[form];
+  const audit = saved?.audit ?? {};
+  const [starter, changer] = [audit["Created by"], audit["Last modified by"]];
+  if (status === "submitted") {
+    const last = changer ? `, last saved by ${changer}${at(audit["Last modified at"])}` : "";
+    return {
+      title: `Discard your changes to ${title}?`,
+      text: [`The form goes back to what is saved in Avni${last}. What you have changed on this computer since then is deleted.`],
+      button: "Discard changes",
+    };
+  }
+  const draft = { title: `Discard this draft of ${title}?`, button: "Discard draft" };
+  if (!saved) return { ...draft, text: ["Your answers are only in this browser, and are deleted from it. Nothing changes in Avni."] };
+  // Avni names who made a visit and who changed it last, and nobody in between.
+  const others = [
+    starter && starter !== me && `started by ${starter}${at(audit["Created at"])}`,
+    changer && changer !== me && `last saved by ${changer}${at(audit["Last modified at"])}`,
+  ].filter(Boolean);
+  return {
+    ...draft,
+    text: [
+      `All its answers and files are taken off ${caseId ? `Case ${caseId}` : "this case"}, in Avni too, and the form is not started then. This cannot be undone.`,
+      ...(others.length ? [`It was ${others.join(", and ")}, so their answers go too.`] : []),
+    ],
+  };
+}

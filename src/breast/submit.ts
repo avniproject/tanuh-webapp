@@ -30,7 +30,7 @@ import { formVisitFor, nextReferralAt, savedStatus } from "./breastList";
 import { GROUND_TRUTH_INPUTS, IMAGING_OBS, followUpPending, groundTruth, imagingChanges, markedComplete, newlyAdvisesBiopsy, type Observations } from "./imaging";
 import { closedQuestions, hiddenResults, leavingOf, type Leaving } from "./leaving";
 import { asSaved, sameObservations, type Sent } from "./lostReply";
-import { versionOf } from "./version";
+import { sameVersion } from "./version";
 import { bookedVisitFor } from "./womanCase";
 
 export interface SubmitInput {
@@ -300,7 +300,6 @@ function changedByAnother(now: EncounterApiResponse | null, me: string): SubmitR
   return { ok: false, stale: true, message: `This form was ${what} after you opened this page, so your answers were not saved. The page now shows what is saved.` };
 }
 
-const sameVersion = (a: EncounterApiResponse | null, b: EncounterApiResponse | null): boolean => a?.ID === b?.ID && versionOf(a) === versionOf(b);
 
 /**
  * What the case page says when Mark case complete fails, and whether to reload the case. "Nothing was

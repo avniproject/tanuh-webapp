@@ -1,4 +1,5 @@
 import type { CachedEncounter } from "@/api/encounters";
+import type { EncounterApiResponse } from "@/api/types";
 import { BREAST_VISITS, CASE_OBS } from "./breastConcepts";
 import { digitsFrom } from "./digits";
 
@@ -21,3 +22,5 @@ export function versionOf(visit: CachedEncounter | null | undefined): string | n
   const answers = Object.entries(formAnswers(visit.observations)).sort(([a], [b]) => (a < b ? -1 : 1));
   return digitsFrom(JSON.stringify([visit["Encounter date time"], answers]), 32);
 }
+
+export const sameVersion = (a: EncounterApiResponse | null, b: EncounterApiResponse | null): boolean => a?.ID === b?.ID && versionOf(a) === versionOf(b);
