@@ -5,7 +5,7 @@ import { clearCatchmentCache } from "@/api/impl";
 import { SIGN_IN_ENDED, signInEnded } from "@/auth/signInEnded";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
-import { invalidateEncounterSweeps, isScheduled, listEncounters, patchEncounter, scheduleEncounter, submitEncounter } from "@/api/encounters";
+import { invalidateEncounterSweeps, patchEncounter, scheduleEncounter, submitEncounter } from "@/api/encounters";
 import { useAuth } from "@/auth/authContext";
 import { BackButton } from "@/components/BackButton";
 import { BREAST_HOME, breastSubjectPath } from "@/auth/programmes";
@@ -20,25 +20,38 @@ import {
   SELF_EXAM_VIDEO_QUESTION,
   type ClinicianFormKey,
 } from "@/breast/breastConcepts";
-import { formVisitFor, placeName, referredForCare, riskClassOf, type FormStatus } from "@/breast/breastList";
-import { caseNotes, formStatuses, openingStep, stepDone, stepLine, submitShown, unsentForms, type CaseStep } from "@/breast/caseSteps";
+import { placeName, referredForCare, riskClassOf, type FormStatus } from "@/breast/breastList";
+import {
+  caseNotes,
+  closingNote,
+  earlierNote,
+  formStatuses,
+  openingStep,
+  stepDone,
+  stepLine,
+  submitShown,
+  unsentForms,
+  type CaseStep,
+} from "@/breast/caseSteps";
 import { auditEntries } from "@/breast/audit";
 import { AuditLog } from "@/breast/AuditLog";
 import { CompleteDialog } from "@/breast/CompleteDialog";
-import { BIOPSY_WAIT_WORDS, IMAGING_OBS, caseComplete, caseProgress, groundTruth, imagingRecorded, pendingItems, pendingNames } from "@/breast/imaging";
-import { deleteDraft, loadDraft, rebaseDraft, restorableDraft, sameAnswers, saveDraft, type DraftScope } from "@/breast/drafts";
+import { IMAGING_OBS, caseComplete, caseProgress, diagnosisToCheck, groundTruth, imagingRecorded, pendingItems, pendingNames } from "@/breast/imaging";
+import { deleteDraft, loadDraft, restorableDraft, sameAnswers, saveDraft, type DraftScope } from "@/breast/drafts";
 import { prefillPlaces } from "@/breast/places";
 import { SelfExamVideo } from "@/breast/SelfExamVideo";
 import { completeFailure, submitClinicianForm } from "@/breast/submit";
 import { Card, FormStatusPill, Pill, PillButton, RiskPill } from "@/breast/ui";
+import { versionOf } from "@/breast/version";
 import {
   OutsideArea,
-  bookedVisitFor,
   changedSince,
   loadWomanCase,
   registryOf,
   ruleSubject,
+  rulesDate,
   visitAnswers,
+  visitsOf,
   withFresh,
   withSaved,
   type WomanCase,
@@ -134,9 +147,9 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   const [reload, setReload] = useState(0);
   // Files still uploading on the open form: until they are in, the step, the page and the case stay put.
   const [uploading, setUploading] = useState(0);
-  // The load at which to ask whether to mark the case complete: the one after a submit or an update, or the
-  // one on screen when the header's button is pressed. Any later load makes it stale, so it is asked once.
-  const [askCompleteAt, setAskCompleteAt] = useState<number | null>(null);
+  // Whether to ask to mark the case complete, and at which load: the one after a submit or an update, or the one
+  // on screen when the header's button is `pressed`. Any later load makes it stale, so it is asked once.
+  const [askComplete, setAskComplete] = useState<{ load: number; pressed: boolean } | null>(null);
   // Looking for imaging results under a review that waits for them, and when they were last looked for.
   const [checking, setChecking] = useState(false);
   const [checkedAt, setCheckedAt] = useState<string | null>(null);
@@ -269,6 +282,9 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
       ? "Files are still uploading."
       : null;
   const outcome = groundTruth(imagingObs);
+  // The step, and the case, stay put while files upload and while a save or a check is under way: a form drawn meanwhile
+  // would start from answers that the save or the check is about to replace, and an update would put them back.
+  const held = uploading > 0 || submitting || checking;
 
   const reloadCase = () => {
     drafts.current = {};
@@ -283,7 +299,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   // is recorded on the clinician assessment, with who said so and when.
   const markComplete = async () => {
     const visit = woman.submitted.clinician;
-    setAskCompleteAt(null);
+    setAskComplete(null);
     if (!visit || stillPending > 0 || unsavedForm) return;
     setSubmitting(true);
     setError(null);
@@ -363,11 +379,11 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
         view,
         subject: woman.subject,
         screening: woman.screening,
+        screenings: woman.visits.screening,
         existing,
         siblings: woman.visits[formKey],
         openClinicianVisit: !!woman.booked.clinician || !!woman.submitted.clinician,
         imagingVisit: woman.submitted.imaging,
-        reviewVisit: woman.submitted.clinician,
         placeUuids: new Set(
           allElements(woman.forms[formKey])
             .filter((e) => e.concept.dataType === "Location")
@@ -378,34 +394,12 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
       },
       {
         create: (body) => submitEncounter(null, body),
-        findSubmitted: async () => {
-          const now = await listEncounters({
-            encounterType: BREAST_VISITS[formKey].name,
-            subjectId: woman.subject.ID,
-            size: 100,
-          });
-          return formVisitFor(woman.screening, now.content, woman.nextReferralAt);
-        },
-        findBooked: async () => {
-          const now = await listEncounters({ encounterType: BREAST_VISITS[formKey].name, subjectId: woman.subject.ID, size: 100 });
-          return bookedVisitFor(now.content.filter((e) => e["Encounter type"] === BREAST_VISITS[formKey].name), woman.nextReferralAt);
-        },
-        imagingNow: async () => {
-          const now = await listEncounters({ encounterType: BREAST_VISITS.imaging.name, subjectId: woman.subject.ID, size: 100 });
-          return formVisitFor(woman.screening, now.content.filter((e) => e["Encounter type"] === BREAST_VISITS.imaging.name), woman.nextReferralAt);
-        },
-        clinicianVisitExists: async () => {
-          const now = await listEncounters({ encounterType: BREAST_VISITS.clinician.name, subjectId: woman.subject.ID, size: 100 });
-          const mine = now.content.filter((e) => !e.Voided && e["Encounter type"] === BREAST_VISITS.clinician.name);
-          return mine.some(isScheduled) || !!formVisitFor(woman.screening, mine, woman.nextReferralAt);
-        },
+        visitsNow: (of) => visitsOf(woman.subject.ID, of),
         patch: patchEncounter,
         schedule: scheduleEncounter,
         onReopened: (review) => {
-          // The app's own change to the review: what is typed there and not sent yet still belongs to it.
-          const [from, to] = [woman.submitted.clinician, review].map((v) => v?.audit?.["Last modified at"]);
-          if (from && to) rebaseDraft(window.localStorage, scope, screeningUuid, "clinician", from, to);
-          setWoman((w) => (w ? withSaved(w, "clinician", review) : w));
+          // Taken in only as the review this page holds: a colleague's change to it is said when it is next submitted here.
+          setWoman((w) => (w && versionOf(w.submitted.clinician) === versionOf(review) ? withSaved(w, "clinician", review) : w));
           invalidateEncounterSweeps();
         },
         onSaved: () => {
@@ -432,7 +426,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
     // What is on screen is now older than Avni. Drop it and load afresh, so the form redraws from
     // the saved visit and a second save cannot be built from, or sent to, what was there before.
     // If that load finds nothing left pending, it offers to mark the case complete.
-    setAskCompleteAt(reload + 1);
+    setAskComplete({ load: reload + 1, pressed: false });
     reloadCase();
     // A first submit moves on to the step that follows; an update stays where it is.
     const first = statusOf(formKey) !== "submitted";
@@ -443,15 +437,15 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
 
   const formStep = (formKey: ClinicianFormKey) => {
     const submitted = woman.submitted[formKey];
-    const savedVersion = submitted?.audit?.["Last modified at"] ?? null;
+    const savedVersion = versionOf(submitted);
     // The saved form's answers, so a change undone by hand leaves no copy behind (keepDraft).
     const savedAnswers = submitted ? visitAnswers(submitted, registry).answers : null;
-    const kept = restorableDraft(loadDraft(window.localStorage, scope, screeningUuid, formKey), savedVersion);
+    const kept = restorableDraft(loadDraft(window.localStorage, scope, screeningUuid, formKey), submitted);
     const referredTo = placeName(woman.screening.observations?.[BREAST_OBS.facility]);
     const visit = (drafts.current[formKey] ??= {
       uuid: submitted?.ID ?? woman.booked[formKey]?.ID ?? `new-${formKey}`,
       encounterType: BREAST_VISITS[formKey].name,
-      encounterDateTime: submitted?.["Encounter date time"] ? new Date(submitted["Encounter date time"]) : new Date(),
+      encounterDateTime: rulesDate(woman.screening, submitted, new Date()),
     });
     const saved = draftSaved[formKey];
     const status = statusOf(formKey);
@@ -536,7 +530,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   };
 
   const goTo = (next: Step) => {
-    if (uploading && next !== step) return;
+    if (held && next !== step) return;
     setStep(next);
     setError(null);
     window.scrollTo({ top: 0 });
@@ -582,7 +576,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
             <Tooltip title={completeHeld ?? ""}>
               {/* A disabled button gets no pointer events, so the tooltip hangs on this wrapper. */}
               <span>
-                <PillButton variant="filled" disabled={submitting || !!completeHeld} onClick={() => setAskCompleteAt(reload)}>
+                <PillButton variant="filled" disabled={submitting || !!completeHeld} onClick={() => setAskComplete({ load: reload, pressed: true })}>
                   Mark case complete
                 </PillButton>
               </span>
@@ -594,26 +588,20 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
             She has been screened again since this screening.
           </Alert>
         )}
-        {woman.earlierBiopsy && (
+        {woman.earlier.map((e) => (
           <Alert
+            key={e.screeningUuid}
             severity="warning"
             sx={{ mt: 1.5 }}
             action={
-              <Button
-                component={RouterLink}
-                to={breastSubjectPath(woman.earlierBiopsy.screeningUuid)}
-                color="inherit"
-                size="small"
-                disabled={uploading > 0}
-                sx={{ whiteSpace: "nowrap" }}
-              >
+              <Button component={RouterLink} to={breastSubjectPath(e.screeningUuid)} color="inherit" size="small" disabled={held} sx={{ whiteSpace: "nowrap" }}>
                 Open that case
               </Button>
             }
           >
-            An earlier case of hers{woman.earlierBiopsy.caseId ? `, ${woman.earlierBiopsy.caseId},` : ""} is still waiting for a biopsy ({BIOPSY_WAIT_WORDS[woman.earlierBiopsy.wait]}).
+            {earlierNote(e, hospital)}
           </Alert>
-        )}
+        ))}
         {caseNotes(imagingObs, clinicianObs).map((note) => (
           <Alert key={note} severity="warning" sx={{ mt: 1.5 }}>
             {note}
@@ -643,7 +631,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
               key={s.key}
               role="tab"
               aria-selected={on}
-              disabled={!on && uploading > 0}
+              disabled={!on && held}
               onClick={() => goTo(s.key)}
               sx={{
                 flex: 1,
@@ -719,11 +707,20 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
       <AuditLog entries={auditEntries(woman, SCREENING_STEP)} />
 
       <CompleteDialog
-        open={askCompleteAt === reload && ready && !unsavedForm && !submitting && uploading === 0}
+        // Not offered by itself while the final diagnosis has to be looked at (caseNotes says why); the button still opens it.
+        open={
+          askComplete?.load === reload &&
+          (askComplete.pressed || !diagnosisToCheck(imagingObs, clinicianObs)) &&
+          ready &&
+          !unsavedForm &&
+          !submitting &&
+          uploading === 0
+        }
         caseId={caseId}
         finalDiagnosis={codedAnswerName(clinicianObs[REVIEW_OBS.finalDiagnosis]) ?? null}
         biopsyResult={codedAnswerName(imagingObs[IMAGING_OBS.biopsyResult]) ?? null}
-        onClose={() => setAskCompleteAt(null)}
+        closing={closingNote({ newest: woman.nextReferralAt === null, earlierOpen: woman.earlier.length > 0 })}
+        onClose={() => setAskComplete(null)}
         onComplete={() => void markComplete()}
       />
     </Box>

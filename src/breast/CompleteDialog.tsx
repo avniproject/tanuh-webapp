@@ -13,6 +13,7 @@ export function CompleteDialog({
   caseId,
   finalDiagnosis,
   biopsyResult,
+  closing,
   onComplete,
   onClose,
 }: {
@@ -20,6 +21,8 @@ export function CompleteDialog({
   caseId: string | null;
   finalDiagnosis: string | null;
   biopsyResult: string | null;
+  /** What marking it complete will do (caseSteps.ts, closingNote). */
+  closing: string;
   onComplete: () => void;
   onClose: () => void;
 }) {
@@ -32,7 +35,7 @@ export function CompleteDialog({
         <Line label="Final diagnosis" text={finalDiagnosis ?? "Not recorded"} />
         {biopsyResult && <Line label="Biopsy result" text={biopsyResult} />}
         <Typography sx={{ mt: 1.5, fontFamily: CR.font, fontSize: 14, color: CR.textSecondary }}>
-          Check that the final diagnosis still holds. Marking the case complete moves it to Completed cases; its forms can still be updated.
+          Check that the final diagnosis still holds. {closing}
         </Typography>
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>

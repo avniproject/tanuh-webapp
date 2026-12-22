@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { EncounterApiResponse } from "@/api/types";
 import {
   clearDrafts,
   deleteDraft,
@@ -6,12 +7,12 @@ import {
   draftMarks,
   keptDrafts,
   loadDraft,
-  rebaseDraft,
   restorableDraft,
   sameAnswers,
   saveDraft,
   type DraftScope,
 } from "./drafts";
+import { versionOf } from "./version";
 
 function memoryStorage(): Storage {
   const map = new Map<string, string>();
@@ -114,32 +115,44 @@ describe("a browser copy of a saved form", () => {
     expect(loadDraft(s, me, "scr-1", "imaging")?.basedOn).toBe("2026-12-07T10:00:00.000Z");
   });
 
+  const saved = (type: string, lastModified: string, observations: Record<string, unknown> = {}) =>
+    ({
+      ID: "v",
+      "Encounter type": type,
+      "Encounter date time": "2026-12-07T09:00:00.000Z",
+      observations,
+      audit: { "Last modified at": lastModified },
+    }) as unknown as EncounterApiResponse;
+
   it("is restored when nobody has saved the form since it was begun, and not otherwise", () => {
+    const imaging = (lastModified: string) => saved("Breast Imaging and Reports", lastModified);
     const kept = { answers: { c1: "a1" }, savedAt: "2026-12-07T10:05:00.000Z", basedOn: "2026-12-07T10:00:00.000Z" };
-    expect(restorableDraft(kept, "2026-12-07T10:00:00.000Z")).toBe(kept);
-    expect(restorableDraft(kept, "2026-12-07T10:06:00.000Z")).toBeNull(); // a colleague saved after
-    expect(restorableDraft({ ...kept, basedOn: undefined }, "2026-12-07T10:00:00.000Z")).toBeNull(); // kept before this rule
+    expect(restorableDraft(kept, imaging("2026-12-07T10:00:00.000Z"))).toBe(kept);
+    expect(restorableDraft(kept, imaging("2026-12-07T10:06:00.000Z"))).toBeNull(); // a colleague saved after
+    expect(restorableDraft({ ...kept, basedOn: undefined }, imaging("2026-12-07T10:00:00.000Z"))).toBeNull(); // kept before this rule
+    expect(restorableDraft({ ...kept, basedOn: null }, imaging("2026-12-07T10:00:00.000Z"))).toBeNull(); // begun before the first save
     const fresh = { ...kept, basedOn: null }; // begun on a form never saved
-    expect(restorableDraft(fresh, undefined)).toBe(fresh);
-    expect(restorableDraft(null, undefined)).toBeNull();
+    expect(restorableDraft(fresh, null)).toBe(fresh);
+    expect(restorableDraft(null, null)).toBeNull();
   });
 
-  it("follows a change the app itself made to the form's visit, and no other", () => {
-    const s = store();
-    saveDraft(s, me, "scr-1", "clinician", { c1: "a1" }, "2026-12-07T10:00:00.000Z");
-    rebaseDraft(s, me, "scr-1", "clinician", "2026-12-07T10:00:00.000Z", "2026-12-07T10:06:00.000Z");
-    expect(restorableDraft(loadDraft(s, me, "scr-1", "clinician"), "2026-12-07T10:06:00.000Z")?.answers).toEqual({ c1: "a1" });
-    // Begun on a version a colleague has since replaced: it stays behind.
-    rebaseDraft(s, me, "scr-1", "clinician", "2026-12-07T10:10:00.000Z", "2026-12-07T10:11:00.000Z");
-    expect(loadDraft(s, me, "scr-1", "clinician")?.basedOn).toBe("2026-12-07T10:06:00.000Z");
-    rebaseDraft(s, me, "scr-2", "clinician", "2026-12-07T10:00:00.000Z", "2026-12-07T10:06:00.000Z");
-    expect(loadDraft(s, me, "scr-2", "clinician")).toBeNull();
+  // 22 Dec 2026: an imaging update that opened a completed case wrote on the review, and changes to the review not yet sent were dropped unseen.
+  it("of a review, outlives the case's status being written on it, and not a colleague's change", () => {
+    const review = (lastModified: string, more: Record<string, unknown> = {}) =>
+      saved("Breast Clinician Assessment", lastModified, { "PS Final diagnosis": "Benign", "PS Case status": "Completed", ...more });
+    const kept = { answers: { c1: "a1" }, savedAt: "2026-12-07T10:05:00.000Z", basedOn: versionOf(review("2026-12-07T10:00:00.000Z")) };
+    expect(restorableDraft(kept, review("2026-12-07T10:06:00.000Z", { "PS Case status": "Open" }))).toBe(kept);
+    expect(restorableDraft(kept, review("2026-12-07T10:06:00.000Z", { "PS Final diagnosis": "Cancer confirmed" }))).toBeNull();
+    // Kept by the build before this one, which marked a review by the time it was last saved.
+    const older = { ...kept, basedOn: "2026-12-07T10:00:00.000Z" };
+    expect(restorableDraft(older, review("2026-12-07T10:00:00.000Z"))).toBe(older);
+    expect(restorableDraft(older, review("2026-12-07T10:06:00.000Z"))).toBeNull();
   });
 
   it("does not show a copy of a saved form once that form is gone", () => {
     // Begun on a saved form that was then voided: nothing it was based on exists any more.
     const kept = { answers: { a: "x" }, savedAt: "2026-12-07T10:05:00.000Z", basedOn: "2026-12-07T10:00:00.000Z" };
-    expect(restorableDraft(kept, undefined)).toBeNull();
+    expect(restorableDraft(kept, null)).toBeNull();
   });
 });
 

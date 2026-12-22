@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EncounterApiResponse } from "@/api/types";
-import { bookedVisitFor, changedSince, withFresh, withSaved, type WomanCase } from "./womanCase";
+import { bookedVisitFor, changedSince, rulesDate, withFresh, withSaved, type WomanCase } from "./womanCase";
 
 // Mark case complete reads the case again first: it must not complete a case a colleague has changed
 // since this page was opened (a biopsy marked as advised keeps the case open).
@@ -53,7 +53,7 @@ describe("withFresh", () => {
     booked: { assessment: null, imaging: null, clinician: visit("b", "t1") },
     newerScreening: false,
     nextReferralAt: null,
-    earlierBiopsy: null,
+    earlier: [],
   } as unknown as WomanCase;
   const now = {
     forms: "the forms as read again",
@@ -62,7 +62,7 @@ describe("withFresh", () => {
     booked: { assessment: null, imaging: null, clinician: null },
     newerScreening: true,
     nextReferralAt: "2026-12-22T05:00:00.000Z",
-    earlierBiopsy: { screeningUuid: "s0" },
+    earlier: [{ screeningUuid: "s0" }],
   } as unknown as WomanCase;
 
   it("takes in the other forms as Avni now holds them", () => {
@@ -72,7 +72,7 @@ describe("withFresh", () => {
     expect(fresh.visits.imaging).toEqual([visit("i", "t2")]);
     expect(fresh.newerScreening).toBe(true);
     expect(fresh.nextReferralAt).toBe(now.nextReferralAt);
-    expect(fresh.earlierBiopsy).toEqual(now.earlierBiopsy);
+    expect(fresh.earlier).toEqual(now.earlier);
   });
 
   it("leaves the form being filled in as it was opened, so saving it still notices a colleague's save", () => {
@@ -81,6 +81,23 @@ describe("withFresh", () => {
     expect(fresh.booked.clinician).toEqual(visit("b", "t1"));
     expect(fresh.visits.clinician).toEqual([visit("b", "t1")]);
     expect(fresh.forms).toBe(opened.forms);
+  });
+});
+
+describe("rulesDate: the date a form's rules run as of", () => {
+  const on = (date: string | null) => ({ "Encounter date time": date }) as unknown as EncounterApiResponse;
+  const now = new Date("2026-12-22T08:00:00.000Z");
+
+  it("is the form's own date, or now for a form not saved yet", () => {
+    expect(rulesDate(on("2026-12-01T05:00:00.000Z"), on("2026-12-05T05:00:00.000Z"), now).toISOString()).toBe("2026-12-05T05:00:00.000Z");
+    expect(rulesDate(on("2026-12-01T05:00:00.000Z"), null, now)).toEqual(now);
+    expect(rulesDate(on("2026-12-01T05:00:00.000Z"), on(null), now)).toEqual(now);
+  });
+
+  // The rules read the visits before that date, so a screening moved to a later date would be left out.
+  it("is just after the screening, when its date was corrected to one after the form's", () => {
+    expect(rulesDate(on("2026-12-10T05:00:00.000Z"), on("2026-12-05T05:00:00.000Z"), now).toISOString()).toBe("2026-12-10T05:00:00.001Z");
+    expect(rulesDate(on("2026-12-23T05:00:00.000Z"), null, now).toISOString()).toBe("2026-12-23T05:00:00.001Z");
   });
 });
 

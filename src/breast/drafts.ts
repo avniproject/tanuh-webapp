@@ -3,9 +3,11 @@
 // the clinician, dropped when the form is submitted, and all drafts are dropped on sign-out.
 // Closing the browser or a session running out does not drop them: the same clinician signing in
 // again finds them, and so would anyone else using that browser profile with that login.
+import type { CachedEncounter } from "@/api/encounters";
 import type { Answers } from "@/forms/engine/answers";
 import { isBlank } from "@/forms/engine/answers";
 import type { ClinicianFormKey } from "./breastConcepts";
+import { versionOf } from "./version";
 
 const PREFIX = "breast-draft|";
 
@@ -20,10 +22,7 @@ export interface DraftScope {
 export interface Draft {
   answers: Answers;
   savedAt: string;
-  /**
-   * When the form was last saved to Avni as this copy was begun (its "Last modified at"), or null for
-   * a form never saved. Undefined in copies kept before this was recorded.
-   */
+  /** The saved version of the form this copy was begun from (version.ts), or null for a form never saved. Undefined in copies kept before this was recorded. */
   basedOn?: string | null;
 }
 
@@ -45,11 +44,13 @@ export function sameAnswers(a: Answers, b: Answers): boolean {
  * was begun: it holds this browser's latest changes and nothing newer exists. No clock is compared,
  * so a computer with the wrong time cannot put an old copy over a colleague's save.
  */
-export function restorableDraft(kept: Draft | null, savedLastModified: string | null | undefined): Draft | null {
+export function restorableDraft(kept: Draft | null, saved: CachedEncounter | null | undefined): Draft | null {
   if (!kept) return null;
   // No saved form: a copy begun on none is shown; one begun on a saved form that is now gone is not.
-  if (!savedLastModified) return kept.basedOn ? null : kept;
-  return kept.basedOn === savedLastModified ? kept : null;
+  if (!saved) return kept.basedOn ? null : kept;
+  // The build of 21 Dec 2026 marked every copy with the time of the last save, a review's too.
+  const versions = [versionOf(saved), saved.audit?.["Last modified at"]];
+  return kept.basedOn && versions.includes(kept.basedOn) ? kept : null;
 }
 
 const scopePrefix = (scope: DraftScope): string => `${PREFIX}${scope.orgId ?? "org"}|${scope.userUuid}|`;
@@ -99,20 +100,6 @@ function readDraft(storage: Storage, k: string): Draft | null {
     return draft && typeof draft.answers === "object" && draft.answers ? draft : null;
   } catch {
     return null;
-  }
-}
-
-/**
- * Moves a copy on to the form's next saved version when the app itself changed the visit and not its answers: opening
- * a completed case again writes on the clinician review, and unsent changes to that review must not read as old ones.
- */
-export function rebaseDraft(storage: Storage, scope: DraftScope, screeningUuid: string, form: ClinicianFormKey, from: string, to: string): void {
-  const kept = loadDraft(storage, scope, screeningUuid, form);
-  if (kept?.basedOn !== from) return;
-  try {
-    storage.setItem(key(scope, screeningUuid, form), JSON.stringify({ ...kept, basedOn: to }));
-  } catch {
-    // Storage switched off since: the copy stays on the version it was begun from.
   }
 }
 

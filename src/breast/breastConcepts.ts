@@ -45,8 +45,15 @@ export const CLINICIAN_FORMS: Record<ClinicianFormKey, { title: string; submit: 
  * booked first carries its own ID after it, since Avni takes each External ID once.
  */
 export const formReference = (form: ClinicianFormKey, screeningUuid: string): string => `breast-${form}-${screeningUuid}`;
-/** The part of such a reference that begins with the screening's ID. */
-export const FORM_REFERENCE = /^breast-(?:assessment|imaging|clinician)-(.+)$/;
+const FORM_REFERENCE = /^breast-(?:assessment|imaging|clinician)-(.+)$/;
+type Reference = string | null | undefined;
+/** Whether an External ID is such a reference, to whichever screening. */
+export const isFormReference = (externalId: Reference): boolean => FORM_REFERENCE.test(externalId ?? "");
+/** Whether an External ID says that its form answers this screening. */
+export function answersScreening(externalId: Reference, screeningUuid: string): boolean {
+  const named = externalId?.match(FORM_REFERENCE)?.[1];
+  return named === screeningUuid || !!named?.startsWith(`${screeningUuid}-`);
+}
 
 export const BREAST_OBS = {
   refer: "PS Refer for breast care",

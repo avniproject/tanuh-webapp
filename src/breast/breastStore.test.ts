@@ -3,6 +3,7 @@ import type { EncounterApiResponse } from "@/api/types";
 import { buildBreastCases } from "./breastList";
 import { BREAST_STORE_SCHEMA, trimBreastVisit } from "./breastStore";
 import { draftMark } from "./drafts";
+import { versionOf } from "./version";
 
 const day = (d: number) => new Date(Date.UTC(2026, 11, d, 10)).toISOString();
 const visit = (ID: string, type: string, subject: string, on: number, observations: Record<string, unknown>): EncounterApiResponse =>
@@ -69,11 +70,12 @@ describe("the breast visits this browser keeps", () => {
     const drafts = new Map([
       [draftMark("s2", "assessment"), copy(null)],
       [draftMark("s1", "imaging"), copy(day(4))], // changes to a submitted form, not sent
+      [draftMark("s1", "clinician"), copy(versionOf(clinician[0]))],
     ]);
     const trim = (rows: EncounterApiResponse[]) => rows.map(trimBreastVisit);
-    expect(buildBreastCases(trim(screenings), trim(assessments), trim(clinician), drafts, trim(imaging))).toEqual(
-      buildBreastCases(screenings, assessments, clinician, drafts, imaging),
-    );
+    const fromCopy = buildBreastCases(trim(screenings), trim(assessments), trim(clinician), drafts, trim(imaging));
+    expect(fromCopy).toEqual(buildBreastCases(screenings, assessments, clinician, drafts, imaging));
+    expect(fromCopy.find((c) => c.screeningUuid === "s1")?.unsent).toEqual(["imaging", "clinician"]);
   });
 
   it("keep only the answers the list reads, with the visit's dates and who created it", () => {
@@ -91,7 +93,7 @@ describe("the breast visits this browser keeps", () => {
     const kept = trimBreastVisit(clinician[0]).observations ?? {};
     expect(kept["PS Final diagnosis"]).toBe("Suspicious – biopsy advised");
     expect(kept).not.toHaveProperty("PS Clinician case notes");
-    // 1 is the copy in browsers since 21 Dec 2026; 2 was a build that reached no site.
-    expect(BREAST_STORE_SCHEMA).toBe(3);
+    // 1 is the copy in browsers since 21 Dec 2026; 2 and 3 were builds that reached no site.
+    expect(BREAST_STORE_SCHEMA).toBe(4);
   });
 });

@@ -2,7 +2,20 @@ import { describe, expect, it } from "vitest";
 import type { EncounterApiResponse } from "@/api/types";
 import { FORM_DRAFT, FORM_STATUS_OBS } from "./breastConcepts";
 import type { Draft } from "./drafts";
-import { caseNotes, formStatuses, openingStep, stepDone, stepLine, submitShown, unsentForms, type FormStatuses } from "./caseSteps";
+import type { EarlierCase } from "./breastList";
+import {
+  caseNotes,
+  closingNote,
+  earlierNote,
+  formStatuses,
+  openingStep,
+  stepDone,
+  stepLine,
+  submitShown,
+  unsentForms,
+  type FormStatuses,
+} from "./caseSteps";
+import { versionOf } from "./version";
 
 const recorded = { "PS Imaging performed": "Mammogram", "PS Mammogram BI-RADS": "BI-RADS 1", "PS Breast density": "B · scattered fibroglandular" };
 const biopsyAwaited = { ...recorded, "PS Biopsy status": "Done – result awaited" };
@@ -113,13 +126,26 @@ describe("caseNotes", () => {
     expect(caseNotes(recorded, { ...benign, ...closed, "PS Case status": "Completed" })).toEqual([]);
   });
 
-  it("asks for the biopsy status to be corrected when only the final diagnosis advises a biopsy", () => {
+  it("says how to put right a biopsy that only the final diagnosis advises, whichever of the two is wrong", () => {
     expect(caseNotes(notAdvised, suspicious)).toEqual([
-      "The final diagnosis advises a biopsy, but Biopsy status in Imaging & reports says “Not advised”. Correct the status there. The case stays open until a biopsy result is recorded.",
+      "The final diagnosis advises a biopsy, but Biopsy status in Imaging & reports says “Not advised”. If the diagnosis stands, correct the status there. The case stays open until a biopsy result is recorded or the final diagnosis is changed.",
     ]);
     expect(caseNotes(recorded, suspicious)).toEqual([
-      "The final diagnosis advises a biopsy, but Biopsy status in Imaging & reports is not recorded. Record it there. The case stays open until a biopsy result is recorded.",
+      "The final diagnosis advises a biopsy, but Biopsy status in Imaging & reports is not recorded. If the diagnosis stands, record it there. The case stays open until a biopsy result is recorded or the final diagnosis is changed.",
     ]);
+  });
+
+  // 22 Dec 2026: a biopsy advised again after a result showed nothing pending, and the first result had nowhere to stay.
+  it("asks what a biopsy result means for a diagnosis that still advises a biopsy", () => {
+    const resultIn = { ...recorded, "PS Biopsy status": "Result available", "PS Biopsy result": "4C · high suspicion" };
+    const check =
+      "A biopsy result is recorded, and the final diagnosis still advises a biopsy. If the result settles it, change the final diagnosis. If another biopsy is needed, first write this result in the case notes, then set Biopsy status in Imaging & reports to “Advised – not yet done”: the form holds one result at a time.";
+    expect(caseNotes(resultIn, suspicious)).toEqual([check]);
+    expect(caseNotes(resultIn, { ...suspicious, ...closed, "PS Case status": "Open" })).toEqual([
+      "This case was marked complete and has been opened again since.",
+      check,
+    ]);
+    expect(caseNotes(resultIn, { ...suspicious, ...closed, "PS Case status": "Completed" })).toEqual([]);
   });
 
   it("says how a recall ends", () => {
@@ -143,6 +169,38 @@ describe("caseNotes", () => {
     expect(caseNotes(settled, { ...benign, ...closed, "PS Case status": "Open" })).toEqual([
       "This case was marked complete and has been opened again since. Check that the final diagnosis still holds, then mark it complete.",
     ]);
+  });
+});
+
+describe("earlierNote: what the newer case says of an earlier one", () => {
+  const note = (needs: EarlierCase["needs"], over: Partial<EarlierCase> = {}) =>
+    earlierNote({ screeningUuid: "s", caseId: "P4001BCS001", needs, hospital: "JSS Hospital", facilityPath: null, ...over }, "JSS Hospital");
+
+  it("names the case and what it needs", () => {
+    expect(note("to_be_done")).toBe("An earlier case of hers, P4001BCS001, is still waiting for a biopsy (to be done).");
+    expect(note("result_awaited")).toBe("An earlier case of hers, P4001BCS001, is still waiting for a biopsy (result awaited).");
+    expect(note("result_to_review")).toBe("An earlier case of hers, P4001BCS001, has a biopsy result and no submitted clinician review.");
+    expect(note("imaging_to_review")).toBe("An earlier case of hers, P4001BCS001, has imaging results and no submitted clinician review.");
+    expect(note("to_close")).toBe("An earlier case of hers, P4001BCS001, has a biopsy result and is not marked complete. Check its final diagnosis there.");
+  });
+
+  it("names its hospital when that is another one, and does without a Case ID it has not got", () => {
+    expect(note("to_be_done", { hospital: "KMCH" })).toBe("An earlier case of hers, P4001BCS001 at KMCH, is still waiting for a biopsy (to be done).");
+    expect(note("to_be_done", { hospital: "KMCH", caseId: null })).toBe("An earlier case of hers at KMCH is still waiting for a biopsy (to be done).");
+    expect(note("to_be_done", { caseId: null })).toBe("An earlier case of hers is still waiting for a biopsy (to be done).");
+  });
+});
+
+// 22 Dec 2026: the pop-up promised that the case moves to Completed cases, which was not so while an earlier case was open.
+describe("closingNote: what marking the case complete will do", () => {
+  it("says where she will be on the list", () => {
+    expect(closingNote({ newest: true, earlierOpen: false })).toBe("Marking the case complete moves it to Completed cases; its forms can still be updated.");
+    expect(closingNote({ newest: true, earlierOpen: true })).toBe(
+      "Marking the case complete closes it; its forms can still be updated. She stays under Open cases until her earlier case is settled too.",
+    );
+    expect(closingNote({ newest: false, earlierOpen: false })).toBe(
+      "Marking the case complete closes it; its forms can still be updated. The list goes on showing her newer case.",
+    );
   });
 });
 
@@ -178,6 +236,15 @@ describe("unsentForms", () => {
     const submitted = { ...none, assessment: visit("t1"), imaging: visit("t2") };
     const copies: Record<string, Draft | null> = { assessment: copy("t0"), imaging: copy("t2"), clinician: copy(null) };
     expect(unsentForms(submitted, (k) => copies[k])).toEqual(["imaging", "clinician"]);
+  });
+
+  // 22 Dec 2026: an imaging update that opened a completed case wrote on the review, and changes to it not yet sent were dropped unseen.
+  it("still finds changes to a review on which only the case's status was written since", () => {
+    const review = (over: Record<string, unknown> = {}, lastModified = "t1") =>
+      ({ ...visit(lastModified, { ...benign, "PS Case status": "Completed", ...over }), "Encounter type": "Breast Clinician Assessment" }) as EncounterApiResponse;
+    const kept = (k: string) => (k === "clinician" ? copy(versionOf(review())) : null);
+    expect(unsentForms({ ...none, clinician: review({ "PS Case status": "Open" }, "t2") }, kept)).toEqual(["clinician"]);
+    expect(unsentForms({ ...none, clinician: review({ "PS Final diagnosis": "Cancer confirmed" }, "t2") }, kept)).toEqual([]);
   });
 
   it("finds nothing when every copy is stale or missing", () => {

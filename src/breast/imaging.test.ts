@@ -4,6 +4,7 @@ import {
   biopsyWait,
   caseComplete,
   caseProgress,
+  diagnosisToCheck,
   groundTruth,
   imagingChanges,
   imagingRecorded,
@@ -123,6 +124,22 @@ describe("biopsyWait", () => {
     expect(biopsyPending({ "PS Biopsy status": "Not advised" }, review(SUSPICIOUS))).toBe(true);
     expect(biopsyPending({ "PS Biopsy status": "Not advised" }, review("Benign"))).toBe(false);
     expect(biopsyPending({}, {})).toBe(false);
+  });
+});
+
+// 22 Dec 2026: with a result on file, a review that advised another biopsy showed nothing pending, and the app offered to complete the case.
+describe("diagnosisToCheck: a biopsy result under a final diagnosis that still advises a biopsy", () => {
+  const result = { "PS Biopsy status": "Result available", "PS Biopsy result": "Malignant" };
+
+  it("is true until the diagnosis no longer advises one", () => {
+    expect(diagnosisToCheck(result, review(SUSPICIOUS))).toBe(true);
+    expect(diagnosisToCheck(result, review("Cancer confirmed"))).toBe(false);
+    expect(diagnosisToCheck(result, review(SUSPICIOUS, { "PS Clinician form status": "Draft" }))).toBe(false);
+  });
+
+  it("is false while a biopsy is still awaited: that is said instead", () => {
+    expect(diagnosisToCheck({}, review(SUSPICIOUS))).toBe(false);
+    expect(diagnosisToCheck({ ...result, "PS Biopsy status": "Advised – not yet done" }, review(SUSPICIOUS))).toBe(false);
   });
 });
 
