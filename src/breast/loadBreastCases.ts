@@ -1,5 +1,6 @@
 import { getCatchmentLocations } from "@/api/impl";
 import { startQueueRefresh } from "@/components/usePendingQueue";
+import { asideMarks } from "./aside";
 import { BREAST_VISITS } from "./breastConcepts";
 import { buildBreastCases, inFacilities, type BreastCase } from "./breastList";
 import { readBreastVisits } from "./breastStore";
@@ -24,6 +25,7 @@ export async function loadBreastCases(scope: DraftScope): Promise<BreastCase[]> 
     clinicianAssessments,
     keptDrafts(window.localStorage, scope),
     imagingVisits,
+    asideMarks(window.localStorage, scope),
   );
   // PE-317: a user sees the women referred to the hospitals in her own area, and no others. If her
   // area cannot be read the load fails, so that nothing outside it is shown by mistake.

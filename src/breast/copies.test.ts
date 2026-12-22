@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Answers } from "@/forms/engine/answers";
 import { given, made, womanWith } from "./__fixtures__/womanCase";
 import { memoryStorage } from "./__fixtures__/memoryStorage";
+import { loadAside } from "./aside";
 import { takeUpCopies } from "./copies";
 import { loadDraft, markSent, saveDraft, type DraftScope } from "./drafts";
 import { versionOf } from "./version";
@@ -16,21 +17,30 @@ describe("the copies of a case kept in this browser, when the case is opened", (
     const s = memoryStorage();
     keep(s);
     const woman = womanWith({}, saved ? { assessment: saved } : {});
-    const unsure = takeUpCopies(s, me, woman);
-    return { copy: loadDraft(s, me, "s", "assessment"), unsure };
+    const { unsure, asides } = takeUpCopies(s, me, woman);
+    expect(asides.assessment ?? null).toEqual(loadAside(s, me, "s", "assessment"));
+    return { copy: loadDraft(s, me, "s", "assessment"), aside: loadAside(s, me, "s", "assessment"), unsure, again: () => takeUpCopies(s, me, woman).asides };
   };
+  const about = { caseId: "P7BCS001", update: true, changed: Object.keys(height(160)) };
   const V0 = versionOf(assessment(158));
   const answers = (more: Answers) => ({ ...openedView(womanWith({}, { assessment: assessment(158) }), "assessment").kept, ...more });
 
   it("stay while they hold something Avni does not have", () => {
-    const { copy, unsure } = open(assessment(158), (s) => saveDraft(s, me, "s", "assessment", answers(height(160)), V0));
+    const { copy, aside, unsure } = open(assessment(158), (s) => saveDraft(s, me, "s", "assessment", answers(height(160)), V0));
     expect(copy).toMatchObject({ answers: answers(height(160)), basedOn: V0 });
-    expect(unsure).toEqual({});
+    expect([aside, unsure]).toEqual([null, {}]);
   });
 
-  // Otherwise signing out warns of changes that cannot be opened any more.
-  it("go when somebody has saved the form since they were begun", () => {
-    expect(open(assessment(170, "2026-12-03T05:00:00.000Z"), (s) => saveDraft(s, me, "s", "assessment", answers(height(160)), V0)).copy).toBeNull();
+  // SF004: they used to go without a word, though the next change to the form would have been typed over them.
+  it("are set aside when somebody has saved the form since they were begun, and wait there", () => {
+    const { copy, aside, again } = open(assessment(170, "2026-12-03T05:00:00.000Z"), (s) => saveDraft(s, me, "s", "assessment", answers(height(160)), V0, about));
+    expect(copy).toBeNull();
+    expect(aside).toMatchObject({ answers: height(160), caseId: "P7BCS001" });
+    expect(again()).toEqual({ assessment: aside });
+  });
+
+  it("are set aside as well when the form they were begun on is gone", () => {
+    expect(open(undefined, (s) => saveDraft(s, me, "s", "assessment", answers(height(160)), V0, about)).aside).toMatchObject({ answers: height(160) });
   });
 
   it("go when Avni turns out to hold all of it: the save whose answer was lost had gone in", () => {

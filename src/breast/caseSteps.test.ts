@@ -256,8 +256,13 @@ describe("unsentForms", () => {
 
 describe("stepLine", () => {
   const all = statuses({ assessment: "submitted", imaging: "submitted", clinician: "submitted" });
-  const line = (step: "assessment" | "imaging" | "clinician", imaging: Record<string, unknown>, review = {}, s = all, at = { inAvni: true, unsent: false }) =>
-    stepLine(step, s, imaging, review, at);
+  const line = (
+    step: "assessment" | "imaging" | "clinician",
+    imaging: Record<string, unknown>,
+    review = {},
+    s = all,
+    at: Parameters<typeof stepLine>[4] = { inAvni: true, unsent: false },
+  ) => stepLine(step, s, imaging, review, at);
 
   it("says where a form stands", () => {
     expect(line("assessment", {}, {}, statuses({}))).toBe("Not started");
@@ -283,6 +288,16 @@ describe("stepLine", () => {
   it("says that changes to a submitted form were not submitted", () => {
     expect(line("assessment", {}, {}, all, { inAvni: true, unsent: true })).toBe("Submitted · changes not submitted");
     expect(line("imaging", biopsyAwaited, {}, all, { inAvni: true, unsent: true })).toBe("Submitted · biopsy result awaited · changes not submitted");
+  });
+
+  // SF004: the form may be off the screen when its automatic save is refused.
+  it("says that a form in progress is not being saved", () => {
+    const draft = statuses({ assessment: "draft" });
+    const at = (auto: "conflict" | "refused" | "retry" | "saved", s = draft) => line("assessment", {}, {}, s, { inAvni: true, unsent: true, auto });
+    expect(at("conflict")).toBe("Not saved: someone else saved this form");
+    expect(at("conflict", statuses({}))).toBe("Not saved: someone else saved this form");
+    expect(at("refused")).toBe("Draft · last changes not saved");
+    expect([at("retry"), at("saved")]).toEqual(["Draft", "Draft"]);
   });
 });
 
@@ -333,8 +348,12 @@ describe("what a form warns of", () => {
     expect(formWarning({ form: "imaging", status: "draft", auto: { state: "refused", at, reason: "Your account is not allowed to save this form." }, changed: typed })).toBe(
       "Your account is not allowed to save this form.",
     );
-    expect(formWarning({ form: "imaging", status: "draft", auto: { state: "conflict", at, reason: "This form was saved by dr.two." }, changed: typed })).toMatch(
-      /^Someone else saved this form while you were working on it\. /,
+    const conflict = (changed: typeof typed) => formWarning({ form: "imaging", status: "draft", auto: { state: "conflict", at, reason: "This form was saved by dr.two." }, changed });
+    expect(conflict(typed)).toBe(
+      "Someone else saved this form while you were working on it, so your answers are no longer being saved. Open the saved form: your answers are then listed beside it, and you can put them back.",
+    );
+    expect(conflict({ unsaved: true, kept: false })).toBe(
+      "Someone else saved this form while you were working on it, so your answers are no longer being saved, and this browser could not keep them. Note what you need before you open the saved form.",
     );
   });
 

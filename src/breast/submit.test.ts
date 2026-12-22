@@ -189,7 +189,7 @@ describe("submitClinicianForm", () => {
     expect(result).toEqual({
       ok: false,
       stale: true,
-      message: "This form was saved by someone else after you opened this page. Nothing was saved. The page now shows what is saved; make your change again.",
+      message: "This form was saved by someone else after you opened this page, so your answers were not saved. The page now shows what is saved.",
     });
     expect(d.create).not.toHaveBeenCalled();
     expect(d.onSaved).not.toHaveBeenCalled();
@@ -314,7 +314,7 @@ describe("drafts kept in Avni", () => {
     expect(await submitClinicianForm(input({ existing: opened }), d)).toEqual({
       ok: false,
       stale: true,
-      message: "This form was saved by radiology.desk after you opened this page. Nothing was saved. The page now shows what is saved; make your change again.",
+      message: "This form was saved by radiology.desk after you opened this page, so your answers were not saved. The page now shows what is saved.",
     });
     expect(d.patch).not.toHaveBeenCalled();
   });
@@ -324,7 +324,7 @@ describe("drafts kept in Avni", () => {
     expect(await submitClinicianForm(input({ existing: saved({}) }), d)).toEqual({
       ok: false,
       stale: true,
-      message: "This form was removed after you opened this page. Nothing was saved. The page now shows what is saved; make your change again.",
+      message: "This form was removed after you opened this page, so your answers were not saved. The page now shows what is saved.",
     });
     expect(d.patch).not.toHaveBeenCalled();
     expect(d.create).not.toHaveBeenCalled();
@@ -1039,7 +1039,7 @@ describe("a form that was changed after the page was opened", () => {
       ok: false,
       stale: true,
       message:
-        "This form was saved under your own login, in another window or on another computer, after you opened this page. Nothing was saved. The page now shows what is saved; make your change again.",
+        "This form was saved under your own login, in another window or on another computer, after you opened this page, so your answers were not saved. The page now shows what is saved.",
     });
     expect(d.patch).not.toHaveBeenCalled();
   });

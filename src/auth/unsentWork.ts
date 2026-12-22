@@ -1,4 +1,5 @@
 // What only this browser holds of the signed-in user's work. Signing out deletes it, after asking (SignOutButton.tsx).
+import { asideMarks, clearAsides } from "@/breast/aside";
 import { CLINICIAN_FORMS, type ClinicianFormKey } from "@/breast/breastConcepts";
 import { clearDrafts, keptDrafts, type Draft, type DraftScope } from "@/breast/drafts";
 import { clearReviewDrafts, unsentReviews } from "@/forms/reviewDrafts";
@@ -26,12 +27,17 @@ const scopeOf = (user: MeResponse): DraftScope => ({ orgId: user.organisationId,
 /** `local` keeps the breast forms by user (drafts.ts), `tab` the oral reviews begun in this tab (reviewDrafts.ts). */
 export function unsentWork(local: Storage, tab: Storage, user: MeResponse): Unsent[] {
   const programmes = allocatedProgrammes(user);
+  const listed = <T extends { caseId?: string | null }>(kept: Map<string, T>, how: (form: ClinicianFormKey, of: T) => string): Unsent[] =>
+    [...kept].map(([mark, of]) => {
+      const [screeningUuid, form] = mark.split("|") as [string, ClinicianFormKey];
+      return { title: title(of.caseId, CLINICIAN_FORMS[form].title), how: how(form, of), path: breastSubjectPath(screeningUuid) };
+    });
   const breast = !programmes.includes("breast")
     ? []
-    : [...keptDrafts(local, scopeOf(user))].map(([mark, copy]) => {
-        const [screeningUuid, form] = mark.split("|") as [string, ClinicianFormKey];
-        return { title: title(copy.caseId, CLINICIAN_FORMS[form].title), how: howToSave(form, copy), path: breastSubjectPath(screeningUuid) };
-      });
+    : [
+        ...listed(keptDrafts(local, scopeOf(user)), howToSave),
+        ...listed(asideMarks(local, scopeOf(user)), () => "has answers that were not saved; the case shows them"),
+      ];
   const oral = !programmes.includes("oral")
     ? []
     : unsentReviews(tab).map(({ path, caseId }) => ({ title: title(caseId, "Oral review"), how: "needs its submit", path }));
@@ -43,6 +49,9 @@ export function unsentWork(local: Storage, tab: Storage, user: MeResponse): Unse
  * them first, so theirs wait until the programme is back. The tab's oral reviews are not tied to a user, so they always go.
  */
 export function forgetUnsentWork(local: Storage, tab: Storage, user: MeResponse): void {
-  if (allocatedProgrammes(user).includes("breast")) clearDrafts(local, scopeOf(user));
+  if (allocatedProgrammes(user).includes("breast")) {
+    clearDrafts(local, scopeOf(user));
+    clearAsides(local, scopeOf(user));
+  }
   clearReviewDrafts(tab);
 }

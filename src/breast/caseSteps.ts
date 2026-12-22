@@ -45,16 +45,20 @@ export function unsentForms(submitted: SavedForms, copyOf: CopyOf): ClinicianFor
   return CLINICIAN_FORM_KEYS.filter((k) => restorableDraft(copyOf(k), submitted[k]) !== null);
 }
 
-/** The line under a form's name on its step card. `inAvni`: the form is saved there; `unsent`: it has changes that are only here. */
+/**
+ * The line under a form's name on its step card. `inAvni`: the form is saved there; `unsent`: it has changes that are
+ * only here; `auto`: how its last automatic save ended, which may be after the user went on to another step.
+ */
 export function stepLine(
   step: ClinicianFormKey,
   statuses: FormStatuses,
   imaging: Observations,
   review: Observations,
-  { inAvni, unsent }: { inAvni: boolean; unsent: boolean },
+  { inAvni, unsent, auto }: { inAvni: boolean; unsent: boolean; auto?: AutosaveState },
 ): string {
+  if (auto === "conflict") return "Not saved: someone else saved this form";
   if (statuses[step] === "not_started") return step === "clinician" && !imagingRecorded(imaging) ? "After imaging results" : "Not started";
-  if (statuses[step] === "draft") return inAvni ? "Draft" : "Draft · in this browser";
+  if (statuses[step] === "draft") return !inAvni ? "Draft · in this browser" : auto === "refused" ? "Draft · last changes not saved" : "Draft";
   const parts = ["Submitted"];
   const wait = biopsyWait(imaging, review);
   if (step === "imaging" && wait) parts.push(`biopsy ${BIOPSY_WAIT_WORDS[wait]}`);
@@ -193,7 +197,10 @@ export function savedNote({ form, status, auto, changed, copy, savedOn }: Saving
 /** What has to be said about a form's answers beside that note, or null: that they are not being saved, and why. */
 export function formWarning({ form, status, auto, changed }: Saving): string | null {
   if (auto?.state === "conflict") {
-    return "Someone else saved this form while you were working on it. Your answers on this page are no longer being saved. Note what you need, then reload the page to carry on from the saved form.";
+    const why = "Someone else saved this form while you were working on it, so your answers are no longer being saved";
+    return changed?.kept === false
+      ? `${why}, and this browser could not keep them. Note what you need before you open the saved form.`
+      : `${why}. Open the saved form: your answers are then listed beside it, and you can put them back.`;
   }
   if (auto?.state === "refused") return auto.reason ?? null;
   const goesByItself = status !== "submitted" && form !== "clinician";

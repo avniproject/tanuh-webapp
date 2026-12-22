@@ -78,7 +78,7 @@ export interface BreastCase {
   nextPending: ProgressItem | null;
   /** Nothing is pending, but a biopsy result is in under a final diagnosis that still advises a biopsy (imaging.ts). */
   diagnosisToCheck: boolean;
-  /** Submitted forms with changes kept in this browser and not sent with Update: the list would show nothing of them otherwise. */
+  /** Forms with changes made in this browser that Avni does not have and the form's own status does not show: to a submitted form, or kept out by somebody else's save (aside.ts). */
   unsent: ClinicianFormKey[];
   /** The list has one row per woman, from her newest referral; her cases before it stay in sight here while they need somebody, the newest first. */
   earlier: EarlierCase[];
@@ -230,7 +230,8 @@ function imagingStatus(visit: EncounterApiResponse | null, step: FormStatus, bio
 /**
  * The breast worklist: every woman by her newest completed screening that refers her, newest first
  * (a later screening that does not refer her does not take her off the list). Each
- * screening has its own forms (formVisitFor), so a woman referred again starts afresh. `drafts` are the copies kept in this browser, by mark (drafts.ts, keptDrafts).
+ * screening has its own forms (formVisitFor), so a woman referred again starts afresh. `drafts` are the copies kept in this
+ * browser and `asides` what is set aside here, both by mark (drafts.ts, keptDrafts; aside.ts, asideMarks).
  */
 export function buildBreastCases(
   screenings: EncounterApiResponse[],
@@ -238,6 +239,7 @@ export function buildBreastCases(
   clinicianAssessments: EncounterApiResponse[],
   drafts: ReadonlyMap<string, Draft>,
   imagingVisits: EncounterApiResponse[] = [],
+  asides: { has(mark: string): boolean } = new Set<string>(),
 ): BreastCase[] {
   // Each woman's own visits, so that a long list is not searched through again for every row.
   const [hers, ...forms] = [screenings.filter(refers), riskAssessments, imagingVisits, clinicianAssessments].map(bySubject);
@@ -254,8 +256,10 @@ export function buildBreastCases(
         imaging: formVisitFor(s, imaging, referrals),
         clinician: formVisitFor(s, reviews, referrals),
       };
-      // A copy here counts while the case page would bring it back, and no longer.
-      const keptHere = (k: ClinicianFormKey): boolean => restorableDraft(drafts.get(draftMark(s.ID, k)) ?? null, saved[k]) !== null;
+      // A copy here counts as the form while the case page would draw the form from it. Once somebody else has saved the form, its changes wait beside it.
+      const copyOf = (k: ClinicianFormKey): Draft | null => drafts.get(draftMark(s.ID, k)) ?? null;
+      const keptHere = (k: ClinicianFormKey): boolean => restorableDraft(copyOf(k), saved[k]) !== null;
+      const keptOut = (k: ClinicianFormKey): boolean => asides.has(draftMark(s.ID, k)) || (copyOf(k) !== null && !keptHere(k));
       // A form saved to Avni says itself whether it is a draft; before the first save, a copy here makes it one.
       const statusOf = (k: ClinicianFormKey): FormStatus => {
         const visit = saved[k];
@@ -288,7 +292,7 @@ export function buildBreastCases(
         progress,
         nextPending: nextPending(progress),
         diagnosisToCheck: !completed && diagnosisToCheck(imagingObs, reviewObs),
-        unsent: CLINICIAN_FORM_KEYS.filter((k) => steps[k] === "submitted" && keptHere(k)),
+        unsent: CLINICIAN_FORM_KEYS.filter((k) => keptOut(k) || (steps[k] === "submitted" && keptHere(k))),
         earlier: earlierCases(s, referrals, imaging, reviews),
         completed,
       };

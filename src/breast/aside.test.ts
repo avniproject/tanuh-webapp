@@ -1,0 +1,132 @@
+import { describe, expect, it } from "vitest";
+import type { Answers } from "@/forms/engine/answers";
+import { coded, el, given, made, womanWith } from "./__fixtures__/womanCase";
+import { memoryStorage } from "./__fixtures__/memoryStorage";
+import { asideMarks, asideNote, asideRows, clearAsides, dropAside, loadAside, setAside, withAside, type Aside } from "./aside";
+import type { Draft, DraftScope } from "./drafts";
+
+const me: DraftScope = { orgId: 1071, userUuid: "dr-a" };
+const at = "2026-12-22T08:20:00.000Z";
+const uuid = (name: string) => el("imaging", name).concept.uuid;
+const copy = (answers: Answers, changed?: string[]): Draft => ({ answers, savedAt: at, basedOn: "v1", caseId: "P7BCS001", update: true, changed });
+const birads4 = coded("imaging", "PS Mammogram BI-RADS", "BI-RADS 4");
+const density = coded("imaging", "PS Breast density", "C · heterogeneously dense");
+const mammogram = coded("imaging", "PS Imaging performed", "Mammogram");
+/** The form as a colleague saved it. */
+const saved = (observations: Record<string, unknown>) => womanWith({}, { imaging: made("imaging", "i", "2026-12-03T05:00:00.000Z", { "PS Imaging form status": "Submitted", ...observations }) });
+const texts = (woman: ReturnType<typeof saved>, aside: Aside) => asideRows(woman, "imaging", aside).map((r) => [r.element.concept.name, r.mine, r.saved]);
+
+describe("answers that somebody else's save kept out of Avni", () => {
+  const keep = (...copies: Draft[]) => {
+    const s = memoryStorage();
+    copies.forEach((c) => setAside(s, me, "s", "imaging", c));
+    return { s, aside: loadAside(s, me, "s", "imaging")! };
+  };
+
+  it("are those that were changed, a cleared one among them, and not the rest of the form", () => {
+    const { aside } = keep(copy({ ...mammogram, ...birads4 }, [uuid("PS Mammogram BI-RADS"), uuid("PS Breast density")]));
+    expect(aside).toEqual({ answers: { ...birads4, [uuid("PS Breast density")]: null }, savedAt: at, caseId: "P7BCS001" });
+  });
+
+  it("are all answers given, in a copy kept before the changed ones were noted", () => {
+    expect(keep(copy({ ...mammogram, ...birads4, ...given("imaging", "PS Breast density", "") })).aside.answers).toEqual({ ...mammogram, ...birads4 });
+  });
+
+  it("add to those set aside before, the later answer to a question taking the place of the earlier", () => {
+    const [first, second] = [copy({ ...birads4, ...density }, Object.keys({ ...birads4, ...density })), copy(coded("imaging", "PS Mammogram BI-RADS", "BI-RADS 2"), [uuid("PS Mammogram BI-RADS")])];
+    expect(keep(first, { ...second, savedAt: "2026-12-22T09:00:00.000Z" }).aside).toMatchObject({
+      answers: { ...coded("imaging", "PS Mammogram BI-RADS", "BI-RADS 2"), ...density },
+      savedAt: "2026-12-22T09:00:00.000Z",
+    });
+  });
+
+  it("belong to one user, one case and one form, and go with that user's sign-out", () => {
+    const { s } = keep(copy(birads4));
+    const other: DraftScope = { orgId: 1071, userUuid: "dr-b" };
+    setAside(s, other, "s", "imaging", copy(birads4));
+    setAside(s, me, "s2", "clinician", copy(birads4));
+    expect([...asideMarks(s, me).keys()]).toEqual(["s|imaging", "s2|clinician"]);
+    dropAside(s, me, "s", "imaging");
+    expect([...asideMarks(s, me).keys()]).toEqual(["s2|clinician"]);
+    clearAsides(s, me);
+    expect([asideMarks(s, me).size, asideMarks(s, other).size]).toEqual([0, 1]);
+  });
+
+  it("do not stop the page where the browser's storage cannot be used", () => {
+    const broken = new Proxy({} as Storage, {
+      get: () => {
+        throw new Error("SecurityError");
+      },
+    });
+    expect(() => setAside(broken, me, "s", "imaging", copy(birads4))).not.toThrow();
+    expect(loadAside(broken, me, "s", "imaging")).toBeNull();
+    expect(asideMarks(broken, me).size).toBe(0);
+    expect(() => clearAsides(broken, me)).not.toThrow();
+  });
+});
+
+describe("what is shown of them", () => {
+  const aside = (answers: Record<string, unknown>) => ({ answers, savedAt: at }) as Aside;
+
+  it("is each question where they differ from what is saved now, in words, in the form's order", () => {
+    const woman = saved({ "PS Imaging performed": "Mammogram", "PS Mammogram BI-RADS": "BI-RADS 2", "PS Biopsy status": "Not advised" });
+    expect(texts(woman, aside({ ...density, ...birads4, ...mammogram, [uuid("PS Biopsy status")]: null }))).toEqual([
+      ["PS Mammogram BI-RADS", "BI-RADS 4", "BI-RADS 2"],
+      ["PS Breast density", "C · heterogeneously dense", ""],
+      ["PS Biopsy status", "", "Not advised"],
+    ]);
+  });
+
+  it("names the hospital, however it was kept", () => {
+    const woman = womanWith({}, { assessment: made("assessment", "a", "2026-12-03T05:00:00.000Z", { "PS Institution": { "Mammography Centre": "JSS Hospital", District: "Mysuru" } }) });
+    const at = (hospital: string) => asideRows(woman, "assessment", aside(given("assessment", "PS Institution", hospital))).map((r) => [r.mine, r.saved]);
+    expect(at("h1")).toEqual([["Devanahalli MC", "JSS Hospital"]]);
+    expect(at("JSS Hospital")).toEqual([]);
+  });
+
+  it("is, of files, those that are not on the form", () => {
+    const file = "PS Left CC mammogram DICOM";
+    const [a, b, c] = ["https://s3/a.dcm", "https://s3/b.dcm", "https://s3/c.dcm"];
+    const woman = saved({ "PS Imaging performed": "Mammogram", [file]: [a, c] });
+    expect(texts(woman, aside(given("imaging", file, [a, b])))).toEqual([[file, "1 file not attached", "2 files"]]);
+    expect(texts(woman, aside(given("imaging", file, [a])))).toEqual([]);
+  });
+
+  it("says nothing of a value the form works out itself", () => {
+    const woman = womanWith({}, { assessment: made("assessment", "a", "2026-12-03T05:00:00.000Z", { "PS Age years": 46 }) });
+    expect(asideRows(woman, "assessment", aside(given("assessment", "PS Age years", 45)))).toEqual([]);
+  });
+
+  it("is everything when the form is gone from Avni", () => {
+    expect(texts(womanWith({}), aside(birads4))).toEqual([["PS Mammogram BI-RADS", "BI-RADS 4", ""]]);
+  });
+});
+
+describe("putting them back into the form", () => {
+  it("sets those answers on the ones there now, clears what was cleared, and adds files to the files there", () => {
+    const file = "PS Left CC mammogram DICOM";
+    const woman = saved({ "PS Imaging performed": "Mammogram", "PS Mammogram BI-RADS": "BI-RADS 2", "PS Biopsy status": "Not advised", [file]: ["https://s3/a.dcm", "https://s3/c.dcm"] });
+    const now = { ...mammogram, ...coded("imaging", "PS Mammogram BI-RADS", "BI-RADS 2"), ...coded("imaging", "PS Biopsy status", "Not advised"), ...given("imaging", file, ["https://s3/a.dcm", "https://s3/c.dcm"]) };
+    const aside = { answers: { ...birads4, [uuid("PS Biopsy status")]: null, [uuid(file)]: ["https://s3/a.dcm", "https://s3/b.dcm"] }, savedAt: at } as Aside;
+    expect(withAside(woman, "imaging", now, aside)).toEqual({
+      ...mammogram,
+      ...birads4,
+      [uuid("PS Biopsy status")]: undefined,
+      [uuid(file)]: ["https://s3/a.dcm", "https://s3/c.dcm", "https://s3/b.dcm"],
+    });
+  });
+});
+
+describe("the line above them", () => {
+  const aside = { answers: {}, savedAt: "2026-12-22T08:20:00" };
+  const by = (who: string) => ({ ...made("imaging", "i", "2026-12-03T05:00:00.000Z", {}), audit: { "Last modified by": who } }) as ReturnType<typeof made>;
+
+  it("says which answers, and who saved the form before they were sent", () => {
+    expect(asideNote("imaging", aside, by("dr.two"), "dr.one")).toBe(
+      "Your answers to Imaging & reports of 22 Dec 2026, 08:20 were not saved, because dr.two saved the form before they were sent. These differ from what is saved now:",
+    );
+    expect(asideNote("imaging", aside, by("dr.one"), "dr.one")).toContain("because the form was saved under your own login, in another window or on another computer, before they were sent.");
+    expect(asideNote("imaging", aside, by(""), "dr.one")).toContain("because someone else saved the form before they were sent.");
+    expect(asideNote("imaging", aside, null, "dr.one")).toContain("because the form was removed from Avni before they were sent.");
+  });
+});

@@ -297,7 +297,7 @@ function failed(err: unknown, unsure: boolean): SubmitResult {
 function changedByAnother(now: EncounterApiResponse | null, me: string): SubmitResult {
   const by = now?.audit?.["Last modified by"];
   const what = !now ? "removed" : by === me ? "saved under your own login, in another window or on another computer," : `saved by ${by || "someone else"}`;
-  return { ok: false, stale: true, message: `This form was ${what} after you opened this page. Nothing was saved. The page now shows what is saved; make your change again.` };
+  return { ok: false, stale: true, message: `This form was ${what} after you opened this page, so your answers were not saved. The page now shows what is saved.` };
 }
 
 const sameVersion = (a: EncounterApiResponse | null, b: EncounterApiResponse | null): boolean => a?.ID === b?.ID && versionOf(a) === versionOf(b);

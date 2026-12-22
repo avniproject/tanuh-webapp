@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { memoryStorage } from "@/breast/__fixtures__/memoryStorage";
+import { asideMarks, setAside } from "@/breast/aside";
 import { draftMarks, markSent, saveDraft, type DraftScope } from "@/breast/drafts";
 import { keepReviewDraft, reviewDraftKey } from "@/forms/reviewDrafts";
 import { emptyForm } from "@/forms/reviewPhotos";
@@ -48,6 +49,18 @@ describe("what signing out would delete", () => {
     saveDraft(local, me, "s1", "imaging", { q: 1 });
     markSent(local, me, "s2", "clinician", null, { answers: { q: 1 }, observations: { q: 1 } }, { caseId: "P2BCS001", update: false });
     expect(unsentWork(local, memoryStorage(), both).map((u) => u.title)).toEqual(["A case · Imaging & reports", "Case P2BCS001 · Clinician review"]);
+  });
+
+  it("is also what somebody else's save kept out of Avni, for as long as it waits in the case", () => {
+    const local = memoryStorage();
+    setAside(local, me, "s1", "imaging", { answers: { q: 1 }, savedAt: "2026-12-22T08:20:00.000Z", caseId: "P1BCS001" });
+    expect(unsentWork(local, memoryStorage(), both)).toEqual([
+      { title: "Case P1BCS001 · Imaging & reports", how: "has answers that were not saved; the case shows them", path: subject("s1") },
+    ]);
+    forgetUnsentWork(local, memoryStorage(), user());
+    expect(asideMarks(local, me).size).toBe(1);
+    forgetUnsentWork(local, memoryStorage(), both);
+    expect(asideMarks(local, me).size).toBe(0);
   });
 
   it("goes with the sign-out, another user's forms do not", () => {

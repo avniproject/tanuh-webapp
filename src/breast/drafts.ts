@@ -32,21 +32,21 @@ export interface Draft {
   /** Which case it is, and whether the form was submitted before, so that signing out can name it. Not in copies kept before this was recorded. */
   caseId?: string | null;
   update?: boolean;
+  /** The questions whose answers were changed from the saved version: what is set aside if somebody else saves the form first (aside.ts). */
+  changed?: string[];
 }
 
-export type About = Pick<Draft, "caseId" | "update">;
+export type About = Pick<Draft, "caseId" | "update" | "changed">;
 
 const blankAnswer = (v: unknown): boolean => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
 
-/** Whether two sets of answers say the same thing: key order, and empty against missing, do not count. */
-export function sameAnswers(a: Answers, b: Answers): boolean {
-  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    const x = blankAnswer(a[key]) ? null : a[key];
-    const y = blankAnswer(b[key]) ? null : b[key];
-    if (JSON.stringify(x) !== JSON.stringify(y)) return false;
-  }
-  return true;
+/** The questions two sets of answers differ in: key order, and empty against missing, do not count. */
+export function changedAnswers(a: Answers, b: Answers): string[] {
+  const text = (v: unknown): string => JSON.stringify(blankAnswer(v) ? null : v);
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((key) => text(a[key]) !== text(b[key]));
 }
+
+export const sameAnswers = (a: Answers, b: Answers): boolean => changedAnswers(a, b).length === 0;
 
 /**
  * The browser copy to show in place of the saved form, or null. A copy of a form never saved is
@@ -63,7 +63,9 @@ export function restorableDraft(kept: Draft | null, saved: CachedEncounter | nul
   return kept.basedOn && versions.includes(kept.basedOn) ? kept : null;
 }
 
-const scopePrefix = (scope: DraftScope): string => `${PREFIX}${scope.orgId ?? "org"}|${scope.userUuid}|`;
+/** A key of this user's under a prefix, or with no mark what all of them start with. */
+export const scopedKey = (prefix: string, scope: DraftScope, mark = ""): string => `${prefix}${scope.orgId ?? "org"}|${scope.userUuid}|${mark}`;
+const scopePrefix = (scope: DraftScope): string => scopedKey(PREFIX, scope);
 const key = (scope: DraftScope, screeningUuid: string, form: ClinicianFormKey): string =>
   `${scopePrefix(scope)}${draftMark(screeningUuid, form)}`;
 
@@ -155,7 +157,7 @@ export function deleteDraft(storage: Storage, scope: DraftScope, screeningUuid: 
   }
 }
 
-function keysWith(storage: Storage, prefix: string): string[] {
+export function keysWith(storage: Storage, prefix: string): string[] {
   const keys: string[] = [];
   for (let i = 0; i < storage.length; i++) {
     const k = storage.key(i);

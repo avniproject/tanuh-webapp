@@ -19,10 +19,12 @@ export function SignOutDialog({ question, onSignOut, onClose }: { question: Sign
   const last = useRef(question);
   if (question) last.current = question;
   const asked = last.current;
+  // One form can be listed twice: with changes to send, and with answers a colleague's save kept out.
+  const forms = new Set(asked?.left.map(({ path, title }) => `${path} ${title}`)).size;
   return (
     <Dialog open={question !== null} onClose={onClose} aria-labelledby="signout-title" maxWidth="sm" fullWidth>
       <DialogTitle id="signout-title" sx={{ fontFamily: CR.font, fontWeight: 600 }}>
-        {asked && `${asked.name} has ${asked.left.length === 1 ? "1 form" : `${asked.left.length} forms`} not saved to Avni`}
+        {asked && `${asked.name} has ${forms === 1 ? "1 form" : `${forms} forms`} not saved to Avni`}
       </DialogTitle>
       <DialogContent>
         <Typography sx={{ fontFamily: CR.font, fontSize: 14, color: CR.textSecondary }}>
@@ -33,7 +35,7 @@ export function SignOutDialog({ question, onSignOut, onClose }: { question: Sign
         </Typography>
         <Box component="ul" sx={{ mt: 1, mb: 0, pl: 2.5, fontFamily: CR.font, fontSize: 14, color: CR.text, "& li": { mb: 0.5 } }}>
           {asked?.left.map(({ title, how, path }) => (
-            <li key={`${path} ${title}`}>
+            <li key={`${path} ${title} ${how}`}>
               {asked.signInEnded ? (
                 title
               ) : (

@@ -10,6 +10,13 @@ import { CR } from "@/theme/tokens";
 import { applyUpdate, uploadingNote, withNewRow, withoutRow, withRowChange, type FieldUpdate } from "./fieldUpdate";
 import { Field, type PlaceOption } from "./fields";
 
+/** What the page offers beside a message in the bar at the foot of the form. */
+interface BarAction {
+  label: string;
+  onClick: () => void;
+  disabled: boolean;
+}
+
 interface Props {
   form: FormDef;
   subject: Subject;
@@ -26,13 +33,15 @@ interface Props {
   readOnly: boolean;
   submitting: boolean;
   error: string | null;
+  /** Beside that error: what helps. */
+  errorAction?: BarAction | null;
   /** Every change, with the form's computed values written in (`view.answers`): the page keeps the draft. */
   onChange: (view: FormView) => void;
   onSubmit: (view: FormView) => void;
   /** Why the form cannot be submitted yet, though its draft is kept. Shown in place of a submit. */
   submitBlocked?: string | null;
   /** Beside that reason: a way to look whether it still holds. */
-  blockedAction?: { label: string; onClick: () => void; disabled: boolean };
+  blockedAction?: BarAction;
   /** No submit button for now: a submitted form offers Update only once an answer is changed. */
   submitHidden?: boolean;
   /** Shown above the sections: something the page works out for this form. */
@@ -42,6 +51,13 @@ interface Props {
   /** How many files are uploading, each time that changes, so the page can hold step changes and leaving. */
   onUploadingChange?: (count: number) => void;
 }
+
+const barButton = (action: BarAction | null | undefined) =>
+  action && (
+    <Button color="inherit" size="small" onClick={action.onClick} disabled={action.disabled} sx={{ whiteSpace: "nowrap" }}>
+      {action.label}
+    </Button>
+  );
 
 const sectionId = (page: PageDef): string => `section-${page.uuid}`;
 const NO_PLACES: PlaceOption[] = [];
@@ -125,6 +141,7 @@ export function AvniForm({
   readOnly,
   submitting,
   error,
+  errorAction,
   onChange,
   onSubmit,
   submitBlocked,
@@ -391,22 +408,12 @@ export function AvniForm({
         }}
       >
         {error && (
-          <Alert severity="error" sx={{ mb: 1.25 }}>
+          <Alert severity="error" sx={{ mb: 1.25 }} action={barButton(errorAction)}>
             {error}
           </Alert>
         )}
         {submitBlocked && (
-          <Alert
-            severity="info"
-            sx={{ mb: 1.25 }}
-            action={
-              blockedAction && (
-                <Button color="inherit" size="small" onClick={blockedAction.onClick} disabled={blockedAction.disabled} sx={{ whiteSpace: "nowrap" }}>
-                  {blockedAction.label}
-                </Button>
-              )
-            }
-          >
+          <Alert severity="info" sx={{ mb: 1.25 }} action={barButton(blockedAction)}>
             {submitBlocked}
           </Alert>
         )}

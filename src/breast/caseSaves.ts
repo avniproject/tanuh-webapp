@@ -5,15 +5,16 @@ import type { EncounterApiResponse } from "@/api/types";
 import { serverNow } from "@/auth/serverClock";
 import { allElements } from "@/forms/engine/formDef";
 import type { FormView } from "@/forms/engine/formState";
+import { asideRows, dropAside, withAside, type Asides } from "./aside";
 import { createAutosave, type AutosaveState, type SaveOutcome, type Saver } from "./autosave";
 import { CLINICIAN_FORM_KEYS, type ClinicianFormKey } from "./breastConcepts";
 import { caseIdOf } from "./breastList";
 import { takeUpCopies } from "./copies";
-import { deleteDraft, loadDraft, markSent, sameAnswers, saveDraft, settleSent, type About, type DraftScope } from "./drafts";
+import { changedAnswers, deleteDraft, loadDraft, markSent, sameAnswers, saveDraft, settleSent, type About, type DraftScope } from "./drafts";
 import type { Sent } from "./lostReply";
 import { submitClinicianForm, wasSubmitted, type SubmitDeps, type SubmitResult } from "./submit";
 import { versionOf } from "./version";
-import { allInAvni, openedView, registryOf, savedView, visitAnswers, withSaved, type WomanCase } from "./womanCase";
+import { allInAvni, openedView, registryOf, savedView, viewOf, visitAnswers, withSaved, type WomanCase } from "./womanCase";
 
 interface Options {
   storage: Storage;
@@ -30,6 +31,8 @@ interface Options {
     state: (form: ClinicianFormKey, state: AutosaveState | null, reason?: string) => void;
     /** The form turned out to be submitted, by a submit whose answer was lost: the case has to be read afresh. */
     arrived: (form: ClinicianFormKey) => void;
+    /** What somebody else's save kept out of Avni and still differs from what is saved (aside.ts). */
+    asides: (asides: Asides) => void;
   };
 }
 
@@ -52,11 +55,22 @@ export interface CaseSaves extends Saver {
   changed: (form: ClinicianFormKey, view: FormView) => { unsaved: boolean; kept: boolean };
   /** Submits a form. Null when the case was read afresh before its turn came: nothing was sent then. */
   submit: (form: ClinicianFormKey, view: FormView, leaving?: "remove" | "keep") => Promise<SubmitResult | null>;
+  /**
+   * Makes the answers set aside changes to the form as it stands now. The form is drawn from this browser's copy then,
+   * so the case is to be read afresh. False when this browser could not keep them: they stay set aside.
+   */
+  putBack: (form: ClinicianFormKey) => boolean;
+  /** Forgets the answers set aside of a form: what is saved stays. */
+  dismiss: (form: ClinicianFormKey) => void;
 }
 
 const isSubmitted = (woman: WomanCase, form: ClinicianFormKey): boolean => wasSubmitted({ formKey: form, existing: woman.submitted[form] });
 
-const about = (woman: WomanCase, form: ClinicianFormKey): About => ({ caseId: caseIdOf(woman.screening), update: isSubmitted(woman, form) });
+const about = (woman: WomanCase, form: ClinicianFormKey, view: FormView): About => ({
+  caseId: caseIdOf(woman.screening),
+  update: isSubmitted(woman, form),
+  changed: changedAnswers(view.kept, openedView(woman, form).kept),
+});
 
 /** The places the form's hospital questions offer. */
 const placeUuids = (woman: WomanCase, form: ClinicianFormKey): Set<string> =>
@@ -72,13 +86,26 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
   let unsure: Partial<Record<ClinicianFormKey, Sent>> = {};
   /** The forms with something that is only here. */
   let unsaved = new Set<ClinicianFormKey>();
+  let asides: Asides = {};
   // Counts the readings of the case. A save begun on an earlier one says nothing of the case as it was read since.
   let reading = 0;
   let forgotten = false;
 
+  const forgetAside = (of: WomanCase, form: ClinicianFormKey) => {
+    dropAside(storage, scope, of.screening.ID, form);
+    asides = { ...asides };
+    delete asides[form];
+    show.asides(asides);
+  };
+
   const update = (next: WomanCase) => {
     woman = next;
     show.woman(next);
+    // Answers stay apart only while they differ from what Avni holds: typed again, say, they are in.
+    for (const form of CLINICIAN_FORM_KEYS) {
+      const aside = asides[form];
+      if (aside && !asideRows(next, form, aside).length) forgetAside(next, form);
+    }
   };
 
   /** This browser keeps a copy of a form for as long as it holds something Avni does not have. `sent`: these answers were just saved. */
@@ -87,7 +114,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     if (only) unsaved.add(form);
     else unsaved.delete(form);
     if (forgotten) return { unsaved: only, kept: false };
-    if (only) return { unsaved: true, kept: saveDraft(storage, scope, of.screening.ID, form, view.kept, versionOf(of.submitted[form]), about(of, form)) };
+    if (only) return { unsaved: true, kept: saveDraft(storage, scope, of.screening.ID, form, view.kept, versionOf(of.submitted[form]), about(of, form, view)) };
     deleteDraft(storage, scope, of.screening.ID, form);
     return { unsaved: false, kept: false };
   };
@@ -124,7 +151,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
         onSending: (sent) => {
           if (!stands()) return;
           unsure[form] = sent;
-          markSent(...copy, basedOn, sent, about(from, form));
+          markSent(...copy, basedOn, sent, about(from, form, view));
         },
         adopt: (visit) => {
           basedOn = versionOf(visit);
@@ -184,8 +211,9 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
   return {
     woman: () => woman,
     opened: (read) => {
-      unsure = takeUpCopies(storage, scope, read);
+      ({ unsure, asides } = takeUpCopies(storage, scope, read));
       unsaved = new Set(CLINICIAN_FORM_KEYS.filter((form) => loadDraft(storage, scope, read.screening.ID, form)));
+      show.asides(asides);
       update(read);
     },
     closed: () => {
@@ -215,6 +243,18 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
       const { result } = await send(woman, form, view, "submit", leaving);
       if (!result.ok) autosave.resume();
       return result;
+    },
+    putBack: (form) => {
+      const aside = asides[form];
+      if (!woman || !aside) return false;
+      const now = loadDraft(storage, scope, woman.screening.ID, form)?.answers ?? openedView(woman, form).kept;
+      const { unsaved: only, kept } = keep(woman, form, viewOf(woman, form, withAside(woman, form, now, aside)), false);
+      if (only && !kept) return false;
+      forgetAside(woman, form);
+      return true;
+    },
+    dismiss: (form) => {
+      if (woman && asides[form]) forgetAside(woman, form);
     },
     flush: autosave.flush,
     idle: autosave.idle,

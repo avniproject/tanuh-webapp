@@ -99,13 +99,13 @@ export function ImagingStatusPill({ status, biopsy }: { status: ImagingStatus; b
   );
 }
 
-/** Beside the status of a submitted form that was changed in this browser and left without Update. */
+/** Beside the status of a form that was changed in this browser, where the change did not get into Avni (breastList.ts, unsent). */
 export function UnsentPill() {
   return (
     <StatusBadge
       tone="caution"
       label="Changes not submitted"
-      tooltip="This submitted form was changed in this browser, and the changes were not submitted. Open the case and press Update."
+      tooltip="This form was changed in this browser, and the changes are not in Avni. Open the case to submit them."
       testId="breast-form-unsent"
       state="unsent"
     />

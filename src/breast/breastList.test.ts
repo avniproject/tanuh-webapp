@@ -65,7 +65,8 @@ const build = (
   c: EncounterApiResponse[] = [],
   drafts = none,
   imaging: EncounterApiResponse[] = [],
-) => buildBreastCases(s, r, c, drafts, imaging);
+  asides?: ReadonlySet<string>,
+) => buildBreastCases(s, r, c, drafts, imaging, asides);
 
 describe("buildBreastCases", () => {
   it("lists a referred woman with her id, age, risk and both forms not started", () => {
@@ -182,15 +183,27 @@ describe("buildBreastCases", () => {
       expect(tileCount(cases, "assessment")).toBe(0);
     });
 
-    it("are not marked once somebody has saved the form again: the page would not bring them back", () => {
-      expect(caseWith("t0")[0].unsent).toEqual([]);
-      expect(tileCount(caseWith("t0"), "drafts")).toBe(0);
+    it("are not said of a form that shows as a draft anyway", () => {
+      expect(build([s], [], [], copies({ [`${s.ID}|assessment`]: null }))[0]).toMatchObject({ assessment: "draft", unsent: [] });
     });
 
-    it("are not a draft of a form that is gone", () => {
+    // SF004: the mark went when a colleague saved the form, as if the changes had gone in.
+    it("stay marked once somebody has saved the form again, a form in progress too: they never reached Avni", () => {
+      expect(caseWith("t0")[0].unsent).toEqual(["assessment"]);
+      const theirs = visit("Breast Cancer Risk Assessment", "w1", 2, { "PS Assessment form status": "Draft" }, { audit: { "Last modified at": "t1" } });
+      const [c] = build([s], [theirs], [], copies({ [`${s.ID}|assessment`]: null }));
+      expect([c.assessment, c.unsent]).toEqual(["draft", ["assessment"]]);
+    });
+
+    it("stay marked while they are set aside in the case, until they are put back or dismissed there", () => {
+      const cases = build([s], [saved], [], copies({}), [], new Set([`${s.ID}|assessment`, `${s.ID}|clinician`]));
+      expect(cases[0].unsent).toEqual(["assessment", "clinician"]);
+      expect(tileCount(cases, "drafts")).toBe(1);
+    });
+
+    it("are not a draft of a form that is gone, but stay marked", () => {
       const cases = build([s], [], [], copies({ [`${s.ID}|assessment`]: "t1" }));
-      expect(cases[0].assessment).toBe("not_started");
-      expect(tileCount(cases, "drafts")).toBe(0);
+      expect([cases[0].assessment, cases[0].unsent]).toEqual(["not_started", ["assessment"]]);
     });
   });
 

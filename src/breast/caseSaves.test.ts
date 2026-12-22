@@ -5,6 +5,7 @@ import type { FormView } from "@/forms/engine/formState";
 import { answered, fakeAvni, lostReply } from "./__fixtures__/fakeAvni";
 import { memoryStorage } from "./__fixtures__/memoryStorage";
 import { coded, given, made, womanWith } from "./__fixtures__/womanCase";
+import { loadAside, type Aside } from "./aside";
 import { AUTOSAVE_DELAY_MS, AUTOSAVE_RETRY_MS } from "./autosave";
 import { BREAST_VISITS, CLINICIAN_FORM_KEYS, type ClinicianFormKey } from "./breastConcepts";
 import { createCaseSaves } from "./caseSaves";
@@ -41,7 +42,7 @@ function open(avni: Avni, storage = memoryStorage(), read = asRead(avni)) {
       line.down = true;
       throw lostReply();
     };
-  const shown = { woman: null as WomanCase | null, states: [] as string[], arrived: [] as string[] };
+  const shown = { woman: null as WomanCase | null, states: [] as string[], arrived: [] as string[], asides: {} as Partial<Record<ClinicianFormKey, Aside>> };
   const invalidate = vi.fn();
   const saves = createCaseSaves({
     storage,
@@ -58,6 +59,7 @@ function open(avni: Avni, storage = memoryStorage(), read = asRead(avni)) {
       woman: (w) => (shown.woman = w),
       state: (form, state, reason) => shown.states.push(`${form}:${state}${reason ? ` (${reason})` : ""}`),
       arrived: (form) => shown.arrived.push(form),
+      asides: (asides) => (shown.asides = asides),
     },
   });
   saves.opened(read);
@@ -71,7 +73,13 @@ function open(avni: Avni, storage = memoryStorage(), read = asRead(avni)) {
   };
   /** Avni takes the next save in, and neither its answer nor anything after it comes through until `line.down` is false. */
   const loseNext = () => void (losing = true);
-  return { saves, shown, storage, line, copy, type, loseNext, invalidate, view: (form: ClinicianFormKey) => views[form]! };
+  /** The page reads the case afresh, and its forms are drawn again. */
+  const reread = () => {
+    saves.closed();
+    CLINICIAN_FORM_KEYS.forEach((form) => delete views[form]);
+    saves.opened(asRead(avni));
+  };
+  return { saves, shown, storage, line, copy, type, loseNext, reread, invalidate, view: (form: ClinicianFormKey) => views[form]! };
 }
 /** The next new visit is on its way until told to land. */
 function landing(avni: Avni) {
@@ -94,7 +102,7 @@ describe("a form in progress", () => {
     const avni = fakeAvni();
     const { saves, shown, copy, type, invalidate } = open(avni);
     expect(type("assessment", height(158))).toEqual({ unsaved: true, kept: true });
-    expect(copy("assessment")).toMatchObject({ answers: height(158), basedOn: null, caseId: "P7BCS001", update: false });
+    expect(copy("assessment")).toMatchObject({ answers: height(158), basedOn: null, caseId: "P7BCS001", update: false, changed: Object.keys(height(158)) });
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
     expect(avni.held.map((v) => v.observations?.["PS Height cm"])).toEqual([158]);
     expect(copy("assessment")).toBeNull();
@@ -336,6 +344,84 @@ describe("a save that does not go in", () => {
     expect(last(shown.states)).toMatch(/^assessment:refused \(Your account is not allowed to save this form/);
     expect(copy("assessment")).toMatchObject({ answers: height(158) });
     expect(copy("assessment")).not.toHaveProperty("sent");
+  });
+});
+
+// SF004: a colleague's save used to drop them without a word.
+describe("answers that somebody else's save kept out of Avni", () => {
+  const byOther = (observations: Record<string, unknown>, on = "2026-12-22T09:00:00.000Z") =>
+    ({ ...draftOf(observations), audit: { "Last modified at": on, "Last modified by": "dr.two" } }) as EncounterApiResponse;
+  /** Weight typed here while a colleague saved the form, and the case read afresh. */
+  const clash = async (theirs: Record<string, unknown> = { "PS Height cm": 170, "PS Weight kg": 80 }) => {
+    const avni = fakeAvni([draftOf({ "PS Height cm": 158 })]);
+    const page = open(avni);
+    avni.held[0] = byOther(theirs);
+    page.type("assessment", weight(60));
+    await page.saves.flush();
+    page.reread();
+    return { avni, ...page };
+  };
+  const waiting = (storage: Storage) => loadAside(storage, scope, "s", "assessment");
+
+  it("are shown once the case is read afresh, with only what was changed here, and are no copy of the form any more", async () => {
+    const { shown, copy, storage } = await clash();
+    expect(shown.asides.assessment).toMatchObject({ answers: weight(60) });
+    expect(waiting(storage)).toEqual(shown.asides.assessment);
+    expect(copy("assessment")).toBeNull();
+  });
+
+  it("are not kept apart when that save says the same", async () => {
+    const { shown, storage } = await clash({ "PS Height cm": 170, "PS Weight kg": 60 });
+    expect([shown.asides, waiting(storage)]).toEqual([{}, null]);
+  });
+
+  it("are not kept apart once Avni has them some other way: typed again, say", async () => {
+    const { saves, shown, storage, type } = await clash();
+    type("assessment", weight(60));
+    expect(Object.keys(shown.asides)).toEqual(["assessment"]);
+    await saves.flush();
+    expect([shown.asides, waiting(storage)]).toEqual([{}, null]);
+  });
+
+  it("are put back as changes to the form as it is now, and go to Avni once it is drawn again", async () => {
+    const { avni, saves, shown, storage, copy, reread, type } = await clash();
+    expect(saves.putBack("assessment")).toBe(true);
+    expect([shown.asides, waiting(storage)]).toEqual([{}, null]);
+    expect(copy("assessment")).toMatchObject({ answers: { ...height(170), ...weight(60) }, basedOn: versionOf(avni.held[0]), changed: Object.keys(weight(60)) });
+    reread();
+    type("assessment", {}); // the form starts from the copy, and says so
+    await saves.flush();
+    expect(avni.held.map((v) => v.observations)).toEqual([expect.objectContaining({ "PS Height cm": 170, "PS Weight kg": 60 })]);
+  });
+
+  it("are put back beside what was typed since", async () => {
+    const { saves, copy, type } = await clash();
+    type("assessment", height(171));
+    saves.putBack("assessment");
+    expect(copy("assessment")).toMatchObject({ answers: { ...height(171), ...weight(60) } });
+  });
+
+  it("stay where they are when this browser cannot take them into the form", async () => {
+    const { saves, shown, storage } = await clash();
+    storage.setItem = () => {
+      throw new Error("full");
+    };
+    expect(saves.putBack("assessment")).toBe(false);
+    expect(Object.keys(shown.asides)).toEqual(["assessment"]);
+  });
+
+  it("are dismissed for good", async () => {
+    const { avni, saves, shown, storage } = await clash();
+    saves.dismiss("assessment");
+    expect(shown.asides).toEqual({});
+    expect(open(avni, storage).shown.asides).toEqual({});
+  });
+
+  it("are left alone by putting back or dismissing another form's", async () => {
+    const { saves, shown } = await clash();
+    saves.dismiss("imaging");
+    saves.putBack("imaging");
+    expect(Object.keys(shown.asides)).toEqual(["assessment"]);
   });
 });
 

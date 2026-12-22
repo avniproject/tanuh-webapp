@@ -15,6 +15,7 @@ import {
   CASE_COMPLETED,
   CASE_OBS,
   CLINICIAN_FORMS,
+  CLINICIAN_FORM_KEYS,
   REVIEW_OBS,
   SCREENING_VIEW_SKIP,
   SELF_EXAM_VIDEO_QUESTION,
@@ -35,6 +36,8 @@ import {
   unsentForms,
   type CaseStep,
 } from "@/breast/caseSteps";
+import { AsideAlert } from "@/breast/AsideAlert";
+import { asideNote, asideRows, type Asides } from "@/breast/aside";
 import { auditEntries, screeningChange } from "@/breast/audit";
 import { AuditLog } from "@/breast/AuditLog";
 import { openCase, type AutosaveState } from "@/breast/autosave";
@@ -149,6 +152,8 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   const [changed, setChanged] = useState<Partial<Record<ClinicianFormKey, { unsaved: boolean; kept: boolean }>>>({});
   const [reload, setReload] = useState(0);
   const [autosaved, setAutosaved] = useState<Partial<Record<ClinicianFormKey, { state: AutosaveState; at: Date; reason?: string }>>>({});
+  // Answers of the user's that somebody else's save kept out of Avni (aside.ts).
+  const [asides, setAsides] = useState<Asides>({});
   // Files still uploading on the open form: until they are in, the step, the page and the case stay put.
   const [uploading, setUploading] = useState(0);
   // A submit that would take something off the case, waiting for the clinician's word (leaving.ts).
@@ -188,6 +193,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
         woman: setWoman,
         state: (formKey, state, reason) => setAutosaved((a) => ({ ...a, [formKey]: state ? { state, at: new Date(), reason } : undefined })),
         arrived: (formKey) => arrived.current(formKey),
+        asides: setAsides,
       },
     }),
   );
@@ -305,7 +311,11 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   const imagingIn = imagingRecorded(imagingObs);
   // Who saved what, and when, is in the audit log at the foot of the page; a step says only where it stands.
   const lineOf = (formKey: ClinicianFormKey): string =>
-    stepLine(formKey, statuses, imagingObs, clinicianObs, { inAvni: !!woman.submitted[formKey], unsent: unsent.includes(formKey) });
+    stepLine(formKey, statuses, imagingObs, clinicianObs, {
+      inAvni: !!woman.submitted[formKey],
+      unsent: unsent.includes(formKey),
+      auto: autosaved[formKey]?.state,
+    });
   const progress = caseProgress(
     { assessment: statusOf("assessment"), imaging: statusOf("imaging"), clinician: statusOf("clinician") },
     imagingObs,
@@ -338,6 +348,17 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
     setError(null);
     setNotice(`${CLINICIAN_FORMS[formKey].title} saved.`);
     reloadCase();
+  };
+
+  const putBack = (formKey: ClinicianFormKey) => {
+    if (!saves.putBack(formKey)) {
+      setNotice("This browser could not take your answers back into the form. Type them in again.", "warning");
+      return;
+    }
+    setError(null);
+    setNotice(`Your answers are back in ${CLINICIAN_FORMS[formKey].title}. Check them, then ${statusOf(formKey) === "submitted" ? "press Update" : "submit it"}.`);
+    reloadCase();
+    setStep(formKey);
   };
 
   // PE-317: completion is the user's own statement that nothing more is expected on the case. It
@@ -520,6 +541,13 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
         readOnly={false}
         submitting={submitting}
         error={error ?? formWarning(saving)}
+        errorAction={
+          error
+            ? asides[formKey] && { label: "See your answers", onClick: () => window.scrollTo({ top: 0, behavior: "smooth" }), disabled: false }
+            : saving.auto?.state === "conflict"
+              ? { label: "Open the saved form", onClick: reloadCase, disabled: held }
+              : null
+        }
         onChange={(view) => noteChange(formKey, view)}
         onUploadingChange={setUploading}
         onSubmit={(view) => void submit(formKey, view)}
@@ -607,6 +635,23 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
           </Alert>
         ))}
       </Card>
+
+      {CLINICIAN_FORM_KEYS.map((formKey) => {
+        const aside = asides[formKey];
+        return (
+          aside && (
+            <AsideAlert
+              key={formKey}
+              title={CLINICIAN_FORMS[formKey].title}
+              note={asideNote(formKey, aside, woman.submitted[formKey], user?.username ?? "")}
+              rows={asideRows(woman, formKey, aside)}
+              disabled={held}
+              onPutBack={() => putBack(formKey)}
+              onDismiss={() => saves.dismiss(formKey)}
+            />
+          )
+        );
+      })}
 
       {notice && (
         <Alert severity={notice.tone} sx={{ mb: 2 }}>
