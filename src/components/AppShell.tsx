@@ -1,5 +1,5 @@
 import { AppBar, Avatar, Box, Button, Stack, Toolbar, Typography } from "@mui/material";
-import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Outlet, matchPath, useLocation, useNavigate } from "react-router-dom";
 import tanuhLogo from "@/assets/logo.png";
 import { useAuth } from "@/auth/authContext";
 import { BREAST_HOME, PROGRAMMES, allocatedProgrammes, oralListPath, programmeOfPath, showsSections } from "@/auth/programmes";
@@ -22,10 +22,10 @@ export function AppShell() {
   const programmes = state.status === "ready" ? allocatedProgrammes(state.user) : [];
   const programmeManager = state.status === "ready" && isProgrammeManager(state.user);
   const active = programmeOfPath(pathname);
-  const breastList = pathname === BREAST_HOME;
+  const breastList = matchPath(BREAST_HOME, pathname) !== null; // as the routes match it: capitals or a slash at the end do not matter
   const user = state.status === "ready" ? state.user : null;
   const scope: DraftScope = { orgId: user?.organisationId, userUuid: user?.userUUID ?? "" };
-  const openBreastCases = useOpenCaseCount(programmes.includes("breast"), scope, pathname);
+  const openBreastCases = useOpenCaseCount(programmes.includes("breast"), scope, pathname, breastList);
   // Each module opens directly; someone with more than one section gets a switch in the header.
   const sections = [
     ...programmes.map((key) => ({
