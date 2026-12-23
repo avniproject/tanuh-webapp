@@ -40,6 +40,7 @@ describe("a comma typed for the decimal point", () => {
 
   it("is settled by a point, or by an empty box", () => {
     expect(typing("95", "95,", "95.")).toBe(false);
+    expect(typing("95", "95.", "95.5", "95.5,")).toBe(false); // the number is right, and the comma went nowhere
     expect(typing("95", "95,", "9", "")).toBe(false);
     expect(typing("95", "95x", "95.5")).toBe(false);
   });

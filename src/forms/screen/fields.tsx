@@ -166,7 +166,9 @@ function NumericField({ element, value, onChange, disabled, id }: FieldProps) {
   const n = typeof value === "number" ? value : null;
   // The box keeps its own text so "12." or a lone "-" can be typed on the way to a number.
   const [typed, setTyped] = useState(n === null ? "" : String(n));
-  const [askPoint, setAskPoint] = useState(false);
+  const [asked, setAsked] = useState(false);
+  // Only of a number typed into this box: when a record is removed, the next one's stands in it.
+  const askPoint = asked && (numberFromText(typed) ?? null) === n;
   const outOfRange =
     n !== null && ((lowAbsolute !== null && n < lowAbsolute) || (highAbsolute !== null && n > highAbsolute));
   return (
@@ -178,7 +180,7 @@ function NumericField({ element, value, onChange, disabled, id }: FieldProps) {
           value={textToShow(typed, n)}
           disabled={disabled}
           onChange={(e) => {
-            setAskPoint(askForPoint(askPoint, e.target.value));
+            setAsked(askForPoint(askPoint, e.target.value));
             const text = acceptTyping(e.target.value);
             if (text === null) return;
             setTyped(text);
