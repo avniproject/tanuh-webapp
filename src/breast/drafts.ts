@@ -92,10 +92,10 @@ export function saveDraft(
   return write(storage, k, { answers, savedAt: new Date().toISOString(), basedOn, sent, ...about });
 }
 
-/** Whether the copy was kept. One that says nothing is not. */
+/** Whether the copy was kept. One that says nothing is not: it has no answer, takes none off the saved form, and nothing of it is on its way. */
 function write(storage: Storage, k: string, draft: Draft): boolean {
   try {
-    if (!hasAnswer(draft.answers) && !draft.sent) {
+    if (!hasAnswer(draft.answers) && !draft.changed?.length && !draft.sent) {
       storage.removeItem(k);
       return false;
     }

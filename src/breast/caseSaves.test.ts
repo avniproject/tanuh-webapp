@@ -98,6 +98,9 @@ function landing(avni: Avni) {
   return () => land();
 }
 const draftOf = (observations: Record<string, unknown>) => made("assessment", "a", "2026-12-02T05:00:00.000Z", { "PS Assessment form status": "Draft", ...observations });
+/** An imaging draft with one answer on it, and that answer taken off. */
+const advised = () => made("imaging", "i", "2026-12-02T05:00:00.000Z", { "PS Imaging form status": "Draft", "PS Biopsy status": "Advised – not yet done" });
+const noBiopsy = given("imaging", "PS Biopsy status", undefined);
 const last = (list: string[]) => list[list.length - 1];
 
 beforeEach(() => void vi.useFakeTimers());
@@ -130,6 +133,21 @@ describe("a form in progress", () => {
     type("assessment", weight(60));
     await sending;
     expect(copy("assessment")).toMatchObject({ answers: { ...height(158), ...weight(60) }, basedOn: versionOf(avni.held[0]) });
+  });
+
+  // A wrong tap that was the form's only answer: taken off without a connection, it was still there at the next visit.
+  it("is kept as well when its only answer was taken off, and goes once there is a connection", async () => {
+    const avni = fakeAvni([advised()]);
+    const offline = open(avni);
+    offline.line.down = true;
+    expect(offline.type("imaging", noBiopsy)).toEqual({ unsaved: true, kept: true });
+    await offline.saves.stop();
+    const { saves, copy, type } = open(avni, offline.storage);
+    expect(copy("imaging")).toMatchObject({ answers: {}, changed: Object.keys(noBiopsy) });
+    type("imaging", {}); // the form starts from the copy, and says so
+    await saves.flush();
+    expect(avni.held.map((v) => v.observations?.["PS Biopsy status"] ?? null)).toEqual([null]);
+    expect(copy("imaging")).toBeNull();
   });
 
   it("leaves no copy when a change is undone", () => {
@@ -580,6 +598,20 @@ describe("answers that somebody else's save kept out of Avni", () => {
     type("assessment", {}); // the form starts from the copy, and says so
     await saves.flush();
     expect(avni.held.map((v) => v.observations)).toEqual([expect.objectContaining({ "PS Height cm": 170, "PS Weight kg": 60 })]);
+  });
+
+  it("are put back also when they take the form's last answer off", async () => {
+    const avni = fakeAvni([advised()]);
+    const { saves, shown, type, reread } = open(avni);
+    avni.held[0] = { ...advised(), audit: byOther({}).audit };
+    type("imaging", noBiopsy);
+    await saves.flush();
+    reread();
+    expect(shown.asides.imaging?.answers).toEqual({ [Object.keys(noBiopsy)[0]]: null });
+    expect(reread("imaging")).toMatchObject({ back: 1, left: 0 });
+    type("imaging", {});
+    await saves.flush();
+    expect(avni.held.map((v) => v.observations?.["PS Biopsy status"] ?? null)).toEqual([null]);
   });
 
   it("are put back beside what was typed since", async () => {

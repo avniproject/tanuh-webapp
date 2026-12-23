@@ -62,6 +62,12 @@ describe("drafts", () => {
     expect(loadDraft(s, me, "scr-1", "assessment")).toBeNull();
   });
 
+  it("keeps one that only takes answers off the saved form", () => {
+    const s = memoryStorage();
+    expect(saveDraft(s, me, "scr-1", "imaging", { c1: undefined }, "2026-12-07T10:00:00.000Z", { changed: ["c1"] })).toBe(true);
+    expect(loadDraft(s, me, "scr-1", "imaging")).toMatchObject({ answers: {}, changed: ["c1"] });
+  });
+
   it("forgets a draft once the form is submitted, and on sign-out only the clinician's own", () => {
     const s = memoryStorage();
     s.setItem("unrelated", "kept");
