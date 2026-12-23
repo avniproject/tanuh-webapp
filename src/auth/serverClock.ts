@@ -26,6 +26,9 @@ export function serverNow(): Date {
   return new Date(Date.now() + offsetMs);
 }
 
+/** The time up to which Avni is asked for changes, which it wants with every list: an hour ahead, so that none is left out. */
+export const changesUpTo = (): string => new Date(serverNow().getTime() + 60 * 60 * 1000).toISOString();
+
 export function resetServerClock(): void {
   offsetMs = 0;
 }

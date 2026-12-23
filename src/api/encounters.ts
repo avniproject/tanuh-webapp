@@ -1,5 +1,6 @@
 import axios from "axios";
 import { http } from "@/auth/httpClient";
+import { changesUpTo } from "@/auth/serverClock";
 import {
   EDGE_AI_VERDICT_CONCEPT,
   ENCOUNTER_ID_CONCEPT,
@@ -60,17 +61,14 @@ interface ListParams {
   // EPOCH (everything). The delta cache passes its watermark here to fetch only
   // rows changed since the last sweep.
   lastModifiedDateTime?: string;
-  // Upper bound of the window (exclusive on the server). Defaults to the padded now below.
+  // Upper bound of the window (exclusive on the server). Defaults to an hour from now by the server's clock.
   now?: string;
   page?: number;
   size?: number;
 }
 
 export async function listEncounters(params: ListParams): Promise<PagedResponse<EncounterApiResponse>> {
-  // `now` is the required upper bound of the server's lastModified window.
-  // Pad it forward so a clinician machine with a slow clock cannot hide
-  // recently-synced encounters.
-  const now = params.now ?? new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const now = params.now ?? changesUpTo();
   const response = await http.get<PagedResponse<EncounterApiResponse>>("/api/encounters", {
     params: {
       lastModifiedDateTime: params.lastModifiedDateTime ?? EPOCH,
@@ -108,7 +106,7 @@ interface ProgramListParams {
 export async function listProgramEncounters(
   params: ProgramListParams,
 ): Promise<PagedResponse<EncounterApiResponse>> {
-  const now = params.now ?? new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const now = params.now ?? changesUpTo();
   const response = await http.get<PagedResponse<EncounterApiResponse>>("/api/programEncounters", {
     params: {
       lastModifiedDateTime: params.lastModifiedDateTime ?? EPOCH,

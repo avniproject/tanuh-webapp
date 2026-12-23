@@ -1,4 +1,5 @@
 import { http } from "@/auth/httpClient";
+import { changesUpTo } from "@/auth/serverClock";
 import { getCatchmentLocations, type CatchmentLocationsResponse } from "./impl";
 
 // The clinician's places. Avni's catchment-locations call returns the places
@@ -34,7 +35,7 @@ let childrenCache: Promise<Map<string, string[]>> | null = null;
 let catchmentCache: Promise<Catchment> | null = null;
 
 async function fetchOrgChildren(): Promise<Map<string, string[]>> {
-  const now = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const now = changesUpTo();
   const children = new Map<string, string[]>();
   // A place added or removed while the pages are read shifts the rows between
   // pages: one can be read twice and another skipped, and a skipped child can
