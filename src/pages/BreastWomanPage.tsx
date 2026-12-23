@@ -155,7 +155,8 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   // What the page is doing with the case, one thing at a time.
   const [busy, setBusy] = useState<"saving" | "checking" | "discarding" | "booking" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNoticeState] = useState<{ text: string; tone: "success" | "warning" } | null>(null);
+  // `list`: the form whose answers listed above it speaks of. It goes with that list.
+  const [notice, setNoticeState] = useState<{ text: string; tone: "success" | "warning"; list?: ClinicianFormKey } | null>(null);
   const setNotice = (text: string | null, tone: "success" | "warning" = "success") => setNoticeState(text ? { text, tone } : null);
   // The forms changed on this page: whether they hold something Avni does not have, and whether this browser keeps that.
   const [changed, setChanged] = useState<Partial<Record<ClinicianFormKey, { unsaved: boolean; kept: boolean }>>>({});
@@ -207,9 +208,15 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
       },
       show: {
         woman: setWoman,
-        state: (formKey, state, reason) => setAutosaved((a) => ({ ...a, [formKey]: state ? { state, at: new Date(), reason } : undefined })),
+        state: (formKey, state, reason) => {
+          setAutosaved((a) => ({ ...a, [formKey]: state ? { state, at: new Date(), reason } : undefined }));
+          if (state === "conflict") setNotice(null); // "Your answers are back" would stand beside those that are not
+        },
         arrived: (formKey) => arrived.current(formKey),
-        asides: setAsides,
+        asides: (listed) => {
+          setAsides(listed);
+          setNoticeState((n) => (n?.list && !listed[n.list] ? null : n));
+        },
       },
     }),
   );
@@ -237,7 +244,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
       .then((w) => {
         if (cancelled) return;
         const became = saves.opened(w);
-        if (became) setNoticeState(putBackNote(became));
+        if (became) setNoticeState({ ...putBackNote(became), list: became.left || became.refused ? became.form : undefined });
         // A case opens where its work stands (caseSteps.ts, openingStep), once per case.
         if (openedOn.current === screeningUuid) return;
         openedOn.current = screeningUuid;
