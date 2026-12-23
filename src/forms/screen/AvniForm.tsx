@@ -34,6 +34,8 @@ interface Props {
   /** The clinician may read the form but not save it. */
   readOnly: boolean;
   submitting: boolean;
+  /** The page is doing something with the case that ends in drawing this form again, so nothing can be changed meanwhile. */
+  held?: boolean;
   error: string | null;
   /** Beside that error: what helps. */
   errorAction?: BarAction | null;
@@ -145,6 +147,7 @@ export function AvniForm({
   savedNote,
   readOnly,
   submitting,
+  held = false,
   error,
   errorAction,
   onChange,
@@ -239,7 +242,7 @@ export function AvniForm({
         element={element}
         value={value}
         status={view.statuses.get(statusKey(element.uuid, row))}
-        disabled={readOnly || submitting}
+        disabled={readOnly || submitting || held}
         places={element.concept.dataType === "Location" ? placesOf(element) : NO_PLACES}
         placesFailed={placesFailed}
         required={attempted && missingKeys.has(statusKey(element.uuid, row))}
@@ -488,7 +491,7 @@ export function AvniForm({
               size="large"
               disableElevation
               onClick={submit}
-              disabled={submitting || !!submitBlocked || uploading > 0}
+              disabled={submitting || held || !!submitBlocked || uploading > 0}
               sx={{ whiteSpace: "nowrap" }}
             >
               {submitting ? "Saving…" : submitLabel}

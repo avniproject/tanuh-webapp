@@ -30,4 +30,10 @@ describe("files on their way to storage", () => {
       go: "Sign out without them",
     });
   });
+
+  // A submitted form is never saved by itself: she waited as asked, and the file still reached nobody.
+  it("need Update as well on a form that was submitted before", () => {
+    expect(uploadsQuestion(1, "leave", true).text).toBe("If you leave now, it is not added to the case. Stay on this page until the upload has finished, then press Update.");
+    expect(uploadsQuestion(3, "leave", true).text).toBe("If you leave now, they are not added to the case. Stay on this page until the uploads have finished, then press Update.");
+  });
 });

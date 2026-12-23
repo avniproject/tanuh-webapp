@@ -26,12 +26,14 @@ import { caseIdOf, placeName, referredForCare, riskClassOf, type FormStatus } fr
 import {
   caseLine,
   caseNotes,
+  checkedNote,
   closingNote,
   earlierNote,
   formStatuses,
   formWarning,
   openingStep,
   outcomeNote,
+  reviewHeld,
   savedNote,
   savedText,
   stepDone,
@@ -48,7 +50,7 @@ import { AuditLog } from "@/breast/AuditLog";
 import { openCase, type AutosaveState } from "@/breast/autosave";
 import { createCaseSaves } from "@/breast/caseSaves";
 import { CompleteDialog } from "@/breast/CompleteDialog";
-import { IMAGING_OBS, caseComplete, caseProgress, diagnosisToCheck, groundTruth, imagingRecorded, pendingItems, pendingNames } from "@/breast/imaging";
+import { IMAGING_OBS, caseComplete, caseProgress, diagnosisToCheck, groundTruth, pendingItems, pendingNames } from "@/breast/imaging";
 import { discardQuestion } from "@/breast/discard";
 import { DiscardDialog } from "@/breast/DiscardDialog";
 import { loadDraft, restorableDraft, type DraftScope } from "@/breast/drafts";
@@ -170,8 +172,8 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   // Whether to ask to mark the case complete, and at which load: the one after a submit or an update, or the one
   // on screen when the header's button is `pressed`. Any later load makes it stale, so it is asked once.
   const [askComplete, setAskComplete] = useState<{ load: number; pressed: boolean } | null>(null);
-  // When imaging results were last looked for under a review that waits for them.
-  const [checkedAt, setCheckedAt] = useState<string | null>(null);
+  // What the last look for imaging results found, under a review that waits for them.
+  const [checked, setChecked] = useState<string | null>(null);
   useEffect(() => {
     if (!uploading) return;
     const hold = (e: BeforeUnloadEvent) => {
@@ -334,7 +336,6 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   const statusOf = (formKey: ClinicianFormKey): FormStatus => statuses[formKey];
   const imagingObs = woman.submitted.imaging?.observations ?? {};
   const clinicianObs = woman.submitted.clinician?.observations ?? {};
-  const imagingIn = imagingRecorded(imagingObs);
   // Who saved what, and when, is in the audit log at the foot of the page; a step says only where it stands.
   const lineOf = (formKey: ClinicianFormKey): string =>
     stepLine(formKey, statuses, imagingObs, clinicianObs, {
@@ -476,7 +477,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
       await saves.flush(); // what this page has of the other forms goes first
       const now = await loadWomanCase(screeningUuid);
       refreshAround((w) => withFresh(w, now, "clinician"));
-      setCheckedAt(new Date().toISOString());
+      setChecked(checkedNote(now.submitted.imaging?.observations ?? {}, new Date()));
     } catch (err) {
       if (err instanceof OutsideArea) reloadCase();
       else setError(signInEnded(err) ? SIGN_IN_ENDED : "The case could not be read again. Check your connection, then try again.");
@@ -565,13 +566,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
             ? { label: status === "draft" ? "Discard draft" : "Discard changes", onClick: () => setToDiscard(formKey), disabled: held }
             : null
         }
-        submitBlocked={
-          formKey === "clinician" && !imagingIn && status !== "submitted"
-            ? `This can be submitted once imaging results are recorded in Imaging & reports, or imaging is marked not performed. Your answers are kept in this browser until then.${
-                checkedAt ? ` No results yet at ${format(new Date(checkedAt), "HH:mm")}.` : ""
-              }`
-            : null
-        }
+        submitBlocked={reviewHeld(saving, imagingObs, checked)}
         blockedAction={{ label: busy === "checking" ? "Checking…" : "Check for results", onClick: () => void checkForResults(), disabled: busy !== null }}
         below={(element, value) =>
           // Once she says yes to the video, it is offered right under that question.
@@ -607,12 +602,13 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
         }
         readOnly={false}
         submitting={busy === "saving"}
+        held={busy === "booking"}
         error={error ?? formWarning(saving)}
         errorAction={
           error
             ? asides[formKey] && { label: "See your answers", onClick: () => window.scrollTo({ top: 0, behavior: "smooth" }), disabled: false }
             : saving.auto?.state === "conflict"
-              ? { label: "Open the saved form", onClick: () => reloadCase(), disabled: held }
+              ? { label: "Open the form again", onClick: () => reloadCase(), disabled: held }
               : null
         }
         onChange={(view) => noteChange(formKey, view)}
@@ -810,7 +806,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
             <ModelPanel woman={woman} />
           </Stack>
           <Stack direction="row" justifyContent="flex-end" sx={{ mt: 3 }}>
-            <PillButton variant="filled" onClick={() => goTo("assessment")}>
+            <PillButton variant="filled" disabled={held} onClick={() => goTo("assessment")}>
               Continue to detailed assessment
             </PillButton>
           </Stack>
@@ -833,6 +829,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
       <UploadingDialog
         files={leaving.state === "blocked" ? uploading : 0}
         doing="leave"
+        update={step !== "responses" && statusOf(step) === "submitted"}
         onStay={() => leaving.reset?.()}
         onGo={() => leaving.proceed?.()}
       />

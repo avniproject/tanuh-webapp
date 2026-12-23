@@ -19,7 +19,7 @@ const title = (caseId: string | null | undefined, form: string): string => `${ca
 
 function howToSave(form: ClinicianFormKey, copy: Draft): string {
   if (copy.update) return "needs Update";
-  return form === "clinician" ? "needs its submit" : "is saved as a draft once it is open and Avni can be reached";
+  return form === "clinician" ? "needs its submit, once imaging results are recorded" : "is saved as a draft once it is open and Avni can be reached";
 }
 
 const scopeOf = (user: MeResponse): DraftScope => ({ orgId: user.organisationId, userUuid: user.userUUID ?? "" });

@@ -79,8 +79,9 @@ export function LeavingNote({ leaving, screeningChange }: { leaving: Leaving; sc
   return (
     <Alert severity="warning">
       {leaving.kind === "results"
-        ? "This form also holds results that its answers hide now. They stay in Avni until you submit or update this form, which asks about them first:"
-        : `Going by ${asItIsNow(screeningChange)}, these saved answers no longer apply. They stay in Avni until you submit or update this form, which asks about them first:`}
+        ? "This form also holds results that its answers hide now. "
+        : `Going by ${asItIsNow(screeningChange)}, these saved answers no longer apply. `}
+      They stay in Avni until this form is next submitted or updated, which asks about them first:
       <List answers={leaving.answers} />
     </Alert>
   );

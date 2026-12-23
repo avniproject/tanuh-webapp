@@ -6,12 +6,14 @@ import type { EarlierCase } from "./breastList";
 import {
   caseLine,
   caseNotes,
+  checkedNote,
   closingNote,
   earlierNote,
   formStatuses,
   formWarning,
   openingStep,
   outcomeNote,
+  reviewHeld,
   savedNote,
   stepDone,
   stepLine,
@@ -144,7 +146,7 @@ describe("caseNotes", () => {
   it("asks what a biopsy result means for a diagnosis that still advises a biopsy", () => {
     const resultIn = { ...recorded, "PS Biopsy status": "Result available", "PS Biopsy result": "4C · high suspicion" };
     const check =
-      "A biopsy result is recorded, and the final diagnosis still advises a biopsy. If the result settles it, change the final diagnosis. If another biopsy is needed, first write this result in the case notes, then set Biopsy status in Imaging & reports to “Advised – not yet done”: the form holds one result at a time.";
+      "A biopsy result is recorded, and the final diagnosis still advises a biopsy. If the result settles it, change the final diagnosis. If another biopsy is needed, first write this result in the case notes. Then, in Imaging & reports, add its report under Additional documents and set Biopsy status to “Advised – not yet done”. The form holds one result at a time, so Update asks to remove this one with its report.";
     expect(caseNotes(resultIn, suspicious)).toEqual([check]);
     expect(caseNotes(resultIn, { ...suspicious, ...closed, "PS Case status": "Open" })).toEqual([
       "This case was marked complete and has been opened again since.",
@@ -299,8 +301,9 @@ describe("stepLine", () => {
   it("says that a form in progress is not being saved", () => {
     const draft = statuses({ assessment: "draft" });
     const at = (auto: "conflict" | "refused" | "retry" | "saved", s = draft) => line("assessment", {}, {}, s, { inAvni: true, unsent: true, auto });
-    expect(at("conflict")).toBe("Not saved: someone else saved this form");
-    expect(at("conflict", statuses({}))).toBe("Not saved: someone else saved this form");
+    // Her own other window may have saved it, or a colleague discarded it: the form's own bar says which.
+    expect(at("conflict")).toBe("Not saved: the form was changed meanwhile");
+    expect(at("conflict", statuses({}))).toBe("Not saved: the form was changed meanwhile");
     expect(at("refused")).toBe("Draft · last changes not saved");
     expect([at("retry"), at("saved")]).toEqual(["Draft", "Draft"]);
   });
@@ -328,12 +331,13 @@ describe("where a form says its answers are", () => {
     const lost = { unsaved: true, kept: false };
     expect(note({ changed: lost, auto: { state: "waiting", at } })).toBe("Not saved yet");
     expect(note({ changed: lost, auto: { state: "retry", at } })).toBe("Not saved to Avni yet, trying again soon");
+    expect(note({ copy, changed: typed, auto: { state: "conflict", at } })).toBe("Not saved to Avni: the form was changed meanwhile");
   });
 
   // PE-414: a review that went to Avni half-way read as a finished visit on phones.
-  it("says a clinician review waits in this browser for its submit", () => {
-    expect(note({ form: "clinician", copy })).toBe("Kept in this browser until you submit · last change 21 Dec 2026, 09:05");
-    expect(note({ form: "clinician", copy, changed: typed })).toBe("Kept in this browser until you submit");
+  it("says a clinician review waits in this browser for its submit, and that signing out ends that too", () => {
+    expect(note({ form: "clinician", copy })).toBe("Kept in this browser until you submit or sign out · last change 21 Dec 2026, 09:05");
+    expect(note({ form: "clinician", copy, changed: typed })).toBe("Kept in this browser until you submit or sign out");
     // One saved as a draft by the build before this.
     expect(note({ form: "clinician", savedOn: "2026-12-20T08:00:00" })).toBe("Draft in Avni · last saved 20 Dec 2026, 08:00");
   });
@@ -349,17 +353,22 @@ describe("what a form warns of", () => {
   const at = new Date("2026-12-22T14:05:00");
   const typed = { unsaved: true, kept: true };
 
-  it("is why an automatic save was refused, or that somebody else saved the form", () => {
+  it("is why an automatic save was refused, or what became of the form meanwhile", () => {
     expect(formWarning({ form: "imaging", status: "draft", auto: { state: "refused", at, reason: "Your account is not allowed to save this form." }, changed: typed })).toBe(
       "Your account is not allowed to save this form.",
     );
-    const conflict = (changed: typeof typed) => formWarning({ form: "imaging", status: "draft", auto: { state: "conflict", at, reason: "This form was saved by dr.two." }, changed });
-    expect(conflict(typed)).toBe(
-      "Someone else saved this form while you were working on it, so your answers are no longer being saved. Open the saved form: your answers are then listed beside it, and you can put them back.",
+    const conflict = (reason: string | undefined, changed = typed) => formWarning({ form: "imaging", status: "draft", auto: { state: "conflict", at, reason }, changed });
+    const again = "Open the form again: your answers are then listed above it, and you can put them back.";
+    expect(conflict("This form was saved by dr.two")).toBe(`This form was saved by dr.two while you were working on it, so your answers are no longer being saved. ${again}`);
+    expect(conflict("This form was saved by dr.two", { unsaved: true, kept: false })).toBe(
+      "This form was saved by dr.two while you were working on it, so your answers are no longer being saved, and this browser could not keep them. Note what you need before you open the form again.",
     );
-    expect(conflict({ unsaved: true, kept: false })).toBe(
-      "Someone else saved this form while you were working on it, so your answers are no longer being saved, and this browser could not keep them. Note what you need before you open the saved form.",
+    // It said "Someone else saved this form" here as well, and she would look for a colleague who did nothing.
+    expect(conflict("This form was saved under your own login, in another window or on another computer,")).toBe(
+      `This form was saved under your own login, in another window or on another computer, while you were working on it, so your answers are no longer being saved. ${again}`,
     );
+    expect(conflict("This form was discarded or deleted")).toBe(`This form was discarded or deleted while you were working on it, so your answers are no longer being saved. ${again}`);
+    expect(conflict(undefined)).toBe(`This form was changed while you were working on it, so your answers are no longer being saved. ${again}`);
   });
 
   it("is nothing while saves go in, or go again by themselves", () => {
@@ -375,6 +384,52 @@ describe("what a form warns of", () => {
     expect(formWarning({ form: "clinician", status: "not_started", auto: undefined, changed: lost })).toBe(text);
     expect(formWarning({ form: "imaging", status: "submitted", auto: undefined, changed: lost })).toBe(text);
     expect(formWarning({ form: "imaging", status: "submitted", auto: undefined, changed: { unsaved: false, kept: false } })).toBeNull();
+  });
+});
+
+// 23 Dec 2026: the page said "No results yet" with a BI-RADS 5 in and only the ultrasound still to come.
+describe("what looking for imaging results found", () => {
+  const at = new Date("2026-12-22T14:05:00");
+  const both = { "PS Imaging performed": "Mammogram and ultrasound" };
+
+  it("is that there are none yet", () => {
+    expect(checkedNote({}, at)).toBe("No results yet at 14:05.");
+    expect(checkedNote(both, at)).toBe("No results yet at 14:05.");
+  });
+
+  it("is which are in and which are missing, once there are some", () => {
+    expect(checkedNote({ ...both, "PS Mammogram BI-RADS": "BI-RADS 5", "PS Breast density": "C" }, at)).toBe(
+      "Checked at 14:05: Mammogram BI-RADS and Breast density are in. Still missing: Ultrasound BI-RADS.",
+    );
+    expect(checkedNote({ ...both, "PS Mammogram BI-RADS": "BI-RADS 5" }, at)).toBe(
+      "Checked at 14:05: Mammogram BI-RADS is in. Still missing: Breast density, Ultrasound BI-RADS.",
+    );
+  });
+
+  it("is nothing to add once all are in, or none are due", () => {
+    expect(checkedNote(recorded, at)).toBeNull();
+    expect(checkedNote({ "PS Imaging performed": "Not performed" }, at)).toBeNull();
+  });
+});
+
+describe("why a review cannot be submitted yet", () => {
+  const held = (more: Partial<Parameters<typeof reviewHeld>[0]> = {}, imaging: Record<string, unknown> = {}, checked: string | null = null) =>
+    reviewHeld({ form: "clinician", status: "not_started", changed: undefined, ...more }, imaging, checked);
+  const waits = "This can be submitted once imaging results are recorded in Imaging & reports, or imaging is marked not performed.";
+
+  it("is the imaging results it is made on, and says how long this browser keeps it", () => {
+    expect(held()).toBe(`${waits} Your answers are kept in this browser until then, or until you sign out.`);
+    expect(held({ status: "draft" }, {}, "No results yet at 14:05.")).toBe(`${waits} Your answers are kept in this browser until then, or until you sign out. No results yet at 14:05.`);
+  });
+
+  it("does not say that this browser keeps what it could not keep", () => {
+    expect(held({ changed: { unsaved: true, kept: false } })).toBe(waits);
+  });
+
+  it("is nothing once they are in, for a review submitted before, and for the other forms", () => {
+    expect(held({}, recorded)).toBeNull();
+    expect(held({ status: "submitted" })).toBeNull();
+    expect(held({ form: "imaging" })).toBeNull();
   });
 });
 

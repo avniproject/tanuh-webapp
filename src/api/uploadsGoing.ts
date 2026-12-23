@@ -13,12 +13,15 @@ export async function counted<T>(upload: () => Promise<T>): Promise<T> {
   }
 }
 
-/** What is asked when somebody leaves, or signs out, while files upload (UploadingDialog.tsx). */
-export function uploadsQuestion(files: number, doing: "leave" | "sign out"): { title: string; text: string; go: string } {
+/**
+ * What is asked when somebody leaves, or signs out, while files upload (UploadingDialog.tsx). `update`: they go on a form
+ * that was submitted before, which nothing saves by itself.
+ */
+export function uploadsQuestion(files: number, doing: "leave" | "sign out", update = false): { title: string; text: string; go: string } {
   const one = files === 1;
   return {
     title: one ? "A file is still uploading" : `${files} files are still uploading`,
-    text: `If you ${doing} now, ${one ? "it is" : "they are"} not added to the case. Stay on this page until ${one ? "the upload has" : "the uploads have"} finished.`,
+    text: `If you ${doing} now, ${one ? "it is" : "they are"} not added to the case. Stay on this page until ${one ? "the upload has" : "the uploads have"} finished${update ? ", then press Update" : ""}.`,
     go: `${doing === "leave" ? "Leave" : "Sign out"} without ${one ? "it" : "them"}`,
   };
 }

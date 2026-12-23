@@ -52,9 +52,12 @@ function answer(obs: Observations, name: string): string | null {
 const hadMammogram = (performed: string | null): boolean => /mammogram/i.test(performed ?? "");
 const hadUltrasound = (performed: string | null): boolean => /ultrasound/i.test(performed ?? "");
 
-const mammogramRecorded = (obs: Observations): boolean =>
-  !!answer(obs, IMAGING_OBS.mammogramBirads) && !!answer(obs, IMAGING_OBS.density);
-const ultrasoundRecorded = (obs: Observations): boolean => !!answer(obs, IMAGING_OBS.ultrasoundBirads);
+/** The results each test has to bring. */
+const MAMMOGRAM_RESULTS: readonly string[] = [IMAGING_OBS.mammogramBirads, IMAGING_OBS.density];
+const ULTRASOUND_RESULTS: readonly string[] = [IMAGING_OBS.ultrasoundBirads];
+
+const mammogramRecorded = (obs: Observations): boolean => MAMMOGRAM_RESULTS.every((name) => answer(obs, name));
+const ultrasoundRecorded = (obs: Observations): boolean => ULTRASOUND_RESULTS.every((name) => answer(obs, name));
 
 /**
  * Whether the imaging results the clinician assessment waits for are in: every test that was
@@ -66,6 +69,13 @@ export function imagingRecorded(obs: Observations): boolean {
   if (!performed) return false;
   if (performed === IMAGING_PERFORMED.none) return true;
   return (!hadMammogram(performed) || mammogramRecorded(obs)) && (!hadUltrasound(performed) || ultrasoundRecorded(obs));
+}
+
+/** Of the results that the tests performed have to bring, those that are in and those still missing. */
+export function imagingResults(obs: Observations): { recorded: string[]; missing: string[] } {
+  const performed = answer(obs, IMAGING_OBS.performed);
+  const due = [...(hadMammogram(performed) ? MAMMOGRAM_RESULTS : []), ...(hadUltrasound(performed) ? ULTRASOUND_RESULTS : [])];
+  return { recorded: due.filter((name) => answer(obs, name)), missing: due.filter((name) => !answer(obs, name)) };
 }
 
 /** Whether any test that was performed has its BI-RADS: there is something to look at, though more may be to come. */

@@ -8,18 +8,21 @@ import { CR } from "@/theme/tokens";
 export function UploadingDialog({
   files,
   doing,
+  update,
   onStay,
   onGo,
 }: {
   files: number;
   doing: "leave" | "sign out";
+  /** The files go on a form that was submitted before. */
+  update?: boolean;
   onStay: () => void;
   onGo: () => void;
 }) {
   // The words stay as they were while the dialog fades out.
   const last = useRef(files);
   if (files) last.current = files;
-  const { title, text, go } = uploadsQuestion(last.current, doing);
+  const { title, text, go } = uploadsQuestion(last.current, doing, update);
   return (
     <Dialog open={files > 0} onClose={onStay} aria-labelledby="uploading-title" maxWidth="xs" fullWidth>
       <DialogTitle id="uploading-title" sx={{ fontFamily: CR.font, fontWeight: 600 }}>

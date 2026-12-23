@@ -15,6 +15,7 @@ import {
   caseComplete,
   diagnosisToCheck,
   imagingRecorded,
+  imagingResults,
   recallAdvised,
   type GroundTruth,
   type Observations,
@@ -57,7 +58,7 @@ export function stepLine(
   review: Observations,
   { inAvni, unsent, auto }: { inAvni: boolean; unsent: boolean; auto?: AutosaveState },
 ): string {
-  if (auto === "conflict") return "Not saved: someone else saved this form";
+  if (auto === "conflict") return "Not saved: the form was changed meanwhile";
   if (statuses[step] === "not_started") return step === "clinician" && !imagingRecorded(imaging) ? "After imaging results" : "Not started";
   if (statuses[step] === "draft") return !inAvni ? "Draft · in this browser" : auto === "refused" ? "Draft · last changes not saved" : "Draft";
   const parts = ["Submitted"];
@@ -123,7 +124,7 @@ export function caseNotes(imaging: Observations, review: Observations): string[]
   }
   if (toCheck) {
     notes.push(
-      "A biopsy result is recorded, and the final diagnosis still advises a biopsy. If the result settles it, change the final diagnosis. If another biopsy is needed, first write this result in the case notes, then set Biopsy status in Imaging & reports to “Advised – not yet done”: the form holds one result at a time.",
+      "A biopsy result is recorded, and the final diagnosis still advises a biopsy. If the result settles it, change the final diagnosis. If another biopsy is needed, first write this result in the case notes. Then, in Imaging & reports, add its report under Additional documents and set Biopsy status to “Advised – not yet done”. The form holds one result at a time, so Update asks to remove this one with its report.",
     );
   }
   if (recall) notes.push("The final diagnosis advises a recall. The case stays open until the final diagnosis is changed.");
@@ -189,7 +190,7 @@ export function savedNote({ form, status, auto, changed, copy, savedOn }: Saving
     if (!copy) return "Submitted";
     return found ? `Submitted · unsaved changes from ${found} restored` : "Submitted · unsaved changes kept in this browser until you sign out";
   }
-  if (form === "clinician" && copy) return `Kept in this browser until you submit${found ? ` · last change ${found}` : ""}`;
+  if (form === "clinician" && copy) return `Kept in this browser until you submit or sign out${found ? ` · last change ${found}` : ""}`;
   const here = copy ? " · kept in this browser" : "";
   switch (auto?.state) {
     case "waiting":
@@ -203,7 +204,7 @@ export function savedNote({ form, status, auto, changed, copy, savedOn }: Saving
     case "refused":
       return `Not saved to Avni${here}`;
     case "conflict":
-      return "Not saved to Avni: someone else saved this form";
+      return "Not saved to Avni: the form was changed meanwhile";
   }
   if (copy) return `Kept in this browser, not in Avni yet${found ? ` · last change ${found}` : ""}`;
   return savedOn ? `Draft in Avni · last saved ${when(savedOn)}` : null;
@@ -212,13 +213,36 @@ export function savedNote({ form, status, auto, changed, copy, savedOn }: Saving
 /** What has to be said about a form's answers beside that note, or null: that they are not being saved, and why. */
 export function formWarning({ form, status, auto, changed }: Saving): string | null {
   if (auto?.state === "conflict") {
-    const why = "Someone else saved this form while you were working on it, so your answers are no longer being saved";
+    // The reason says who saved it, that it was her own other window, or that it was discarded (submit.ts).
+    const why = `${auto.reason ?? "This form was changed"} while you were working on it, so your answers are no longer being saved`;
     return changed?.kept === false
-      ? `${why}, and this browser could not keep them. Note what you need before you open the saved form.`
-      : `${why}. Open the saved form: your answers are then listed beside it, and you can put them back.`;
+      ? `${why}, and this browser could not keep them. Note what you need before you open the form again.`
+      : `${why}. Open the form again: your answers are then listed above it, and you can put them back.`;
   }
   if (auto?.state === "refused") return auto.reason ?? null;
   const goesByItself = status !== "submitted" && form !== "clinician";
   if (goesByItself || !changed?.unsaved || changed.kept) return null;
   return "This browser could not keep your answers. Submit or update the form before you leave this step, or they are lost.";
+}
+
+/** What looking again for imaging results found, under a review that waits for them, or null when none is missing. */
+export function checkedNote(imaging: Observations, at: Date): string | null {
+  if (imagingRecorded(imaging)) return null;
+  const { recorded, missing } = imagingResults(imaging);
+  const time = format(at, "HH:mm");
+  if (!recorded.length) return `No results yet at ${time}.`;
+  const named = (names: string[], between: string) => names.map((name) => name.replace(/^PS /, "")).join(between);
+  return `Checked at ${time}: ${named(recorded, " and ")} ${recorded.length === 1 ? "is" : "are"} in. Still missing: ${named(missing, ", ")}.`;
+}
+
+/** Why a clinician review cannot be submitted yet, or null. `checked`: what the last look for results found (checkedNote). */
+export function reviewHeld({ form, status, changed }: Pick<Saving, "form" | "status" | "changed">, imaging: Observations, checked: string | null): string | null {
+  if (form !== "clinician" || status === "submitted" || imagingRecorded(imaging)) return null;
+  return [
+    "This can be submitted once imaging results are recorded in Imaging & reports, or imaging is marked not performed.",
+    changed?.kept === false ? null : "Your answers are kept in this browser until then, or until you sign out.",
+    checked,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }

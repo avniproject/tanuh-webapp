@@ -29,7 +29,8 @@ describe("what signing out would delete", () => {
     expect(unsentWork(local, memoryStorage(), both)).toEqual([
       { title: "Case P1BCS001 · Imaging & reports", how: "is saved as a draft once it is open and Avni can be reached", path: subject("s1") },
       { title: "Case P2BCS001 · Detailed assessment", how: "needs Update", path: subject("s2") },
-      { title: "Case P3BCS001 · Clinician review", how: "needs its submit", path: subject("s3") },
+      // Submit is held until then, so "needs its submit" alone sent her to a button she could not press.
+      { title: "Case P3BCS001 · Clinician review", how: "needs its submit, once imaging results are recorded", path: subject("s3") },
     ]);
   });
 

@@ -8,6 +8,7 @@ import {
   groundTruth,
   imagingChanges,
   imagingRecorded,
+  imagingResults,
   nextPending,
   pendingItems,
   pendingNames,
@@ -71,6 +72,18 @@ describe("imagingRecorded", () => {
 
   it("does not wait for a biopsy", () => {
     expect(imagingRecorded(mammogram({ "PS Biopsy status": "Done – result awaited" }))).toBe(true);
+  });
+});
+
+describe("imagingResults", () => {
+  it("sorts the results the tests performed have to bring into those that are in and those still missing", () => {
+    const both = mammogram({ "PS Imaging performed": "Mammogram and ultrasound", "PS Breast density": "" });
+    expect(imagingResults(both)).toEqual({ recorded: ["PS Mammogram BI-RADS"], missing: ["PS Breast density", "PS Ultrasound BI-RADS"] });
+  });
+
+  it("leaves out a result that a draft still holds of a test no longer named", () => {
+    expect(imagingResults(mammogram({ "PS Imaging performed": "Ultrasound" }))).toEqual({ recorded: [], missing: ["PS Ultrasound BI-RADS"] });
+    expect(imagingResults({ "PS Mammogram BI-RADS": "BI-RADS 2" })).toEqual({ recorded: [], missing: [] });
   });
 });
 
