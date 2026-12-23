@@ -82,6 +82,25 @@ describe("a case at a site that lacks one of the four visits", () => {
     await expect(loadWomanCase("first")).rejects.toThrow('"Breast Imaging and Reports" is not set up in Avni for this organisation. Ask your administrator to add it.');
     clearEncounterCacheScope();
   });
+
+  // 23 Dec 2026: "Try again" went on saying that it was missing until the page was reloaded.
+  it("is opened at the next try once the visit was added", async () => {
+    clearEncounterCacheScope();
+    bindEncounterCacheScope({ organisationId: 1187, userUUID: "staging-user-2" } as MeResponse);
+    const all = server.types;
+    server.types = all.filter((name) => name !== BREAST_VISITS.imaging.name);
+    server.visits = [visit("screening", "first", "11-01", referred("P1BCS001"))];
+    server.forms = new Map<string, unknown>([
+      [BREAST_VISITS.screening.formUuid, screeningForm],
+      [BREAST_VISITS.assessment.formUuid, assessmentForm],
+      [BREAST_VISITS.imaging.formUuid, imagingForm],
+      [BREAST_VISITS.clinician.formUuid, clinicianForm],
+    ]);
+    await expect(loadWomanCase("first")).rejects.toThrow("not set up in Avni");
+    server.types = all;
+    expect((await loadWomanCase("first")).screening.ID).toBe("first");
+    clearEncounterCacheScope();
+  });
 });
 
 describe("a case of a woman who was screened and referred again", () => {

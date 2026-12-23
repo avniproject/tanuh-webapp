@@ -100,12 +100,13 @@ export class OutsideArea extends Error {}
 export async function loadWomanCase(screeningUuid: string): Promise<WomanCase> {
   // Her area is read with the screening and before anything else of the woman's. If it cannot be
   // read the load fails, as the list's does, so that nothing outside it is shown by mistake.
-  const [screening, catchment, types] = await Promise.all([getEncounter(screeningUuid), getCatchmentLocations(), visitTypes()]);
+  const needed = KEYS.map((k) => BREAST_VISITS[k].name);
+  const [screening, catchment, types] = await Promise.all([getEncounter(screeningUuid), getCatchmentLocations(), visitTypes(needed)]);
   if (screening["Encounter type"] !== BREAST_VISITS.screening.name) {
     throw new Error("This is not a Breast Cancer Screening.");
   }
   if (!referredInArea(screening.observations, catchment.nodes)) throw new OutsideArea();
-  const missing = KEYS.map((k) => BREAST_VISITS[k].name).filter((name) => !types.has(name));
+  const missing = needed.filter((name) => !types.has(name));
   if (missing.length) {
     throw new Error(
       `${missing.map((name) => `"${name}"`).join(" and ")} ${missing.length === 1 ? "is" : "are"} not set up in Avni for this organisation. Ask your administrator to add ${missing.length === 1 ? "it" : "them"}.`,
