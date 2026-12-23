@@ -183,8 +183,10 @@ function leftOut(input: SubmitInput): (e: ElementDef) => boolean {
   const { form, view, saved } = input;
   if (input.mode === "draft") {
     const results = hiddenResults(form, view);
-    const unchanged = unchangedFrom(input, (saved ?? input.loaded).answers);
-    return (e) => unchanged(e) || results.includes(e);
+    const [shown, held] = [(saved ?? input.loaded).answers, saved?.kept ?? {}].map((read) => unchangedFrom(input, read));
+    // An answer whose question the saved form hides is in Avni as well, and shown here again it can be cleared.
+    const shownAgain = (e: ElementDef) => !!saved && !isVisible(saved.statuses, e) && isVisible(view.statuses, e);
+    return (e) => (shownAgain(e) ? held(e) : shown(e)) || results.includes(e);
   }
   const kept = input.leaving === "keep" ? closedQuestions(form, view, saved) : [];
   return (e) => kept.includes(e);

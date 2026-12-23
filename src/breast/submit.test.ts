@@ -861,6 +861,20 @@ describe("answers a save would take off the case", () => {
     expect(buildSubmission(draft).body.observations).toEqual({ "PS Left CC mammogram DICOM": null });
   });
 
+  // 23 Dec 2026: cleared in the same go, such an answer stayed in Avni while the page said the draft was saved.
+  it("go as well when the draft had hidden them and she cleared one after showing them again; the others are not named", () => {
+    const saved = read({ ...mammogram, ...status, ...coded("PS Imaging performed", "Ultrasound") });
+    const view = read({ ...saved.kept, ...coded("PS Imaging performed", "Mammogram"), [by("PS Mammogram BI-RADS").concept.uuid]: undefined });
+    const hadUltrasound = existing("Draft");
+    hadUltrasound.observations = { ...hadUltrasound.observations, "PS Imaging performed": "Ultrasound" };
+    const draft = input({ mode: "draft", formKey: "imaging", form: imagingForm, view, saved, loaded: { answers: saved.kept, unmapped: new Set() }, existing: hadUltrasound });
+    expect(buildSubmission(draft).body.observations).toEqual({
+      "PS Imaging performed": "Mammogram",
+      "PS Mammogram BI-RADS": null,
+      "PS Ground truth outcome": null,
+    });
+  });
+
   describe("because the screening was corrected", () => {
     const [riskForm, screeningForm] = [riskJson, screeningJson].map((json) => parseForm(json));
     const named = (of: FormDef, name: string) => allElements(of).find((e) => e.concept.name === name)!;
