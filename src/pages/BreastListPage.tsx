@@ -156,8 +156,9 @@ export function BreastListPage() {
     { key: null, label: ALL_TILE[tab], count: inView.length },
     ...TILES[tab].map((t) => ({ ...t, count: tileCount(inView, t.key, hospital) })),
   ];
-  // A refresh can shorten the list below the page she is on.
+  // A refresh can shorten the list below the page she is on. She is on the last one then, and stays there when it grows again.
   const page = Math.min(chosenPage, Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1));
+  if (data && pageOf === narrowed && page !== chosenPage) setPage(page);
   const shown = rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
   const open = (c: BreastCase) => navigate(breastSubjectPath(c.screeningUuid));
 
