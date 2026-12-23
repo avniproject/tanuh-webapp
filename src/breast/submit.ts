@@ -405,10 +405,6 @@ async function endOf(sent: Sent, { said, reply, lost, before, me, readAgain }: E
   return now && mine ? { saved: now } : { failure: changedByAnother(now, me) };
 }
 
-/** Whether Avni still holds a submit it answered: what the submit said is on the form, whatever else a colleague has added. */
-const stillIn = (now: EncounterApiResponse, formKey: ClinicianFormKey, said: Observations, reply: EncounterApiResponse | null): boolean =>
-  savedStatus(now, FORM_STATUS_OBS[formKey]) === "submitted" && stillHolds(answersOf(now), said, answersOf(reply));
-
 /** How long that is waited for. Avni writes a visit in well under a second. */
 const SAME_MOMENT_MS = 1500;
 export const settled = (): Promise<void> => new Promise((done) => setTimeout(done, SAME_MOMENT_MS));
@@ -529,9 +525,10 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
         }
         draft = end.saved;
       } else {
-        // When Avni cannot be asked, or does not list a form that was not there before, its answer to the submit stands.
+        // A submit stands when all it said is on the form, that it was submitted among it, whatever else a colleague has
+        // added. When Avni cannot be asked, or does not list a form that was not there before, its answer to the submit stands.
         const now = await readAgain().catch(() => undefined);
-        const undone = now ? !stillIn(now, formKey, said, reply) : now === null && !!current;
+        const undone = now ? !stillHolds(answersOf(now), said, answersOf(reply)) : now === null && !!current;
         if (undone) return changedByAnother(now ?? null, me, true);
       }
     }

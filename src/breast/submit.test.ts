@@ -407,8 +407,10 @@ describe("drafts kept in Avni", () => {
   // 23 Dec 2026: the page said "saved" and the form read "Not started" after it.
   it("does not count as saved when the form was discarded or deleted while the submit was on its way", async () => {
     const before = enc({ ID: "f", "External ID": "breast-clinician-scr-1", "Encounter date time": "2026-11-22T00:00:00.000Z", observations: { "PS Clinician form status": "Draft" } });
-    for (const gone of [{ "External ID": "discarded-f" }, { Voided: true }]) {
+    const ways = [{ "External ID": "discarded-f" }, { Voided: true }].flatMap((gone) => [false, true].map((cutOff) => ({ gone, cutOff })));
+    for (const { gone, cutOff } of ways) {
       const { held, deps: d } = avni(before);
+      if (cutOff) d.settled = vi.fn(async () => void vi.mocked(d.visitsNow).mockRejectedValue(lost())); // its answer says it all the same
       const patch = d.patch;
       d.patch = vi.fn((uuid, body) => {
         held[0] = { ...held[0], ...gone };
@@ -1168,6 +1170,11 @@ describe("somebody else's save, written by Avni at the same moment", () => {
   it("that left the form a draft is said as well when it came from another window under the same login", async () => {
     const { result } = await overlapped({}, { observations: { [diagnosis]: "Benign" } }, { undoes: true, by: "dr.one" });
     expect(result).toMatchObject({ ok: false, stale: true, why: expect.stringContaining("saved under your own login") });
+  });
+
+  it("that only made it a draft again is said, with every answer still there", async () => {
+    const { result } = await overlapped({}, { observations: { "PS Clinician form status": "Draft" } });
+    expect(result).toMatchObject({ ok: false, stale: true, why: "This form was saved by dr.two" });
   });
 
   it("that gave one of the questions another answer is said, under the same login too", async () => {

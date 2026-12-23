@@ -10,7 +10,7 @@ import { loadAside, type Aside } from "./asideStore";
 import { AUTOSAVE_DELAY_MS, AUTOSAVE_RETRY_MS } from "./autosave";
 import { BREAST_VISITS, CLINICIAN_FORM_KEYS, isDiscarded, type ClinicianFormKey } from "./breastConcepts";
 import { createCaseSaves } from "./caseSaves";
-import { loadDraft, type DraftScope } from "./drafts";
+import { deleteDraft, loadDraft, type DraftScope } from "./drafts";
 import { versionOf } from "./version";
 import { openedView, viewOf, withSaved, type WomanCase } from "./womanCase";
 
@@ -275,9 +275,44 @@ describe("a save whose answer was lost", () => {
     expect(avni.held.map((v) => v.observations)).toEqual([expect.objectContaining({ "PS Height cm": 158, "PS Weight kg": 60 })]);
   });
 
+  // Another window of the same user writes over that copy, or deletes it. Only a note that was found there can have been its.
+  describe("is still known to the page that sent it once the copy that says so is gone", () => {
+    const goesAgain = async ({ saves, shown, storage, line }: ReturnType<typeof open>) => {
+      expect(last(shown.states)).toBe("assessment:retry");
+      deleteDraft(storage, scope, "s", "assessment");
+      line.down = false;
+      await saves.flush();
+      return last(shown.states);
+    };
+
+    it("when it was the page's first", async () => {
+      const page = open(fakeAvni());
+      page.type("assessment", height(158));
+      page.loseNext();
+      await page.saves.flush();
+      expect(await goesAgain(page)).toBe("assessment:saved");
+    });
+
+    it("when it was built on one that was found in the copy", async () => {
+      const avni = fakeAvni([draftOf({ "PS Height cm": 150 })]);
+      const readEarlier = asRead(avni);
+      const before = open(avni);
+      before.type("assessment", height(158));
+      before.loseNext();
+      await before.saves.flush();
+      before.saves.forget();
+      const page = open(avni, before.storage, readEarlier);
+      page.type("assessment", weight(60));
+      page.loseNext();
+      await page.saves.flush();
+      expect(await goesAgain(page)).toBe("assessment:saved");
+    });
+  });
+
   // 23 Dec 2026, in the random runs: a page opened while the save was out took it for its own, and blanked what it had saved.
   describe("only seemed lost to a second window of the same user, opened while it was on its way", () => {
-    async function secondWindow() {
+    /** `begun`: the user comes to the form there while the save is still out, and has its answers from the copy. */
+    async function secondWindow(begun = false) {
       const avni = fakeAvni();
       const [first, land] = [open(avni), landing(avni)];
       first.type("assessment", height(158));
@@ -285,27 +320,32 @@ describe("a save whose answer was lost", () => {
       await vi.advanceTimersByTimeAsync(0);
       const second = open(avni, first.storage);
       expect(second.copy("assessment")?.sent).toBeTruthy();
+      if (begun) second.type("assessment", weight(60));
       land();
       await saving;
-      // It comes to the form only now. The copy the first window had is gone, so the form is empty there.
-      second.type("assessment", weight(60));
+      // Otherwise it comes to the form only now. The copy the first window had is gone, so the form is empty there.
+      if (!begun) second.type("assessment", weight(60));
       return { avni, second };
     }
     const held = (avni: Avni) => avni.held.map((v) => [v["External ID"], v.observations?.["PS Height cm"], v.observations?.["PS Weight kg"]]);
 
     it("is not written over, by an automatic save or a submit", async () => {
-      const [drafts, submits] = [await secondWindow(), await secondWindow()];
-      await drafts.second.saves.flush();
-      expect(last(drafts.second.shown.states)).toBe("assessment:conflict (This form was saved under your own login, in another window or on another computer,)");
-      expect(await submits.second.saves.submit("assessment", submits.second.view("assessment"))).toMatchObject({ ok: false, stale: true });
-      for (const { avni } of [drafts, submits]) expect(held(avni)).toEqual([["breast-assessment-s", 158, undefined]]);
+      for (const begun of [false, true]) {
+        const [drafts, submits] = [await secondWindow(begun), await secondWindow(begun)];
+        await drafts.second.saves.flush();
+        expect(last(drafts.second.shown.states)).toBe("assessment:conflict (This form was saved under your own login, in another window or on another computer,)");
+        expect(await submits.second.saves.submit("assessment", submits.second.view("assessment"))).toMatchObject({ ok: false, stale: true });
+        for (const { avni } of [drafts, submits]) expect(held(avni)).toEqual([["breast-assessment-s", 158, undefined]]);
+      }
     });
 
     it("does not go when the second window discards what it has", async () => {
-      const { avni, second } = await secondWindow();
-      expect(await second.saves.discard("assessment")).toEqual({ ok: true });
-      expect(held(avni)).toEqual([["breast-assessment-s", 158, undefined]]);
-      expect(second.copy("assessment")).toBeNull();
+      for (const begun of [false, true]) {
+        const { avni, second } = await secondWindow(begun);
+        expect(await second.saves.discard("assessment")).toEqual({ ok: true });
+        expect(held(avni)).toEqual([["breast-assessment-s", 158, undefined]]);
+        expect(second.copy("assessment")).toBeNull();
+      }
     });
   });
 
