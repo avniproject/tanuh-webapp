@@ -996,6 +996,17 @@ describe("answers that somebody else's save kept out of Avni", () => {
       expect(shown.asides.assessment).toMatchObject({ answers: {}, rest: height(158), anew: "dr.one" });
     });
 
+    it("stay to be read only when a colleague's save keeps out one more answer on the form their own login has begun elsewhere", async () => {
+      const { avni, saves, shown, type, reread } = await gone([begunAnew({ "PS Weight kg": 80 }, "dr.one")], { "PS Height cm": 158 });
+      const { audit, ...anew } = avni.held[1];
+      avni.held[1] = { ...anew, audit: { ...audit, "Last modified at": "2026-12-22T11:00:00.000Z" } };
+      type("assessment", weight(61));
+      await saves.flush();
+      reread();
+      expect(shown.asides.assessment).toMatchObject({ answers: { ...waist(80), ...weight(61) }, rest: height(158), anew: "dr.one" });
+      expect(reread("assessment")).toMatchObject({ back: 2, anew: "dr.one" });
+    });
+
     // 23 Dec 2026: the list was offered as a whole, and the one press put back a single answer and took the list away.
     it("are said to have gone back alone when a colleague has begun the form anew while they were listed", async () => {
       const { avni, shown, reread } = await gone();

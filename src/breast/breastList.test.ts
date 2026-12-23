@@ -551,6 +551,9 @@ describe("formVisitFor: the form that answers a screening", () => {
         for (const status of ["Draft", "Submitted"]) {
           expectShown([birads(5), "22", status], [birads(5), "20", status]);
           expectShown([birads(1), "22", status], [birads(2), "20", status]);
+          // Saved in the same moment, or with no time to go by: the later visit.
+          const [earlier, later] = [imaging(own, birads(1), "20", status), imaging(gone, birads(2), "20", status)];
+          for (const both of [[earlier, later], [later, earlier]]) expect(formVisitFor(s, both, [s])).toBe(later);
         }
       });
 
