@@ -523,6 +523,23 @@ describe("drafts kept in Avni", () => {
     }
   });
 
+  // 24 Dec 2026: the form was looked at twice, the second time without an answer, and a submit that had not got in read as saved.
+  it("goes by the first look at a discarded form when the second one gets no answer", async () => {
+    const before = enc({ ID: "f", "External ID": "breast-clinician-scr-1", "Encounter date time": "2026-11-22T00:00:00.000Z", observations: { "Encounter ID": "P4001BCL001", "PS Clinician form status": "Draft", "PS Final diagnosis": "Benign" } });
+    const theirs = { "Encounter ID": "P4001BCL001", "PS Clinician form status": "Submitted", "PS Final diagnosis": "Malignant" };
+    const { held, deps: d } = avni(before);
+    const patch = d.patch;
+    d.patch = vi.fn(async (uuid, body) => {
+      held[0] = { ...held[0], "External ID": "discarded-f", observations: { "Encounter ID": "P4001BCL001", "PS Clinician form status": "Draft" } };
+      const reply = await patch(uuid, body);
+      held[0] = { ...held[0], observations: theirs, audit: { "Last modified at": "2026-11-23T08:00:00.000Z", "Last modified by": "bcs.phone" } };
+      return reply;
+    });
+    d.settled = vi.fn(async () => void vi.mocked(d.visitsNow).mockRejectedValue(lost()));
+    expect(await submitClinicianForm(input({ existing: before, mode: "submit" }), d)).toMatchObject({ ok: false, stale: true, why: "This form was saved by bcs.phone", instead: { ID: "f" } });
+    expect(d.onSaved).not.toHaveBeenCalled();
+  });
+
   it("refuses to save over a booked visit that a colleague saved after the page was opened", async () => {
     const booked = { ...enc({ ID: "booked", "Earliest scheduled date": "2026-11-21T00:00:00.000Z" }), audit: { "Last modified at": "2026-11-21T00:00:00.000Z" } };
     const since = {

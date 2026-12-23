@@ -578,11 +578,13 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
         return null;
       };
       if (reply?.Voided) return changedByAnother(null, current, me, "both");
+      let seen: EncounterApiResponse | undefined;
       if (reply && discarded(reply)) {
         // The answer can have been long on its way, so the form is looked at again. One that cannot be read is left as it is.
         const { ID } = reply;
         const now = await deps.visitsNow(formKey).then((all) => stillAForm(all.find((v) => v.ID === ID)), () => null);
         if (!now) return changedByAnother(null, current, me, "both");
+        seen = now;
       }
       // Avni is asked what it holds then. With no answer the save may be in all the same; with one, a save written at the
       // same moment may have undone it. The next automatic save also has to build on the version this one got, which the
@@ -603,8 +605,9 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
         draft = end.saved;
       } else {
         // A submit stands when all it said is on the form, that it was submitted among it, whatever else a colleague has
-        // added. When Avni cannot be asked, or does not list a form that was not there before, its answer to the submit stands.
-        const now = await readAgain().catch(() => undefined);
+        // added. When Avni cannot be asked, what it said last stands: the look at a discarded form, or its answer to the
+        // submit, which also stands when a form that was not there before is not listed.
+        const now = await readAgain().catch(() => seen);
         if (now === null && current) return changedByAnother(null, current, me, "both");
         const undone = now && undoneOf(answersOf(now), formKey, said, answersOf(reply));
         if (undone) return changedByAnother(now, current, me, undone);
