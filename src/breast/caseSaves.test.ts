@@ -1111,6 +1111,56 @@ describe("answers that somebody else's save kept out of Avni", () => {
     expect(shown.asides.assessment?.answers).toEqual({ ...height(158), ...weight(61) });
   });
 
+  // Found in a test on 23 Dec 2026: a BI-RADS picked by mistake reached Avni in a save whose answer was lost. She had set
+  // it right by then, and a colleague saved the form. To the page, which knew nothing of that save, hers was no change:
+  // it was listed nowhere, and the wrong one stayed.
+  describe("are also one set right after it had gone out, whose save got no answer", () => {
+    const wrong = async (form: Record<string, unknown> = {}) => {
+      const avni = fakeAvni([draftOf({ "PS Weight kg": 80, ...form })]);
+      const page = open(avni);
+      page.loseNext();
+      page.type("assessment", weight(800));
+      return { avni, ...page };
+    };
+    /** She sets it right, a colleague saves the same form, and the line is back. */
+    const setRight = ({ avni, line, type }: Awaited<ReturnType<typeof wrong>>) => {
+      type("assessment", weight(80));
+      avni.held[0] = byOther({ ...avni.held[0].observations, "PS Height cm": 170 });
+      line.down = false;
+    };
+
+    it("on a draft, while the page stays open", async () => {
+      const page = await wrong();
+      await page.saves.flush();
+      expect(page.avni.held[0].observations).toMatchObject({ "PS Weight kg": 800 });
+      setRight(page);
+      await page.saves.flush();
+      expect(last(page.shown.states)).toMatch(/^assessment:conflict/);
+      page.reread();
+      expect(page.shown.asides.assessment?.answers).toEqual(weight(80));
+      expect(page.reread("assessment")).toMatchObject({ back: 1 });
+      page.type("assessment", {});
+      await page.saves.flush();
+      expect(page.avni.held[0].observations).toMatchObject({ "PS Height cm": 170, "PS Weight kg": 80 });
+    });
+
+    it("on a draft, when the tab was closed meanwhile", async () => {
+      const page = await wrong();
+      await page.saves.flush();
+      setRight(page);
+      expect(open(page.avni, page.storage).shown.asides.assessment?.answers).toEqual(weight(80));
+    });
+
+    it("on a submitted form", async () => {
+      const page = await wrong({ "PS Assessment form status": "Submitted" });
+      expect(await page.saves.submit("assessment", page.view("assessment"))).toMatchObject({ ok: false, unsure: true });
+      setRight(page);
+      expect(await page.saves.submit("assessment", page.view("assessment"))).toMatchObject({ ok: false, stale: true });
+      page.reread();
+      expect(page.shown.asides.assessment?.answers).toEqual(weight(80));
+    });
+  });
+
   it("are also those given while the refused save was on its way", async () => {
     const avni = fakeAvni([draftOf({ "PS Height cm": 158 })]);
     const { saves, shown, storage, type, reread } = open(avni);

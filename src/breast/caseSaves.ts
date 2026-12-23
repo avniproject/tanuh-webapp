@@ -80,11 +80,12 @@ export interface CaseSaves extends Saver {
 
 const isSubmitted = (woman: WomanCase, form: ClinicianFormKey): boolean => wasSubmitted({ formKey: form, existing: woman.submitted[form] });
 
-const about = (woman: WomanCase, form: ClinicianFormKey, view: FormView): About => ({
+/** `sent`: what went last and got no answer. Avni may hold that, so an answer set right after it is a change to it. */
+const about = (woman: WomanCase, form: ClinicianFormKey, view: FormView, sent?: Sent): About => ({
   visit: woman.submitted[form]?.ID,
   caseId: caseIdOf(woman.screening),
   update: isSubmitted(woman, form),
-  changed: changedOn(woman, form, view, "kept"),
+  changed: [...new Set([...changedOn(woman, form, view, "kept"), ...(sent ? changedBetween(woman, form, view.kept, sent.answers) : [])])],
 });
 
 /** The places the form's hospital questions offer: their names by uuid. */
@@ -131,10 +132,10 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
    * Sets the answers of a clashed form aside as they stand, to be shown once the case is read afresh. The copy alone
    * would not keep them: another window of the same user writes over it.
    */
-  const keepApart = (of: WomanCase, form: ClinicianFormKey, view: FormView) => {
+  const keepApart = (of: WomanCase, form: ClinicianFormKey, view: FormView, sent?: Sent) => {
     const clash = clashed[form];
     if (!clash || forgotten) return;
-    const { changed = [], ...rest } = about(of, form, view);
+    const { changed = [], ...rest } = about(of, form, view, sent);
     // Set back to what the form had, an answer is no change to it any more, but still the last one given. Where the form
     // had none, it was taken back. Only the one just given counts: a form drawn again without its answers lacks others too.
     const given = changedAnswers(view.kept, clash.last ?? view.kept);
@@ -207,7 +208,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     if (forgotten) return { unsaved: only, kept: false };
     if (only) {
       mine[form] = view.kept;
-      return { unsaved: true, kept: saveDraft(storage, scope, of.screening.ID, form, view.kept, versionOf(of.submitted[form]), about(of, form, view)) };
+      return { unsaved: true, kept: saveDraft(storage, scope, of.screening.ID, form, view.kept, versionOf(of.submitted[form]), about(of, form, view, unsure[form])) };
     }
     dropCopy(of, form);
     return { unsaved: false, kept: false };
@@ -283,6 +284,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
         },
       },
     );
+    const last = unsure[form];
     if (stands() && (result.ok || !result.unsure)) {
       delete unsure[form];
       markSent(...copy, basedOn, null);
@@ -297,7 +299,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     }
     if (stands() && !result.ok && result.stale) {
       clashed[form] = { ...clashed[form], instead: result.instead ?? null };
-      keepApart(woman!, form, autosave.latest(form) ?? view);
+      keepApart(woman!, form, autosave.latest(form) ?? view, last);
     }
     return { result, stands };
   };
