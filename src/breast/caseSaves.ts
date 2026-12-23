@@ -288,7 +288,10 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     refresh: (change) => {
       if (!woman) return false;
       const [before, next] = [woman, change(woman)];
-      if ([...unsaved].some((form) => versionOf(next.submitted[form]) !== versionOf(before.submitted[form]))) return false;
+      const changed = CLINICIAN_FORM_KEYS.filter((form) => versionOf(next.submitted[form]) !== versionOf(before.submitted[form]));
+      if (changed.some((form) => unsaved.has(form))) return false;
+      // What this page last sent of those is not what Avni holds now: an answer set back to it has to go again.
+      changed.forEach(autosave.forget);
       update(next);
       return true;
     },

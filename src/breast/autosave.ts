@@ -48,6 +48,8 @@ export interface Autosave<F extends string, P> {
   holds: (form: F, answers: Answers) => boolean;
   /** The form as it stands on screen, if it was changed on this page. */
   latest: (form: F) => P | null;
+  /** Avni holds another version of this form now, which the page has taken in: nothing known of the form here applies any more. */
+  forget: (form: F) => void;
   /** The page is read afresh: nothing here applies any more. */
   reset: () => void;
   /** Nothing is waiting or being sent. */
@@ -161,6 +163,11 @@ export function createAutosave<F extends string, P extends { answers: Answers }>
       return !!slot && !slot.conflict && !slot.unsure && sameAnswers(answers, slot.baseline);
     },
     latest: (form) => slots.get(form)?.latest ?? null,
+    forget: (form) => {
+      if (!slots.delete(form)) return;
+      onState(form, null);
+      if (!waiting().length) disarm();
+    },
     reset: () => {
       disarm();
       slots = new Map();

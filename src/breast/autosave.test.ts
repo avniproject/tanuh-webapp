@@ -209,6 +209,19 @@ describe("autosave", () => {
     expect(save.mock.calls.map((c) => c[0])).toEqual(["imaging", "assessment"]);
   });
 
+  it("judges a form anew once Avni holds another version of it", async () => {
+    const { save, auto, states } = setup();
+    auto.changed("imaging", p({ a: 1 }), {});
+    await auto.flush();
+    auto.forget("imaging");
+    auto.forget("assessment"); // never changed here: there is nothing to forget, or to tell
+    expect(states[states.length - 1]).toBe("imaging:null");
+    expect(auto.holds("imaging", { a: 1 })).toBe(false);
+    auto.changed("imaging", p({ a: 1 }), { a: 2 });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
   it("forgets everything when the page is read afresh", async () => {
     const { save, auto } = setup();
     auto.changed("imaging", p({ a: 1 }), {});

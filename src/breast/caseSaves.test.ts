@@ -339,6 +339,21 @@ describe("what a colleague saved, taken in while a form is being filled in", () 
     expect(saves.refresh((w) => withSaved(w, "imaging", V2))).toBe(true);
   });
 
+  // 23 Dec 2026: such an answer passed for sent. It went nowhere, was kept nowhere, and the form still said "Draft saved".
+  it("is what the next change is judged against, also one that sets an answer back to what this page had saved", async () => {
+    const avni = fakeAvni([V1]);
+    const { saves, shown, copy, type } = open(avni);
+    type("imaging", typed);
+    await saves.flush();
+    await avni.patch("i", { "Encounter type": BREAST_VISITS.imaging.name, observations: { "PS Biopsy status": "Not advised" } });
+    expect(saves.refresh((w) => withSaved(w, "imaging", avni.held[0]))).toBe(true);
+    expect(last(shown.states)).toBe("imaging:null");
+    expect(type("imaging", typed)).toEqual({ unsaved: true, kept: true });
+    expect(copy("imaging")).toMatchObject({ answers: typed, basedOn: versionOf(avni.held[0]) });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(avni.held[0].observations).toMatchObject({ "PS Biopsy status": "Advised – not yet done" });
+  });
+
   it("nor under a copy found when the case was opened, whose form was not shown yet", () => {
     const avni = fakeAvni([V1]);
     const before = open(avni);
