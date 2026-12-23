@@ -39,10 +39,10 @@ describe("the copies of a case kept in this browser, when the case is opened", (
     expect(again()).toEqual({ assessment: aside });
   });
 
-  it("are set aside as well when the form they were begun on is gone: all of them then, since nothing else has them", () => {
+  it("are set aside as well when the form they were begun on is gone, with what else was on it, since nothing else has that", () => {
     const weight = given("assessment", "PS Weight kg", 60); // saved before the last change, and gone with the form
     const { aside } = open(undefined, (s) => saveDraft(s, me, "s", "assessment", { ...height(160), ...weight }, V0, about));
-    expect(aside).toMatchObject({ answers: { ...height(160), ...weight }, by: null });
+    expect(aside).toMatchObject({ answers: height(160), rest: weight, by: null });
   });
 
   it("go when Avni turns out to hold all of it: the save whose answer was lost had gone in", () => {
@@ -61,7 +61,7 @@ describe("the copies of a case kept in this browser, when the case is opened", (
       markSent(s, me, "s", "assessment", V0, { answers: answers(height(160)), observations: { "PS Height cm": 160 } });
       saveDraft(s, me, "s", "assessment", answers(height(161)), V0);
     });
-    expect(copy).toMatchObject({ answers: answers(height(161)), basedOn: versionOf(saved), visit: "a" });
+    expect(copy).toMatchObject({ answers: answers(height(161)), basedOn: versionOf(saved) });
   });
 
   it("say what was sent without an answer while Avni does not hold it: it may get there yet", () => {

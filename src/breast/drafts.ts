@@ -27,8 +27,6 @@ export interface Draft {
   savedAt: string;
   /** The saved version of the form this copy was begun from (version.ts), or null for a form never saved. Undefined in copies kept before this was recorded. */
   basedOn?: string | null;
-  /** The visit that version is of. */
-  visit?: string | null;
   /** What was sent last and got no answer: Avni may hold it (lostReply.ts). */
   sent?: Sent;
   /** Which case it is, and whether the form was submitted before, so that signing out can name it. Not in copies kept before this was recorded. */
@@ -38,7 +36,7 @@ export interface Draft {
   changed?: string[];
 }
 
-export type About = Pick<Draft, "caseId" | "update" | "changed" | "visit">;
+export type About = Pick<Draft, "caseId" | "update" | "changed">;
 
 const blankAnswer = (v: unknown): boolean => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
 
@@ -134,7 +132,7 @@ export function settleSent(storage: Storage, scope: DraftScope, screeningUuid: s
   const kept = readDraft(storage, k);
   const version = versionOf(saved);
   if (!kept?.sent || version === kept.basedOn || !sameObservations(saved?.observations ?? {}, kept.sent.observations)) return;
-  write(storage, k, { ...kept, basedOn: version, visit: saved?.ID, sent: undefined });
+  write(storage, k, { ...kept, basedOn: version, sent: undefined });
 }
 
 export const loadDraft = (storage: Storage, scope: DraftScope, screeningUuid: string, form: ClinicianFormKey): Draft | null =>

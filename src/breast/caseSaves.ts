@@ -6,8 +6,8 @@ import { serverNow } from "@/auth/serverClock";
 import { isBlank, type Answers } from "@/forms/engine/answers";
 import { allElements } from "@/forms/engine/formDef";
 import type { FormView } from "@/forms/engine/formState";
-import { asideRows, withAside, type PutBack } from "./aside";
-import { dropAside, saveAside, setAside, type Aside, type Asides } from "./asideStore";
+import { onlyRows, stillApart, withAside, type PutBack } from "./aside";
+import { dropAside, loadAside, saveAside, setAside, updateAside, type Aside, type Asides } from "./asideStore";
 import { createAutosave, type AutosaveState, type SaveOutcome, type Saver } from "./autosave";
 import { CLINICIAN_FORM_KEYS, type ClinicianFormKey } from "./breastConcepts";
 import { caseIdOf } from "./breastList";
@@ -81,7 +81,6 @@ const about = (woman: WomanCase, form: ClinicianFormKey, view: FormView): About 
   caseId: caseIdOf(woman.screening),
   update: isSubmitted(woman, form),
   changed: changedAnswers(view.kept, openedView(woman, form).kept),
-  visit: woman.submitted[form]?.ID ?? null,
 });
 
 /** The places the form's hospital questions offer. */
@@ -137,23 +136,26 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     setAside(storage, scope, of.screening.ID, form, copy, clash.instead, takenBack);
   };
 
-  const forgetAside = (of: WomanCase, form: ClinicianFormKey) => {
-    dropAside(storage, scope, of.screening.ID, form);
+  /** What the page lists of a form becomes `to`, null for nothing. Here and in the browser, where more may wait by now. */
+  const relist = (of: WomanCase, form: ClinicianFormKey, to: Aside | null) => {
+    const from = asides[form];
+    if (!from) return;
+    updateAside(storage, scope, of.screening.ID, form, from, to);
     asides = { ...asides };
-    delete asides[form];
-    show.asides(asides);
-    const latest = autosave.latest(form);
-    if (latest) keepApart(of, form, latest); // set aside since the page showed these
+    if (to) asides[form] = to;
+    else delete asides[form];
+  };
+
+  /** Answers stay apart only while Avni does not hold them: typed again, say, they are in. */
+  const settleAsides = (of: WomanCase) => {
+    for (const form of CLINICIAN_FORM_KEYS) if (asides[form]) relist(of, form, stillApart(of, form, asides[form], me));
   };
 
   const update = (next: WomanCase) => {
     woman = next;
     show.woman(next);
-    // Answers stay apart only while they differ from what Avni holds: typed again, say, they are in.
-    for (const form of CLINICIAN_FORM_KEYS) {
-      const aside = asides[form];
-      if (aside && !asideRows(next, form, aside).length) forgetAside(next, form);
-    }
+    settleAsides(next);
+    show.asides(asides);
   };
 
   const dropCopy = (of: WomanCase, form: ClinicianFormKey) => {
@@ -175,21 +177,16 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     return { unsaved: false, kept: false };
   };
 
-  /** Makes what is set aside of a form changes to it, as far as the form asks for those answers now. */
-  const putBackInto = (of: WomanCase, form: ClinicianFormKey, aside: Aside): PutBack => {
-    const now = loadDraft(storage, scope, of.screening.ID, form)?.answers ?? openedView(of, form).kept;
-    const { answers, back, left } = withAside(of, form, now, aside);
-    const became = { form, update: isSubmitted(of, form), back: back.length, left: left.length };
-    asides = { ...asides, [form]: aside };
-    if (back.length && !keep(of, form, viewOf(of, form, answers), false).kept) return { ...became, back: 0, left: 0, refused: true };
-    if (left.length) {
-      asides[form] = { ...aside, answers: Object.fromEntries(left.map(({ element: { concept } }) => [concept.uuid, aside.answers[concept.uuid]])) };
-      saveAside(storage, scope, of.screening.ID, form, asides[form]);
-    } else {
-      delete asides[form];
-      dropAside(storage, scope, of.screening.ID, form);
-    }
-    return became;
+  /** Makes what is listed of a form changes to it, as far as the form asks for those answers now and has no newer ones. */
+  const putBackInto = (of: WomanCase, form: ClinicianFormKey): PutBack => {
+    const update = isSubmitted(of, form);
+    const aside = asides[form];
+    if (!aside) return { form, update, back: 0, left: 0, newer: 0 };
+    const copy = loadDraft(storage, scope, of.screening.ID, form);
+    const { answers, back, left, newer } = withAside(of, form, copy?.answers ?? openedView(of, form).kept, aside, copy?.changed);
+    if (back.length && !keep(of, form, viewOf(of, form, answers), false).kept) return { form, update, back: 0, left: 0, newer: 0, refused: true };
+    relist(of, form, onlyRows(aside, left));
+    return { form, update, back: back.length, left: left.length, newer: newer.length, ...(aside.rest && { whole: true }) };
   };
 
   const send = async (from: WomanCase, form: ClinicianFormKey, view: FormView, mode: "draft" | "submit", leaving?: "remove" | "keep") => {
@@ -254,6 +251,11 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
       // A copy made only to note what was sent goes again when that was refused.
       const left = result.ok ? null : loadDraft(...copy);
       if (left && allInAvni(woman!, form, viewOf(woman!, form, left.answers))) deleteDraft(...copy);
+    }
+    if (stands() && result.ok && !result.arrived && asides[form]) {
+      // Answered again here since, and saved: the older answer is not what they mean any more.
+      relist(from, form, stillApart(from, form, asides[form], me, changedAnswers(view.kept, openedView(from, form).kept)));
+      show.asides(asides);
     }
     if (stands() && !result.ok && result.stale) {
       clashed[form] = { ...clashed[form], instead: result.instead ?? null };
@@ -346,12 +348,13 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     woman: () => woman,
     opened: (read) => {
       ({ unsure, asides } = takeUpCopies(storage, scope, read));
-      const became = toPutBack && putBackInto(read, toPutBack.form, asides[toPutBack.form] ?? toPutBack.aside);
+      if (toPutBack) asides = { [toPutBack.form]: toPutBack.aside, ...asides };
+      settleAsides(read);
+      const became = toPutBack && putBackInto(read, toPutBack.form);
       toPutBack = null;
       mine = {};
       for (const form of CLINICIAN_FORM_KEYS) mine[form] = loadDraft(storage, scope, read.screening.ID, form)?.answers;
       unsaved = new Set(CLINICIAN_FORM_KEYS.filter((form) => mine[form]));
-      show.asides(asides);
       update(read);
       return became;
     },
@@ -368,8 +371,15 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
       const [before, next] = [woman, change(woman)];
       const changed = CLINICIAN_FORM_KEYS.filter((form) => versionOf(next.submitted[form]) !== versionOf(before.submitted[form]));
       if (changed.some((form) => unsaved.has(form))) return false;
-      // What this page last sent of those is not what Avni holds now: an answer set back to it has to go again.
-      changed.forEach(autosave.forget);
+      for (const form of changed) {
+        // What this page last sent of it is not what Avni holds now: an answer set back to it has to go again.
+        autosave.forget(form);
+        if (!clashed[form]) continue;
+        // The page works from that version now, so it can save again, and lists what it had set aside until then.
+        delete clashed[form];
+        const aside = loadAside(storage, scope, next.screening.ID, form);
+        if (aside) asides = { ...asides, [form]: aside };
+      }
       update(next);
       return true;
     },
@@ -385,7 +395,11 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     submit: (form, view, leaving) => run(() => submit(form, view, leaving), notRefused),
     discard: (form) => run(() => discard(form), notRefused),
     dismiss: (form) => {
-      if (woman && asides[form]) forgetAside(woman, form);
+      if (!woman || !asides[form]) return;
+      relist(woman, form, null);
+      show.asides(asides);
+      const latest = autosave.latest(form);
+      if (latest) keepApart(woman, form, latest); // given again on a form that was refused since: that one still waits
     },
     bookReview: () => run(book, (failed) => !failed),
     during: async (work) => void (await run(work, (wentIn) => wentIn)),

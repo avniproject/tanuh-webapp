@@ -6,12 +6,12 @@ import { BREAST_VISITS, type ClinicianFormKey } from "../breastConcepts";
 
 /**
  * Avni holding these visits. A create with a reference it has replaces that visit's answers, a partial update is merged
- * into them and a null takes one off, and each save is marked with who made it and when.
+ * into them and a null takes one off, and each save is marked with who made it and when, a new visit with who began it.
  */
 export function fakeAvni(visits: EncounterApiResponse[] = [], me = "dr.one") {
   const held = [...visits];
   let saves = 0;
-  const modified = () => ({ "Last modified at": `2026-12-22T10:00:0${++saves}.000Z`, "Last modified by": me });
+  const marked = (audit: EncounterApiResponse["audit"]) => ({ ...audit, "Last modified at": `2026-12-22T10:00:0${++saves}.000Z`, "Last modified by": me });
   const given = (observations: Record<string, unknown>) => Object.fromEntries(Object.entries(observations).filter(([, v]) => v !== null));
   const put = (visit: EncounterApiResponse) => {
     const at = held.findIndex((v) => v.ID === visit.ID);
@@ -21,11 +21,12 @@ export function fakeAvni(visits: EncounterApiResponse[] = [], me = "dr.one") {
   const create = vi.fn(async (body: UpsertEncounterBody) => {
     const same = held.find((v) => !!v["External ID"] && v["External ID"] === body["External ID"]);
     const blank = { ID: `new-${saves + 1}`, Voided: false, "Earliest scheduled date": null, "Max scheduled date": null, "Cancel date time": null };
-    return put({ ...blank, ...same, ...body, observations: given(body.observations), audit: modified() } as unknown as EncounterApiResponse);
+    const audit = marked(same ? same.audit : { "Created by": me });
+    return put({ ...blank, ...same, ...body, observations: given(body.observations), audit } as unknown as EncounterApiResponse);
   });
   const patch = vi.fn(async (uuid: string, { observations, ...rest }: PatchEncounterBody) => {
     const visit = held.find((v) => v.ID === uuid)!;
-    return put({ ...visit, ...rest, observations: given({ ...visit.observations, ...observations }), audit: modified() });
+    return put({ ...visit, ...rest, observations: given({ ...visit.observations, ...observations }), audit: marked(visit.audit) });
   });
   const visitsNow = vi.fn(async (of: ClinicianFormKey) => held.filter((v) => v["Encounter type"] === BREAST_VISITS[of].name));
   return { held, create, patch, visitsNow };

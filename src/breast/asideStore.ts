@@ -10,6 +10,11 @@ const PREFIX = "breast-aside|";
 export interface Aside {
   /** By question, null for an answer that was cleared. */
   answers: Record<string, AnswerValue | null>;
+  /**
+   * What else was on the form when it was discarded or deleted: answers Avni had, whoever gave them, so none of this is
+   * called the user's. Never empty.
+   */
+  rest?: Record<string, AnswerValue>;
   /** When the user last changed them. */
   savedAt: string;
   /** Which case it is, so that signing out can name it. */
@@ -20,6 +25,8 @@ export interface Aside {
 
 /** What is set aside of a case, by form. */
 export type Asides = Partial<Record<ClinicianFormKey, Aside>>;
+
+export const restOf = (part: Aside["answers"]): Aside["rest"] => (Object.keys(part).length ? (part as Aside["rest"]) : undefined);
 
 type At = [storage: Storage, scope: DraftScope, screeningUuid: string, form: ClinicianFormKey];
 const keyOf = (scope: DraftScope, screeningUuid: string, form: ClinicianFormKey): string => scopedKey(PREFIX, scope, draftMark(screeningUuid, form));
@@ -36,20 +43,28 @@ function read(storage: Storage, key: string): Aside | null {
 
 export const loadAside = (...[storage, scope, screeningUuid, form]: At): Aside | null => read(storage, keyOf(scope, screeningUuid, form));
 
+const holds = (some: Aside["answers"], question: string, value: AnswerValue | null): boolean =>
+  question in some && JSON.stringify(some[question]) === JSON.stringify(value);
+
 /**
  * Sets aside what a copy changed, over anything set aside before it, and returns all of it. `instead`: the form as Avni
- * holds it now, null when it is gone. The visit a copy was begun on may not be the case's form any more, a discarded
- * draft say: then the answers it had from Avni are only here too, and go in where nothing was set aside before.
- * `takenBack`: the questions whose answer was set aside before and is no more.
+ * holds it now, null when it is gone. Then what else the copy had is only here too, and is kept apart from what was
+ * changed: most of it may be a colleague's. `takenBack`: the questions whose answer was set aside before and is no more.
  */
 export function setAside(...[storage, scope, screeningUuid, form, copy, instead, takenBack = []]: [...At, copy: Draft, instead: EncounterApiResponse | null, takenBack?: string[]]): Aside {
-  const lost = !instead || (!!copy.visit && copy.visit !== instead.ID);
   const given = Object.keys(copy.answers).filter((q) => !isBlank(copy.answers[q]));
   const of = (questions: string[]) => Object.fromEntries(questions.map((q) => [q, copy.answers[q] ?? null]));
-  const before = { ...loadAside(storage, scope, screeningUuid, form)?.answers };
-  takenBack.forEach((q) => delete before[q]);
+  const before = loadAside(storage, scope, screeningUuid, form);
+  const changed = of(copy.changed ?? given);
+  // Set aside already, when the save was refused: who had saved the form was known then, and may not be Avni's last word now.
+  if (before && instead && !takenBack.length && Object.entries(changed).every(([q, value]) => holds(before.answers, q, value))) return before;
+  const answers = { ...before?.answers };
+  takenBack.forEach((q) => delete answers[q]);
+  Object.assign(answers, changed);
+  const rest = Object.entries({ ...before?.rest, ...(instead ? {} : of(given)) }).filter(([q]) => !(q in answers));
   const aside: Aside = {
-    answers: { ...(lost ? of(given) : {}), ...before, ...of(copy.changed ?? given) },
+    answers,
+    rest: restOf(Object.fromEntries(rest)),
     savedAt: copy.savedAt,
     caseId: copy.caseId,
     by: instead && (instead.audit?.["Last modified by"] ?? ""),
@@ -58,7 +73,23 @@ export function setAside(...[storage, scope, screeningUuid, form, copy, instead,
   return aside;
 }
 
+/**
+ * A page has made `to` of the answers it lists, `from`; null when none of them wait any more. Only those that are still
+ * the ones it lists change here: another window of the same user, or this page, may have set aside others since.
+ */
+export function updateAside(...[storage, scope, screeningUuid, form, from, to]: [...At, from: Aside, to: Aside | null]): void {
+  const stored = loadAside(storage, scope, screeningUuid, form);
+  if (!stored) return;
+  const now = (part: "answers" | "rest") => {
+    const [had, listed, left] = [stored, from, to].map((aside): Aside["answers"] => ({ ...aside?.[part] }));
+    const isListed = (q: string) => q in had && holds(listed, q, had[q]);
+    return Object.fromEntries([...Object.entries(had).filter(([q]) => !isListed(q)), ...Object.entries(left).filter(([q]) => isListed(q))]);
+  };
+  saveAside(storage, scope, screeningUuid, form, { ...stored, answers: now("answers"), rest: restOf(now("rest")) });
+}
+
 export function saveAside(...[storage, scope, screeningUuid, form, aside]: [...At, aside: Aside]): void {
+  if (!aside.rest && !Object.keys(aside.answers).length) return dropAside(storage, scope, screeningUuid, form);
   try {
     storage.setItem(keyOf(scope, screeningUuid, form), JSON.stringify(aside));
   } catch {

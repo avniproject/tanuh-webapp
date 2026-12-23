@@ -1,61 +1,111 @@
 // A user's answers that did not reach Avni because somebody else saved the form first. When the case is opened they are
 // taken out of this browser's copy, which the next change to the form would write over (copies.ts), and kept apart. The
-// page shows them beside what is saved until the user puts them back into the form or dismisses them.
+// page shows them beside what is saved until the user puts them back into the form or dismisses them. When the form was
+// discarded, what else was on it is offered with them.
 import { format } from "date-fns";
-import type { Answers, AnswerValue } from "@/forms/engine/answers";
+import { isBlank, type Answers, type AnswerValue } from "@/forms/engine/answers";
 import { allElements, isReadOnly, type ElementDef } from "@/forms/engine/formDef";
 import { isVisible } from "@/forms/engine/ruleRunner";
 import { answerText } from "@/forms/readonly/answered";
-import type { Aside } from "./asideStore";
+import { restOf, type Aside } from "./asideStore";
 import { CLINICIAN_FORMS, type ClinicianFormKey } from "./breastConcepts";
-import { savedView, viewOf, type WomanCase } from "./womanCase";
+import { openedView, viewOf, type WomanCase } from "./womanCase";
 
 export interface AsideRow {
   element: ElementDef;
   /** In words, "" for none. */
   mine: string;
   saved: string;
+  /** What goes back into the form: null to clear it, and of files those that are not on it. */
+  value: AnswerValue | null;
 }
 
 const files = (value: AnswerValue | null | undefined): string[] => (Array.isArray(value) ? (value as string[]) : []);
+const isFile = (e: ElementDef): boolean => e.concept.dataType === "File";
+const isPlace = (e: ElementDef): boolean => e.concept.dataType === "Location";
+/** A hospital is an id when it was picked here, and a name when Avni gave it back. */
+const placeOf = (woman: WomanCase, e: ElementDef, value: AnswerValue | null | undefined) => woman.placesOf(e).find((p) => p.uuid === value || p.name === value);
+const inWords = (woman: WomanCase, form: ClinicianFormKey, e: ElementDef, value: AnswerValue | null | undefined): string =>
+  (isPlace(e) && placeOf(woman, e, value)?.name) || answerText(woman.forms[form], e, value ?? undefined);
 
-/** The questions where these answers differ from what Avni holds now. Of files, only those that are not on the form count. */
-export function asideRows(woman: WomanCase, form: ClinicianFormKey, { answers }: Aside): AsideRow[] {
-  const saved = savedView(woman, form)?.kept ?? {};
-  const words = (e: ElementDef, value: AnswerValue | null | undefined): string =>
-    (e.concept.dataType === "Location" && woman.placesOf(e).find((p) => p.uuid === value)?.name) || answerText(woman.forms[form], e, value ?? undefined);
+/**
+ * The questions where these answers differ from the form as Avni holds it now, or a new form as it opens. What else was on
+ * a discarded form counts only where there is no answer now, and a hospital only when the form offers it.
+ */
+export function asideRows(woman: WomanCase, form: ClinicianFormKey, { answers, rest = {} }: Aside): AsideRow[] {
+  const opened = openedView(woman, form).kept;
+  const words = (e: ElementDef, value: AnswerValue | null | undefined) => inWords(woman, form, e, value);
   return allElements(woman.forms[form])
-    .filter((e) => !isReadOnly(e) && e.concept.uuid in answers)
-    .flatMap((e) => {
-      const [mine, now] = [answers[e.concept.uuid], saved[e.concept.uuid]];
-      if (e.concept.dataType === "File") {
-        const missing = files(mine).filter((link) => !files(now).includes(link)).length;
-        return missing ? [{ element: e, mine: `${missing} file${missing === 1 ? "" : "s"} not attached`, saved: words(e, now) }] : [];
+    .filter((e) => !isReadOnly(e))
+    .flatMap((element): AsideRow[] => {
+      const { uuid } = element.concept;
+      const now = opened[uuid];
+      if (!(uuid in answers) && !(uuid in rest && isBlank(now))) return [];
+      const mine = uuid in answers ? answers[uuid] : rest[uuid];
+      if (isFile(element)) {
+        const missing = files(mine).filter((link) => !files(now).includes(link));
+        return missing.length ? [{ element, mine: `${missing.length} file${missing.length === 1 ? "" : "s"} not attached`, saved: words(element, now), value: missing }] : [];
       }
-      const row = { element: e, mine: words(e, mine), saved: words(e, now) };
-      return row.mine === row.saved ? [] : [row];
+      const value = isPlace(element) && !isBlank(mine) ? placeOf(woman, element, mine)?.uuid : mine;
+      const row = { element, mine: words(element, mine), saved: words(element, now) };
+      return value === undefined || row.mine === row.saved ? [] : [{ ...row, value }];
     });
+}
+
+/** Only these rows of what is set aside, null when there are none. */
+export function onlyRows(aside: Aside, rows: AsideRow[]): Aside | null {
+  if (!rows.length) return null;
+  const of = (part: Aside["answers"] = {}): Aside["answers"] =>
+    Object.fromEntries(rows.map(({ element, value }) => [element.concept.uuid, value] as const).filter(([uuid]) => uuid in part));
+  return { ...aside, answers: of(aside.answers), rest: restOf(of(aside.rest)) };
+}
+
+/**
+ * What of these answers goes on waiting, null when nothing does. One that Avni holds now has gone in, and one to a
+ * question the user has answered `again` and saved is not what they mean any more. What else was on a discarded form is
+ * offered until a colleague begins it anew. `me`: the signed-in username.
+ */
+export function stillApart(woman: WomanCase, form: ClinicianFormKey, aside: Aside, me: string, again: string[] = []): Aside | null {
+  const begun = woman.submitted[form];
+  const offered = begun && begun.audit?.["Created by"] !== me ? { ...aside, rest: undefined } : aside;
+  return onlyRows(
+    offered,
+    asideRows(woman, form, offered).filter(({ element }) => isFile(element) || !again.includes(element.concept.uuid)),
+  );
 }
 
 /**
  * A form's answers with those set aside put back. A file joins the ones there now; any other answer takes the place of the
- * one there now. `left`: those that did not go back, as another answer on the form hides their question. In the form they
- * would show nowhere, and the next save would take them off.
+ * one there now, unless that was given since (`newer`): `changed` are the questions the user has changed on this version
+ * of the form. `left`: those that did not go back, as the form does not ask for them now. In the form they would show
+ * nowhere, and the next save would take them off.
  */
-export function withAside(woman: WomanCase, form: ClinicianFormKey, now: Answers, aside: Aside): { answers: Answers; back: AsideRow[]; left: AsideRow[] } {
+export function withAside(
+  woman: WomanCase,
+  form: ClinicianFormKey,
+  now: Answers,
+  aside: Aside,
+  changed: string[] = [],
+): { answers: Answers; back: AsideRow[]; left: AsideRow[]; newer: AsideRow[] } {
+  const givenSince = ({ element, mine }: AsideRow): boolean => {
+    const { uuid } = element.concept;
+    if (isFile(element) || inWords(woman, form, element, now[uuid]) === mine) return false;
+    return uuid in aside.answers ? changed.includes(uuid) : !isBlank(now[uuid]);
+  };
   const rows = asideRows(woman, form, aside);
+  const newer = rows.filter(givenSince);
+  const older = rows.filter((row) => !newer.includes(row));
   const put = (some: AsideRow[]): Answers => {
     const next = { ...now };
-    for (const { element } of some) {
-      const { uuid, dataType } = element.concept;
-      const mine = aside.answers[uuid];
-      next[uuid] = dataType === "File" ? [...new Set([...files(now[uuid]), ...files(mine)])] : (mine ?? undefined);
+    for (const { element, value } of some) {
+      const { uuid } = element.concept;
+      next[uuid] = isFile(element) ? [...new Set([...files(now[uuid]), ...files(value)])] : (value ?? undefined);
     }
     return next;
   };
-  const { statuses } = viewOf(woman, form, put(rows));
-  const [back, left] = [true, false].map((asked) => rows.filter(({ element }) => isVisible(statuses, element) === asked));
-  return { answers: put(back), back, left };
+  const { statuses } = viewOf(woman, form, put(older));
+  const [back, left] = [true, false].map((asked) => older.filter(({ element }) => isVisible(statuses, element) === asked));
+  return { answers: put(back), back, left, newer };
 }
 
 /** What became of answers that were to go back into a form. */
@@ -67,29 +117,52 @@ export interface PutBack {
   back: number;
   /** How many stay set aside, because the form does not ask for them now. */
   left: number;
+  /** How many the user has answered again since: the newer answer stays, and the older one is not listed any more. */
+  newer: number;
+  /** What else was on a discarded form is among them. */
+  whole?: true;
   /** This browser could not keep the form with them in it, so all of them stay set aside. */
   refused?: true;
 }
 
 /** What the page says of it, under the ones that stay listed. */
-export function putBackNote({ form, update, back, left, refused }: PutBack): { text: string; tone: "success" | "warning" } {
+export function putBackNote({ form, update, back, left, newer, whole, refused }: PutBack): { text: string; tone: "success" | "warning" } {
   const { title } = CLINICIAN_FORMS[form];
-  const hidden = "the form does not ask for them now, because of another answer on it";
+  const these = whole ? "The answers" : "Your answers";
+  const notAsked = "the form does not ask for them now";
+  const kept = newer ? " Where you had answered again since, the newer answer stays." : "";
   const next = update ? "press Update" : "submit it";
   if (refused) return { tone: "warning", text: "This browser could not take your answers back into the form. Type them in again." };
-  if (back && left) return { tone: "warning", text: `Your answers are back in ${title}, except those still listed above: ${hidden}. Check the form, then ${next}.` };
-  if (back) return { tone: "success", text: `Your answers are back in ${title}. Check them, then ${next}.` };
-  if (left) return { tone: "warning", text: `Your answers are not back in ${title}: ${hidden}. Correct that answer first, then put yours back.` };
+  if (back && left) {
+    return {
+      tone: "warning",
+      text: `${these} are back in ${title}, except those still listed above: ${notAsked}, because of another answer on it or a corrected screening.${kept} Check the form, then ${next}.`,
+    };
+  }
+  if (back) return { tone: "success", text: `${these} are back in ${title}.${kept} Check them, then ${next}.` };
+  if (left) {
+    return {
+      tone: "warning",
+      text: `${these} are not back in ${title}: ${notAsked}. If another answer on it hides them, correct that one first, then put yours back. If the screening was corrected, they no longer apply.${kept}`,
+    };
+  }
+  if (newer) return { tone: "success", text: `You have answered these again since, so your newer answers stay in ${title}.` };
   return { tone: "success", text: `${title} has the same answers as yours now, so nothing had to be put back.` };
 }
 
 /** What is said above them. `me`: the signed-in username. */
-export function asideNote(form: ClinicianFormKey, { savedAt, by }: Aside, me: string): string {
+export function asideNote(form: ClinicianFormKey, aside: Aside, me: string): string {
+  const { title } = CLINICIAN_FORMS[form];
+  const { savedAt, by } = aside;
+  const when = format(new Date(savedAt), "d MMM yyyy, HH:mm");
+  if (aside.rest) {
+    return `${title} was discarded or deleted before your last answers (${when}) were sent. This is what was on it, whoever entered it, with your last answers:`;
+  }
   const why =
     by === null
       ? "the form was discarded or deleted"
       : by === me
         ? "the form was saved under your own login, in another window or on another computer,"
         : `${by || "someone else"} saved the form`;
-  return `Your answers to ${CLINICIAN_FORMS[form].title} of ${format(new Date(savedAt), "d MMM yyyy, HH:mm")} were not saved, because ${why} before they were sent. These differ from what is saved now:`;
+  return `Your answers to ${title} of ${when} were not saved, because ${why} before they were sent. These differ from what is saved now:`;
 }
