@@ -95,6 +95,8 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
   let woman: WomanCase | null = null;
   // What was sent of a form and got no answer. While that stands, the form counts as unsaved however it reads.
   let unsure: Partial<Record<ClinicianFormKey, Sent>> = {};
+  /** Those of them that were found in the browser's copies when the case was read. */
+  let found = new Set<ClinicianFormKey>();
   /** The forms with something that is only here. */
   let unsaved = new Set<ClinicianFormKey>();
   let asides: Asides = {};
@@ -158,6 +160,17 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     show.asides(asides);
   };
 
+  /**
+   * What was sent of a form and may still be in Avni unheard of. One found in the browser's copy can be a save of another
+   * window of the same user. Once that window has its answer the copy says so no longer, and what it saved was never on
+   * this page.
+   */
+  const unheard = (of: WomanCase, form: ClinicianFormKey): Sent | undefined => {
+    const noted = () => loadDraft(storage, scope, of.screening.ID, form)?.sent;
+    if (unsure[form] && found.has(form) && JSON.stringify(noted()) !== JSON.stringify(unsure[form])) delete unsure[form];
+    return unsure[form];
+  };
+
   const dropCopy = (of: WomanCase, form: ClinicianFormKey) => {
     const copy = loadDraft(storage, scope, of.screening.ID, form);
     if (copy && mine[form] && sameAnswers(copy.answers, mine[form])) deleteDraft(storage, scope, of.screening.ID, form);
@@ -165,7 +178,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
 
   /** This browser keeps a copy of a form for as long as it holds something Avni does not have. `sent`: these answers were just saved. */
   const keep = (of: WomanCase, form: ClinicianFormKey, view: FormView, sent: boolean) => {
-    const only = !!unsure[form] || !allInAvni(of, form, view, sent);
+    const only = !!unheard(of, form) || !allInAvni(of, form, view, sent);
     if (only) unsaved.add(form);
     else unsaved.delete(form);
     if (forgotten) return { unsaved: only, kept: false };
@@ -213,7 +226,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
         leaving,
         now: serverNow(),
         me,
-        unsure: unsure[form],
+        unsure: unheard(from, form),
       },
       {
         ...api,
@@ -222,6 +235,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
           if (reading !== began) return false; // it is in this browser's copy, which the page has taken up since
           if (forgotten) return;
           unsure[form] = sent;
+          found.delete(form);
           mine[form] ??= sent.answers; // the note makes a copy where there is none
           markSent(...copy, basedOn, sent, about(from, form, view));
         },
@@ -309,10 +323,11 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     if (!woman || reading !== began) return null;
     const { screening, visits, submitted, subject } = woman;
     const changesOnly = isSubmitted(woman, form);
+    const tried = unheard(woman, form);
     let result: DiscardResult = { ok: true };
-    if (unsure[form] || (!changesOnly && submitted[form])) {
+    if (tried || (!changesOnly && submitted[form])) {
       result = await (changesOnly ? discardChanges : discardDraft)(
-        { formKey: form, screening, screenings: visits.screening, saved: submitted[form], me, unsure: unsure[form] },
+        { formKey: form, screening, screenings: visits.screening, saved: submitted[form], me, unsure: tried },
         { patch: api.patch, visitsNow: (of) => api.visitsOf(subject.ID, of) },
       );
       if (result.ok || result.stale) api.invalidate();
@@ -348,6 +363,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     woman: () => woman,
     opened: (read) => {
       ({ unsure, asides } = takeUpCopies(storage, scope, read));
+      found = new Set(CLINICIAN_FORM_KEYS.filter((form) => unsure[form]));
       if (toPutBack) asides = { [toPutBack.form]: toPutBack.aside, ...asides };
       settleAsides(read);
       const became = toPutBack && putBackInto(read, toPutBack.form);
