@@ -29,7 +29,7 @@ import {
 import { formVisitFor, nextReferralAt, savedStatus } from "./breastList";
 import { GROUND_TRUTH_INPUTS, IMAGING_OBS, followUpPending, groundTruth, imagingChanges, markedComplete, newlyAdvisesBiopsy, type Observations } from "./imaging";
 import { closedQuestions, hiddenResults, leavingOf, type Leaving } from "./leaving";
-import { asSaved, sameObservations, type Sent } from "./lostReply";
+import { asSaved, crossed, sameObservations, type Sent } from "./lostReply";
 import { sameVersion } from "./version";
 import { bookedVisitFor } from "./womanCase";
 
@@ -92,13 +92,13 @@ export type SubmitResult =
    */
   | { ok: true; warning: string | null; draft?: EncounterApiResponse; arrived?: true }
   /**
-   * `stale`: Avni holds a submission the page did not know of; the page should reload. `imagingNow`: the imaging
-   * results changed under a review; the page should show these, and leave the review as it is typed. `leaving`: nothing
-   * was sent, because these would go off the case; the page asks, and submits again with the answer. `retry`: Avni was
-   * not reached or had a fault, so the same save may go again by itself; any other it would only refuse again. `unsure`:
-   * what was sent last may be in Avni, or get there yet.
+   * `stale`: Avni holds a submission the page did not know of; the page should reload. `why`: that in a clause of its
+   * own, for a page that stays as it is. `imagingNow`: the imaging results changed under a review; the page should show
+   * these, and leave the review as it is typed. `leaving`: nothing was sent, because these would go off the case; the
+   * page asks, and submits again with the answer. `retry`: Avni was not reached or had a fault, so the same save may go
+   * again by itself; any other it would only refuse again. `unsure`: what was sent last may be in Avni, or get there yet.
    */
-  | { ok: false; message: string; stale?: true; imagingNow?: EncounterApiResponse | null; leaving?: Leaving; retry?: true; unsure?: true };
+  | { ok: false; message: string; stale?: true; why?: string; imagingNow?: EncounterApiResponse | null; leaving?: Leaving; retry?: true; unsure?: true };
 
 export type Submission =
   | { kind: "create"; body: UpsertEncounterBody }
@@ -170,6 +170,7 @@ export function buildSubmission(input: SubmitInput): Submission {
   const visit = BREAST_VISITS[input.formKey];
   const { existing, form, view } = input;
   const submitted = existing?.["Encounter date time"] ?? null;
+  const before = answersOf(existing);
   const questions = allElements(form).filter((e) => !e.parentUuid);
   const observations = buildObservations(form, (element, row) => isVisible(view.statuses, element, row), view.answers);
   const notRead = untouchable(input);
@@ -197,7 +198,7 @@ export function buildSubmission(input: SubmitInput): Submission {
   if (input.formKey === "imaging" && !unreadInput) {
     const outcome = groundTruth(observations);
     if (outcome) observations[IMAGING_OBS.groundTruth] = outcome;
-    else if (existing) observations[IMAGING_OBS.groundTruth] = null;
+    else if (before[IMAGING_OBS.groundTruth] != null) observations[IMAGING_OBS.groundTruth] = null;
   }
 
   if (!existing) {
@@ -216,15 +217,21 @@ export function buildSubmission(input: SubmitInput): Submission {
   // A partial update: Avni keeps every answer this body does not name (a question since removed
   // from the form, anything filled elsewhere) and the visit's schedule dates. A question of the
   // form that is now hidden or emptied is sent as null, which removes its saved answer — except
-  // those no save clears.
+  // those no save clears. One that Avni has no answer to is not named: a colleague may be giving it one just now.
   const unsaid = leftOut(input);
   const uncleared = neverCleared(input);
   for (const e of questions) {
     if (unsaid(e)) delete observations[e.concept.name];
-    else if (!(e.concept.name in observations) && !uncleared(e)) observations[e.concept.name] = null;
+    else if (!(e.concept.name in observations) && before[e.concept.name] != null && !uncleared(e)) observations[e.concept.name] = null;
+  }
+  // The same holds for what the app itself writes. Should a colleague submit the form in the moment a draft goes, it
+  // stays submitted, with the outcome of what they entered.
+  if (input.mode === "draft") {
+    for (const [name, value] of Object.entries(observations)) {
+      if (sameObservations({ [name]: before[name] }, { [name]: value })) delete observations[name];
+    }
   }
   // The case's status is kept on the review, so a review that opens the case again says so in the same save.
-  const before = answersOf(existing);
   if (input.formKey === "clinician" && reviewReopens(before, { ...before, ...observations }, answersOf(input.imagingVisit))) {
     observations[CASE_OBS.status] = CASE_OPEN;
   }
@@ -296,10 +303,10 @@ function failed(err: unknown, unsure: boolean): SubmitResult {
 /** Why a save is refused: the form in Avni is another version than the one this page works from, and not one this page saved. */
 function changedByAnother(now: EncounterApiResponse | null, me: string): SubmitResult {
   const by = now?.audit?.["Last modified by"];
-  const what = !now ? "removed" : by === me ? "saved under your own login, in another window or on another computer," : `saved by ${by || "someone else"}`;
-  return { ok: false, stale: true, message: `This form was ${what} after you opened this page, so your answers were not saved. The page now shows what is saved.` };
+  const what = !now ? "discarded or deleted" : by === me ? "saved under your own login, in another window or on another computer," : `saved by ${by || "someone else"}`;
+  const why = `This form was ${what}`;
+  return { ok: false, stale: true, why, message: `${why} after you opened this page, so your answers were not saved. The page now shows what is saved.` };
 }
-
 
 /**
  * What the case page says when Mark case complete fails, and whether to reload the case. "Nothing was
@@ -465,6 +472,11 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
       if (lost || mode === "draft") {
         const end = await endOf(sent, { lost, before: current, me, readAgain: async () => answering(await deps.visitsNow(formKey)) });
         if ("failure" in end) return end.failure;
+        // Avni holds both saves then. The page knows nothing of the other one's answers, and its next save would wipe them.
+        if (mode === "draft" && crossed(answersOf(existing), answersOf(end.saved), submission.body.observations)) {
+          deps.onSaved();
+          return changedByAnother({ ...end.saved, audit: undefined }, me);
+        }
         draft = end.saved;
       }
     }

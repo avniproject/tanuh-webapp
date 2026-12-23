@@ -28,6 +28,12 @@ function plain(v: unknown): unknown {
     .map(([k, x]) => [k, plain(x)]);
 }
 
+/** Whether somebody else saved the visit between the look before a save and that save, going by the answers it said nothing of. */
+export function crossed(before: Observations, after: Observations, said: Observations): boolean {
+  const unsaid = (o: Observations) => Object.fromEntries(Object.entries(o).filter(([name]) => !(name in said)));
+  return !sameObservations(unsaid(after), unsaid(before));
+}
+
 /**
  * Whether Avni holds exactly what is expected of it, question by question. A hospital is sent as its uuid and comes back
  * as its name and place, so that one answer is taken as it is.

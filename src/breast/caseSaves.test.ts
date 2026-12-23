@@ -5,6 +5,7 @@ import type { FormView } from "@/forms/engine/formState";
 import { answered, fakeAvni, lostReply } from "./__fixtures__/fakeAvni";
 import { memoryStorage } from "./__fixtures__/memoryStorage";
 import { coded, given, made, womanWith } from "./__fixtures__/womanCase";
+import { asideRows } from "./aside";
 import { loadAside, type Aside } from "./asideStore";
 import { AUTOSAVE_DELAY_MS, AUTOSAVE_RETRY_MS } from "./autosave";
 import { BREAST_VISITS, CLINICIAN_FORM_KEYS, isDiscarded, type ClinicianFormKey } from "./breastConcepts";
@@ -354,8 +355,28 @@ describe("a save that does not go in", () => {
     avni.held[0] = { ...draftOf({ "PS Height cm": 170 }), audit: { "Last modified at": "2026-12-22T09:00:00.000Z", "Last modified by": "dr.two" } } as (typeof avni.held)[0];
     type("assessment", weight(60));
     await saves.flush();
-    expect(last(shown.states)).toMatch(/^assessment:conflict \(This form was saved by dr\.two /);
+    expect(last(shown.states)).toBe("assessment:conflict (This form was saved by dr.two)");
     expect(avni.held[0].observations?.["PS Weight kg"]).toBeUndefined();
+  });
+
+  // Two people on one form, saving in the same second: the later save used to take the form as its own.
+  it("is given up when a colleague's save crossed it, so that the next one wipes nothing of theirs", async () => {
+    const avni = fakeAvni([draftOf({ "PS Height cm": 158 })]);
+    const { saves, shown, type, reread } = open(avni);
+    const patch = avni.patch.getMockImplementation()!;
+    avni.patch.mockImplementationOnce((uuid, body) => {
+      avni.held[0] = draftOf({ "PS Height cm": 158, "PS Hip circumference cm": 90 });
+      return patch(uuid, body);
+    });
+    type("assessment", weight(60));
+    await saves.flush();
+    expect(last(shown.states)).toBe("assessment:conflict (This form was saved by someone else)");
+    type("assessment", height(160));
+    await saves.flush();
+    expect(avni.held[0].observations).toMatchObject({ "PS Height cm": 158, "PS Hip circumference cm": 90, "PS Weight kg": 60 });
+    reread();
+    expect(shown.asides.assessment?.answers).toEqual({ ...weight(60), ...height(160) });
+    expect(asideRows(saves.woman()!, "assessment", shown.asides.assessment!).map((r) => r.mine)).toEqual(["160"]);
   });
 
   it("is given up when Avni refuses it, and says why", async () => {

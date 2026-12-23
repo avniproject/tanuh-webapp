@@ -190,6 +190,7 @@ describe("submitClinicianForm", () => {
     expect(result).toEqual({
       ok: false,
       stale: true,
+      why: "This form was saved by someone else",
       message: "This form was saved by someone else after you opened this page, so your answers were not saved. The page now shows what is saved.",
     });
     expect(d.create).not.toHaveBeenCalled();
@@ -290,14 +291,27 @@ describe("drafts kept in Avni", () => {
     expect(status({ mode: "submit" })).toBe("Submitted");
   });
 
-  it("submits a form that was a draft, and keeps a draft a draft", () => {
-    const draft = saved({ "PS Clinician form status": "Draft" });
-    expect(status({ mode: "draft", existing: draft })).toBe("Draft");
-    expect(status({ mode: "submit", existing: draft })).toBe("Submitted");
+  it("submits a form that was a draft, and marks a visit booked for it as one", () => {
+    expect(status({ mode: "submit", existing: saved({ "PS Clinician form status": "Draft" }) })).toBe("Submitted");
+    expect(status({ mode: "draft", existing: enc({ ID: "booked" }) })).toBe("Draft");
+  });
+
+  // Submitted by a colleague in the same moment, the form stays submitted, with the outcome of what they entered.
+  it("says at a draft only what it changes, of what the app itself writes too", () => {
+    const draft = saved({ "PS Clinician form status": ["Draft"], "Encounter ID": "P4001BCL001", "PS Clinician case notes": "Old" });
+    const { body } = buildSubmission(input({ mode: "draft", existing: draft, loaded: { answers: { ...view.answers, [notes.concept.uuid]: "Old" }, unmapped: new Set() } }));
+    expect(body.observations).toEqual({ "PS Clinician case notes": "Seen today." });
+  });
+
+  it("clears at a submit only what Avni has: an answer a colleague gives in the same moment stays", () => {
+    const [, , diagnosis] = allElements(form).map((e) => e.concept.name);
+    const cleared = (observations: Record<string, unknown>) => buildSubmission(input({ existing: saved({ "PS Clinician form status": "Draft", ...observations }) })).body.observations;
+    expect(cleared({ [diagnosis]: "Benign" })).toHaveProperty(diagnosis, null);
+    expect(cleared({})).not.toHaveProperty(diagnosis);
   });
 
   it("never turns a submitted form back into a draft", () => {
-    expect(status({ mode: "draft", existing: saved({ "PS Clinician form status": "Submitted" }) })).toBe("Submitted");
+    expect(status({ mode: "draft", existing: saved({ "PS Clinician form status": "Submitted" }) })).not.toBe("Draft");
     // Submitted before the app recorded a status at all.
     expect(status({ mode: "draft", existing: saved({}) })).toBe("Submitted");
   });
@@ -331,6 +345,7 @@ describe("drafts kept in Avni", () => {
     expect(await submitClinicianForm(input({ existing: opened }), d)).toEqual({
       ok: false,
       stale: true,
+      why: "This form was saved by radiology.desk",
       message: "This form was saved by radiology.desk after you opened this page, so your answers were not saved. The page now shows what is saved.",
     });
     expect(d.patch).not.toHaveBeenCalled();
@@ -341,7 +356,8 @@ describe("drafts kept in Avni", () => {
     expect(await submitClinicianForm(input({ existing: saved({}) }), d)).toEqual({
       ok: false,
       stale: true,
-      message: "This form was removed after you opened this page, so your answers were not saved. The page now shows what is saved.",
+      why: "This form was discarded or deleted",
+      message: "This form was discarded or deleted after you opened this page, so your answers were not saved. The page now shows what is saved.",
     });
     expect(d.patch).not.toHaveBeenCalled();
     expect(d.create).not.toHaveBeenCalled();
@@ -474,7 +490,7 @@ describe("the imaging form", () => {
   });
 
   it("removes a file answer when its last file was removed from a saved form", () => {
-    const savedVisit = enc({ ID: "img", "Encounter type": "Breast Imaging and Reports", "Encounter date time": "2026-11-22T00:00:00.000Z", observations: {} });
+    const savedVisit = enc({ ID: "img", "Encounter type": "Breast Imaging and Reports", "Encounter date time": "2026-11-22T00:00:00.000Z", observations: { "PS Left CC mammogram DICOM": ["https://b/1.dcm"] } });
     const obs = imaging({ ...coded("PS Imaging performed", "Mammogram") }, { existing: savedVisit });
     expect(obs["PS Left CC mammogram DICOM"]).toBeNull();
     expect(obs["PS Imaging form status"]).toBe("Submitted");
@@ -678,7 +694,21 @@ describe("answers a save would take off the case", () => {
   const mammogram = { ...coded("PS Imaging performed", "Mammogram"), ...coded("PS Mammogram BI-RADS", "BI-RADS 4"), ...coded("PS Breast density", "B · scattered fibroglandular"), [left]: ["https://b/1.dcm"] };
   const status = coded("PS Biopsy status", "Not advised");
   const existing = (formStatus: "Draft" | "Submitted") =>
-    enc({ ID: "img", "Encounter type": "Breast Imaging and Reports", "Encounter date time": "2026-11-22T00:00:00.000Z", observations: { "PS Imaging form status": formStatus, "Encounter ID": "P4001BIR001" } });
+    enc({
+      ID: "img",
+      "Encounter type": "Breast Imaging and Reports",
+      "Encounter date time": "2026-11-22T00:00:00.000Z",
+      observations: {
+        "PS Imaging form status": formStatus,
+        "Encounter ID": "P4001BIR001",
+        "PS Imaging performed": "Mammogram",
+        "PS Mammogram BI-RADS": "BI-RADS 4",
+        "PS Breast density": "B · scattered fibroglandular",
+        "PS Left CC mammogram DICOM": ["https://b/1.dcm"],
+        "PS Biopsy status": "Not advised",
+        "PS Ground truth outcome": "High",
+      },
+    });
   /** The mammogram's results saved, then "Ultrasound" tapped and its BI-RADS given. */
   const changed = (formStatus: "Draft" | "Submitted", over: Partial<SubmitInput> = {}) => {
     const saved = read({ ...mammogram, ...status });
@@ -721,8 +751,6 @@ describe("answers a save would take off the case", () => {
     const { deps: d } = avni(existing("Draft"));
     expect((await submitClinicianForm(changed("Draft", { mode: "draft" }), d)).ok).toBe(true);
     expect(vi.mocked(d.patch).mock.calls[0][1].observations).toEqual({
-      "Encounter ID": "P4001BIR001",
-      "PS Imaging form status": "Draft",
       "PS Imaging performed": "Ultrasound",
       "PS Ultrasound BI-RADS": "BI-RADS 2",
       "PS Ground truth outcome": "Low",
@@ -733,12 +761,7 @@ describe("answers a save would take off the case", () => {
     const saved = read({ ...mammogram, ...status });
     const view = read({ ...saved.kept, [left]: undefined });
     const draft = input({ mode: "draft", formKey: "imaging", form: imagingForm, view, saved, loaded: { answers: saved.kept, unmapped: new Set() }, existing: existing("Draft") });
-    expect(buildSubmission(draft).body.observations).toEqual({
-      "Encounter ID": "P4001BIR001",
-      "PS Imaging form status": "Draft",
-      "PS Left CC mammogram DICOM": null,
-      "PS Ground truth outcome": "High",
-    });
+    expect(buildSubmission(draft).body.observations).toEqual({ "PS Left CC mammogram DICOM": null });
   });
 
   describe("because the screening was corrected", () => {
@@ -758,6 +781,7 @@ describe("answers a save would take off the case", () => {
         },
       ],
     };
+    const PCOS = "PS Age at PCOS diagnosis years";
     const readRisk = (answers: FormView["answers"]) =>
       evaluate(riskForm, answers, woman, { uuid: "a", encounterType: "Breast Cancer Risk Assessment", encounterDateTime: new Date("2026-11-22T00:00:00.000Z") });
     const inAvni = {
@@ -773,11 +797,10 @@ describe("answers a save would take off the case", () => {
         saved,
         loaded: { answers: inAvni, unmapped: new Set() },
         view: readRisk({ ...saved.kept, ...pick(riskForm, "PS Thyroid disease", "No") }),
-        existing: enc({ ID: "a", "Encounter type": "Breast Cancer Risk Assessment", "Encounter date time": "2026-11-22T00:00:00.000Z", observations: { "PS Assessment form status": over.mode === "draft" ? "Draft" : "Submitted" } }),
+        existing: enc({ ID: "a", "Encounter type": "Breast Cancer Risk Assessment", "Encounter date time": "2026-11-22T00:00:00.000Z", observations: { "PS Assessment form status": over.mode === "draft" ? "Draft" : "Submitted", [PCOS]: 24, "PS Thyroid disease": "Yes", "PS Thyroid medication": "Yes" } }),
         ...over,
       });
     };
-    const PCOS = "PS Age at PCOS diagnosis years";
 
     it("are asked about, and kept or removed as the clinician says", async () => {
       expect(await submitClinicianForm(assessment({}), deps())).toMatchObject({ ok: false, leaving: { kind: "closed", answers: [{ label: named(riskForm, PCOS).name }] } });
@@ -963,7 +986,7 @@ describe("a save that got no clear answer", () => {
     const { sent, held, back } = await firstTry({ mode: "draft" });
     expect(await submitClinicianForm(input({ mode: "draft", view: more, unsure: sent }), back)).toEqual({ ok: true, warning: null, draft: held[0] });
     expect(vi.mocked(back.patch).mock.calls.map(([uuid, body]) => [uuid, body.observations])).toEqual([
-      ["new-1", { "Encounter ID": "P4001BCL001", "PS Clinician form status": "Draft", "PS Clinician case notes": "Seen today, and again." }],
+      ["new-1", { "PS Clinician case notes": "Seen today, and again." }],
     ]);
     expect(back.create).not.toHaveBeenCalled();
   });
@@ -1034,6 +1057,23 @@ describe("an automatic save", () => {
     expect(await submitClinicianForm(draft(), d)).toMatchObject({ ok: false, stale: true, message: expect.stringContaining("saved by dr.two") });
   });
 
+  // The page would not have known of their answers, and its next save would have wiped them.
+  it("is not built on when somebody else saved the form between the look before it and the save: both are in Avni then", async () => {
+    const visit = (observations: Record<string, unknown>) =>
+      enc({ ID: "a", "Encounter type": "Breast Cancer Risk Assessment", "Encounter date time": "2026-11-22T00:00:00.000Z", observations: { "PS Assessment form status": "Draft", ...observations } });
+    for (const theirs of [{ "PS Height cm": 158 }, { "PS Assessment form status": "Submitted" }]) {
+      const { held, deps: d } = avni(visit({}));
+      const patch = d.patch;
+      d.patch = vi.fn((uuid, body) => {
+        held[0] = visit(theirs);
+        return patch(uuid, body);
+      });
+      expect(await submitClinicianForm(draft({ existing: visit({}) }), d)).toMatchObject({ ok: false, stale: true, why: "This form was saved by someone else" });
+      expect(held[0].observations).toMatchObject({ "PS Clinician case notes": "Seen today.", ...theirs });
+      expect(d.onSaved).toHaveBeenCalledTimes(1); // the lists show both
+    }
+  });
+
   // An answer that Avni words another way than it was sent must not read as somebody else's change.
   it("counts as saved when nobody but this login has written since, however Avni words an answer", async () => {
     const { held, deps: d } = avni();
@@ -1055,6 +1095,7 @@ describe("a form that was changed after the page was opened", () => {
     expect(await submitClinicianForm(input({ existing: before }), d)).toEqual({
       ok: false,
       stale: true,
+      why: "This form was saved under your own login, in another window or on another computer,",
       message:
         "This form was saved under your own login, in another window or on another computer, after you opened this page, so your answers were not saved. The page now shows what is saved.",
     });

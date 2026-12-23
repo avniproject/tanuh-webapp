@@ -215,7 +215,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     const { result, stands } = await send(woman, form, view, "draft");
     if (!result.ok) {
       if (result.retry) return { state: "retry", unsure: result.unsure };
-      return { state: result.stale ? "conflict" : "refused", message: result.message };
+      return { state: result.stale ? "conflict" : "refused", message: result.why ?? result.message };
     }
     if (stands() && result.arrived) show.arrived(form);
     else if (stands() && result.draft) {
