@@ -13,47 +13,49 @@ import type { SubjectApiResponse } from "./types";
 // The tabs normally come from /api/impl/encountersWithLocation, which reads
 // only the standalone encounter table. For program encounters the same
 // EncounterWithLocation rows are built here from the stock program API: the
-// encounters of the type, each subject fetched once per full read for its Case ID and
-// address, and the location / referral-facility filters applied by address
+// encounters of the type, each subject fetched for its Case ID and address at most once in
+// five minutes, and the location / referral-facility filters applied by address
 // chain in the browser (the impl endpoint does those in SQL).
 //
-// Scale: one subject request per patient with a program review, per full read. Fine for the
+// Scale: one subject request per patient with a program review, every five minutes. Fine for the
 // staging org; an org with many program visits needs encountersWithLocation to
 // return them server-side instead (CPG-2170 territory).
 // ---------------------------------------------------------------------------
 
-// One request per patient per full read, not per page: a patient deleted on the phone changes nothing else the lists
-// read, so a memo kept for the page's life would never show the deletion (PE-412). A read still in flight survives
-// the forget and is shared by an overlapping full read, so the lists never ask for a patient twice at once. Subject uuids
-// are unique across orgs, so a sign-in change cannot serve another org's row from here. At most ten are in flight at
-// once, from every caller together (tanuh-webapp#4 review).
-const subjectMemo = new Map<string, Promise<SubjectApiResponse>>();
+// A patient's read serves for five minutes, not for the page's life: a patient deleted on the phone changes nothing else
+// the lists read, so the deletion would never show (PE-412). Nor for one full read only: each tile, tab and filter is a
+// full read, so every click asked for every patient again (PE-414). A read still in flight is shared by an overlapping
+// full read, so the lists never ask for a patient twice at once. Subject uuids are unique across orgs, so a sign-in
+// change cannot serve another org's row from here. At most ten are in flight at once, from every caller together
+// (tanuh-webapp#4 review).
+export const PATIENT_READ_MAX_AGE_MS = 5 * 60_000;
+const subjectMemo = new Map<string, { at: number; read: Promise<SubjectApiResponse> }>();
 const subjectsInFlight = new Set<string>();
 const subjectReads = createLimiter(10);
 
-// Every full read of the lists calls this first, so the next read sees patients afresh (PE-412). Reads that have
-// settled are dropped; a read in flight is kept.
+// Every full read of the lists calls this first: patients asked for five minutes ago or more are read afresh by it
+// (PE-412). A read in flight is kept, however old.
 export function forgetSubjectReads(): void {
-  for (const uuid of subjectMemo.keys()) if (!subjectsInFlight.has(uuid)) subjectMemo.delete(uuid);
+  const old = Date.now() - PATIENT_READ_MAX_AGE_MS;
+  for (const [uuid, { at }] of subjectMemo) if (at <= old && !subjectsInFlight.has(uuid)) subjectMemo.delete(uuid);
 }
 
 export function subjectOnce(uuid: string): Promise<SubjectApiResponse> {
-  let cached = subjectMemo.get(uuid);
-  if (!cached) {
-    // A read the server never answers would otherwise stay in flight, shared by every later full read, for good.
-    cached = subjectReads(() => withTimeout(getSubject(uuid), STORE_REQUEST_TIMEOUT_MS));
-    subjectMemo.set(uuid, cached);
-    subjectsInFlight.add(uuid);
-    // A failed read is dropped at once, so the next caller asks again.
-    cached.then(
-      () => subjectsInFlight.delete(uuid),
-      () => {
-        subjectsInFlight.delete(uuid);
-        subjectMemo.delete(uuid);
-      },
-    );
-  }
-  return cached;
+  const known = subjectMemo.get(uuid);
+  if (known) return known.read;
+  // A read the server never answers would otherwise stay in flight, shared by every later full read, for good.
+  const read = subjectReads(() => withTimeout(getSubject(uuid), STORE_REQUEST_TIMEOUT_MS));
+  subjectMemo.set(uuid, { at: Date.now(), read });
+  subjectsInFlight.add(uuid);
+  // A failed read is dropped at once, so the next caller asks again.
+  read.then(
+    () => subjectsInFlight.delete(uuid),
+    () => {
+      subjectsInFlight.delete(uuid);
+      subjectMemo.delete(uuid);
+    },
+  );
+  return read;
 }
 
 // Each patient once, ten at a time; a failed read is null so its row stays, without the patient's details

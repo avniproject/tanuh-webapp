@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SubjectApiResponse } from "./types";
 import { STORE_REQUEST_TIMEOUT_MS } from "./encounters";
 
@@ -9,7 +9,7 @@ vi.mock("./encounters", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./encounters")>()),
   sweepProgramEncounters: (...args: unknown[]) => sweep(...args),
 }));
-import { forgetSubjectReads, getProgramEncountersWithLocation, readSubjects, subjectOnce } from "./programList";
+import { PATIENT_READ_MAX_AGE_MS, forgetSubjectReads, getProgramEncountersWithLocation, readSubjects, subjectOnce } from "./programList";
 
 const patient = (Voided: boolean) => ({ ID: "p1", Voided }) as unknown as SubjectApiResponse;
 const deferred = () => {
@@ -19,13 +19,20 @@ const deferred = () => {
   return { promise, resolve, reject };
 };
 
-// The memo is module-level and every test reads p1.
+// The memo is module-level and every test reads p1, so each starts when the reads of the one before are too old to use.
+let clock = Date.now();
+const later = (ms: number) => vi.setSystemTime((clock += ms));
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  later(PATIENT_READ_MAX_AGE_MS);
   forgetSubjectReads();
   getSubject.mockReset();
 });
+afterEach(() => {
+  vi.useRealTimers();
+});
 
-// PE-412: a patient is read once per full read, and afresh on the next.
+// PE-412: a patient is read once per full read, and afresh on a later one.
 describe("readSubjects", () => {
   it("reads a patient once within one full read", async () => {
     getSubject.mockResolvedValue(patient(false));
@@ -36,6 +43,7 @@ describe("readSubjects", () => {
 
   // A read kept in flight across full reads must not hang every later one (PE-412 review).
   it("gives up on a patient read the server never answers, so the next read asks again", async () => {
+    vi.useRealTimers(); // only the date is faked otherwise
     vi.useFakeTimers();
     try {
       getSubject.mockReturnValueOnce(new Promise(() => {}));
@@ -51,13 +59,25 @@ describe("readSubjects", () => {
     }
   });
 
-  it("reads a patient again after forgetSubjectReads, and sees them deleted", async () => {
+  // 23 Dec 2026: every tile and every tab of the oral lists is a full read, so each click asked for every patient again.
+  it("does not read a patient again for a full read that follows soon after", async () => {
+    getSubject.mockResolvedValue(patient(false));
+    await readSubjects(["p1"]);
+    later(PATIENT_READ_MAX_AGE_MS - 1);
+    forgetSubjectReads();
+    await readSubjects(["p1"]);
+    expect(getSubject).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads a patient again for a full read after that, and sees them deleted", async () => {
     getSubject.mockResolvedValueOnce(patient(false));
     expect((await readSubjects(["p1"])).get("p1")?.Voided).toBe(false);
+    later(PATIENT_READ_MAX_AGE_MS);
     forgetSubjectReads();
     getSubject.mockResolvedValueOnce(patient(true));
     expect((await readSubjects(["p1"])).get("p1")?.Voided).toBe(true);
     expect(getSubject).toHaveBeenCalledTimes(2);
+    later(PATIENT_READ_MAX_AGE_MS);
     forgetSubjectReads();
     getSubject.mockResolvedValueOnce(patient(false));
     expect((await readSubjects(["p1"])).get("p1")?.Voided).toBe(false);
@@ -67,6 +87,7 @@ describe("readSubjects", () => {
     const r = deferred();
     getSubject.mockReturnValueOnce(r.promise);
     const first = subjectOnce("p1");
+    later(PATIENT_READ_MAX_AGE_MS);
     forgetSubjectReads();
     const second = subjectOnce("p1");
     await vi.waitFor(() => expect(getSubject).toHaveBeenCalled());
