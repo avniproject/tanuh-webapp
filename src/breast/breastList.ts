@@ -4,6 +4,7 @@ import {
   BREAST_OBS,
   BREAST_VISITS,
   CASE_OBS,
+  CLINICIAN_FORMS,
   CLINICIAN_FORM_KEYS,
   FORM_DRAFT,
   FORM_STATUS_OBS,
@@ -595,6 +596,13 @@ export function nextText(c: BreastCase): string {
   if (!c.earlier.length) return "Nothing pending · ready to mark complete";
   const { tile } = EARLIER[c.earlier[0].needs];
   return `Earlier case: ${(tile && EARLIER_NEXT[tile]) ?? "check and mark complete"}`;
+}
+
+/** What the mark "Unsent changes" says when it is pointed at. In the table it stands for one form, on a phone's card for all of the case. */
+export function unsentNote(forms: ClinicianFormKey[]): string {
+  const changed = `${forms.map((form) => CLINICIAN_FORMS[form].title).join(" and ")} ${forms.length === 1 ? "was" : "were"} changed`;
+  const open = forms.length === 1 ? "Open that form" : "Open each of them";
+  return `${changed} in this browser, and not all of it is in Avni. ${open}: answers that were not saved are listed at the top. The others are sent by themselves, or when you press Submit or Update.`;
 }
 
 /** The number beside the module's name: open cases in the user's hospitals. */

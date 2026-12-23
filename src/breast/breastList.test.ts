@@ -16,6 +16,7 @@ import {
   keptHospital,
   mayOpenCase,
   nextText,
+  unsentNote,
   openCount,
   referredInArea,
   tileCount,
@@ -407,6 +408,13 @@ describe("imaging, drafts kept in Avni, and completion", () => {
     expect(nextText(one(mammogram, { "PS Case status": "Completed" }))).toBe("Completed");
     expect(nextText({ ...one(mammogram, {}), unsent: ["imaging"] })).toBe("Unsent changes");
     expect(nextText({ ...one(null), unsent: ["assessment"] })).toBe("Imaging results");
+  });
+
+  // 24 Dec 2026: the mark told to submit the form, also where a colleague's save had kept the answers out, and on a phone's card it named no form.
+  it("says which form the mark is about, and what brings its changes into Avni", () => {
+    const how = "answers that were not saved are listed at the top. The others are sent by themselves, or when you press Submit or Update.";
+    expect(unsentNote(["imaging"])).toBe(`Imaging & reports was changed in this browser, and not all of it is in Avni. Open that form: ${how}`);
+    expect(unsentNote(["assessment", "imaging"])).toBe(`Detailed assessment and Imaging & reports were changed in this browser, and not all of it is in Avni. Open each of them: ${how}`);
   });
 
   it("is completed only once the case is marked complete", () => {

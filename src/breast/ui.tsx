@@ -2,8 +2,8 @@ import { Box, Button, Paper, Stack, Typography, type SxProps, type Theme } from 
 import type { ReactNode } from "react";
 import { StatusBadge } from "@/components/StatusBadge";
 import { CR, TONES, type Tone } from "@/theme/tokens";
-import { HIGH_RISK } from "./breastConcepts";
-import { imagingWords, type FormStatus, type ImagingStatus } from "./breastList";
+import { HIGH_RISK, type ClinicianFormKey } from "./breastConcepts";
+import { imagingWords, unsentNote, type FormStatus, type ImagingStatus } from "./breastList";
 import type { BiopsyWait } from "./imaging";
 
 // The breast screens' small parts, drawn with the oral review screens' own: StatusBadge for a
@@ -89,16 +89,8 @@ export function ImagingStatusPills({ status, biopsy }: { status: ImagingStatus; 
 }
 
 /** Beside the status of a form that was changed in this browser, where the change did not get into Avni (breastList.ts, unsent). */
-export function UnsentPill() {
-  return (
-    <StatusBadge
-      tone="caution"
-      label="Unsent changes"
-      tooltip="This form was changed in this browser, and not all of it is in Avni. Open the form, and submit or update it if it does not save by itself."
-      testId="breast-form-unsent"
-      state="unsent"
-    />
-  );
+export function UnsentPill({ forms }: { forms: ClinicianFormKey[] }) {
+  return <StatusBadge tone="caution" label="Unsent changes" tooltip={unsentNote(forms)} testId="breast-form-unsent" state="unsent" />;
 }
 
 /** The clinician assessment's place in the list: its own status, or that it waits for imaging. */

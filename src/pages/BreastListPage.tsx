@@ -32,6 +32,7 @@ import { useNavigate } from "react-router-dom";
 import { breastListKey } from "@/api/listState";
 import { useAuth } from "@/auth/authContext";
 import { breastSubjectPath } from "@/auth/programmes";
+import type { ClinicianFormKey } from "@/breast/breastConcepts";
 import {
   ALL_TILE,
   TAB_LABEL,
@@ -95,11 +96,11 @@ function EarlierCases({ of }: { of: BreastCase }) {
 }
 
 /** One form's cell in the table: its status, and under it that changes to it were not submitted. */
-function FormCell({ unsent, children }: { unsent: boolean; children: ReactNode }) {
+function FormCell({ of, form, children }: { of: BreastCase; form: ClinicianFormKey; children: ReactNode }) {
   return (
     <Stack spacing={0.5} alignItems="flex-start">
       {children}
-      {unsent && <UnsentPill />}
+      {of.unsent.includes(form) && <UnsentPill forms={[form]} />}
     </Stack>
   );
 }
@@ -339,7 +340,7 @@ export function BreastListPage() {
                   <FormStatusPill status={c.assessment} />
                   <ImagingStatusPills status={c.imaging} biopsy={c.biopsyWait} />
                   <ClinicianStatusPill status={c.clinician} waitsForImaging={c.clinicianWaitsForImaging} />
-                  {c.unsent.length > 0 && <UnsentPill />}
+                  {c.unsent.length > 0 && <UnsentPill forms={c.unsent} />}
                 </Stack>
                 <EarlierCases of={c} />
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
@@ -379,18 +380,18 @@ export function BreastListPage() {
                     </TableCell>
                     <TableCell>{referral(c)}</TableCell>
                     <TableCell>
-                      <FormCell unsent={c.unsent.includes("assessment")}>
+                      <FormCell of={c} form="assessment">
                         <FormStatusPill status={c.assessment} />
                       </FormCell>
                     </TableCell>
                     <TableCell>
-                      <FormCell unsent={c.unsent.includes("imaging")}>
+                      <FormCell of={c} form="imaging">
                         <ImagingStatusPills status={c.imaging} biopsy={c.biopsyWait} />
                         <EarlierCases of={c} />
                       </FormCell>
                     </TableCell>
                     <TableCell>
-                      <FormCell unsent={c.unsent.includes("clinician")}>
+                      <FormCell of={c} form="clinician">
                         <ClinicianStatusPill status={c.clinician} waitsForImaging={c.clinicianWaitsForImaging} />
                       </FormCell>
                     </TableCell>
