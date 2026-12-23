@@ -304,6 +304,36 @@ describe("drafts kept in Avni", () => {
     expect(body.observations).toEqual({ "PS Clinician case notes": "Seen today." });
   });
 
+  // 23 Dec 2026: another hospital picked on a draft never went, and the page said "Draft saved". Avni gives a hospital
+  // back as a record of its name, which passed for the one just picked.
+  it("sends a hospital picked in place of the saved one, and does not name one that was left alone", () => {
+    const risk = parseForm(riskJson);
+    const institution = allElements(risk).find((e) => e.concept.name === "PS Institution")!.concept.uuid;
+    const held = enc({
+      ID: "a",
+      "Encounter type": "Breast Cancer Risk Assessment",
+      "Encounter date time": "2026-11-22T00:00:00.000Z",
+      observations: { "PS Assessment form status": "Draft", "Encounter ID": "P4001BRA001", "PS Institution": { "Mammography Centre": "JSS Hospital", District: "Mysuru" } },
+    });
+    const read = viewOf({ [institution]: "JSS Hospital" });
+    const said = (picked: string) =>
+      buildSubmission(
+        input({
+          formKey: "assessment",
+          mode: "draft",
+          form: risk,
+          existing: held,
+          siblings: [held],
+          placeUuids: new Set(["jss", "kmch"]),
+          loaded: { answers: read.answers, unmapped: new Set() },
+          saved: read,
+          view: viewOf({ [institution]: picked }),
+        }),
+      ).body.observations;
+    expect(said("kmch")).toEqual({ "PS Institution": "kmch" });
+    expect(said("JSS Hospital")).toEqual({});
+  });
+
   it("clears at a submit only what Avni has: an answer a colleague gives in the same moment stays", () => {
     const [, , diagnosis] = allElements(form).map((e) => e.concept.name);
     const cleared = (observations: Record<string, unknown>) => buildSubmission(input({ existing: saved({ "PS Clinician form status": "Draft", ...observations }) })).body.observations;

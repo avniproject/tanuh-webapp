@@ -243,8 +243,8 @@ export function buildSubmission(input: SubmitInput): Submission {
   // The same holds for what the app itself writes. Should a colleague submit the form in the moment a draft goes, it
   // stays submitted, with the outcome of what they entered.
   if (input.mode === "draft") {
-    for (const [name, value] of Object.entries(observations)) {
-      if (sameObservations({ [name]: before[name] }, { [name]: value })) delete observations[name];
+    for (const name of [ENCOUNTER_ID_CONCEPT.name, FORM_STATUS_OBS[input.formKey], IMAGING_OBS.groundTruth]) {
+      if (sameObservations({ [name]: before[name] }, { [name]: observations[name] })) delete observations[name];
     }
   }
   // The case's status is kept on the review, so a review that opens the case again says so in the same save.
