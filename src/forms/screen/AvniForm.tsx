@@ -230,6 +230,7 @@ export function AvniForm({
     onSubmit(view);
   };
 
+  const locked = readOnly || submitting || held;
   const field = (element: ElementDef, group?: ElementDef, row?: number) => {
     if (!isVisible(view.statuses, element, row)) return null;
     const value = group
@@ -242,7 +243,7 @@ export function AvniForm({
         element={element}
         value={value}
         status={view.statuses.get(statusKey(element.uuid, row))}
-        disabled={readOnly || submitting || held}
+        disabled={locked}
         places={element.concept.dataType === "Location" ? placesOf(element) : NO_PLACES}
         placesFailed={placesFailed}
         required={attempted && missingKeys.has(statusKey(element.uuid, row))}
@@ -274,8 +275,17 @@ export function AvniForm({
                 </Typography>
                 {!readOnly && (
                   <ButtonBase
+                    disabled={locked}
                     onClick={() => change((a) => withoutRow(a, element.concept.uuid, i))}
-                    sx={{ px: 1.5, py: 0.5, borderRadius: CR.radius.pill, fontFamily: CR.font, fontSize: 13, color: CR.error }}
+                    sx={{
+                      px: 1.5,
+                      py: 0.5,
+                      borderRadius: CR.radius.pill,
+                      fontFamily: CR.font,
+                      fontSize: 13,
+                      color: CR.error,
+                      "&.Mui-disabled": { opacity: 0.55 },
+                    }}
                   >
                     Remove
                   </ButtonBase>
@@ -287,6 +297,7 @@ export function AvniForm({
         </Stack>
         {!readOnly && (repeatable || rows.length === 0) && (
           <ButtonBase
+            disabled={locked}
             onClick={() => change((a) => withNewRow(a, element.concept.uuid))}
             sx={{
               mt: 1.5,
@@ -299,6 +310,7 @@ export function AvniForm({
               fontWeight: 600,
               color: CR.brandPressed,
               "&:focus-visible": { outline: `2px solid ${CR.brand}`, outlineOffset: 2 },
+              "&.Mui-disabled": { opacity: 0.55 },
             }}
           >
             {rows.length ? "Add another record" : "Add a record"}
