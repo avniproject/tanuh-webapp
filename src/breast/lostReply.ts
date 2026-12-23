@@ -2,7 +2,7 @@
 // the page can tell its own save from a colleague's: Avni then holds what it had, with that save written over it, and
 // nothing else. A login and a time would not tell them apart, since two people may work under one login.
 import type { EncounterApiResponse } from "@/api/types";
-import type { Answers } from "@/forms/engine/answers";
+import { placeName, type Answers } from "@/forms/engine/answers";
 import type { Observations } from "./imaging";
 import { formAnswers } from "./version";
 
@@ -13,8 +13,14 @@ export interface Sent {
   observations: Observations;
 }
 
-/** A visit's answers with a save written over them. A null takes an answer off, as Avni's partial update does. */
-export const asSaved = (visit: EncounterApiResponse | null, said: Observations): Observations => formAnswers({ ...visit?.observations, ...said });
+/**
+ * A visit's answers with a save written over them. A null takes an answer off, as Avni's partial update does, and a
+ * place, which is sent as its uuid, is known by its name from then on.
+ */
+export function asSaved(visit: EncounterApiResponse | null, said: Observations, places: ReadonlyMap<unknown, string>): Observations {
+  const named = Object.entries(said).map(([name, value]) => [name, places.get(value) ?? value]);
+  return formAnswers({ ...visit?.observations, ...Object.fromEntries(named) });
+}
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -46,13 +52,9 @@ export function crossed(before: Observations, after: Observations, said: Observa
   return !sameObservations(unsaid(after), unsaid(before));
 }
 
-/**
- * Whether Avni holds exactly what is expected of it, question by question. A hospital is sent as its uuid and comes back
- * as its name and place, so that one answer is taken as it is.
- */
+/** Whether Avni holds exactly what is expected of it, question by question. A hospital that was picked is expected by its name (asSaved). */
 export function sameObservations(held: Observations, expected: Observations): boolean {
   const [a, b] = [formAnswers(held), formAnswers(expected)];
-  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every(
-    (name) => (isRecord(a[name]) && typeof b[name] === "string") || same(a[name], b[name]),
-  );
+  const inWords = (value: unknown, other: unknown) => (isRecord(value) && typeof other === "string" ? placeName(value) : value);
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((name) => same(inWords(a[name], b[name]), b[name]));
 }

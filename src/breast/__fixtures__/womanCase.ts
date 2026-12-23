@@ -8,6 +8,7 @@ import type { Answers } from "@/forms/engine/answers";
 import { allElements, parseForm, type ElementDef } from "@/forms/engine/formDef";
 import { BREAST_VISITS, type ClinicianFormKey } from "../breastConcepts";
 import type { WomanCase } from "../womanCase";
+import { HOSPITAL } from "./fakeAvni";
 
 export const forms = { screening: parseForm(screeningJson), assessment: parseForm(riskJson), imaging: parseForm(imagingJson), clinician: parseForm(clinicianJson) };
 export type FormKey = keyof typeof forms;
@@ -46,7 +47,7 @@ export const womanWith = (screening: Record<string, unknown>, submitted: Partial
     nextReferralAt: null,
     earlier: [],
     newerScreening: false,
-    placesOf: () => [{ uuid: "h1", name: "Devanahalli MC", type: "Mammography Centre" }],
+    placesOf: () => [HOSPITAL],
     placesFailed: false,
   };
 };

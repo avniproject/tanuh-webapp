@@ -4,6 +4,11 @@ import type { PatchEncounterBody, UpsertEncounterBody } from "@/api/encounters";
 import type { EncounterApiResponse } from "@/api/types";
 import { BREAST_VISITS, type ClinicianFormKey } from "../breastConcepts";
 
+/** The one hospital of the clinicians' area. */
+export const HOSPITAL = { uuid: "h1", name: "Devanahalli MC", type: "Mammography Centre" };
+/** A place is sent as its uuid, and given back by its name and that of the place it lies in. */
+const inWords = (value: unknown) => (value === HOSPITAL.uuid ? { [HOSPITAL.type]: HOSPITAL.name, Taluk: "Devanahalli" } : value);
+
 /**
  * Avni holding these visits. A create with a reference it has replaces that visit's answers, a partial update is merged
  * into them and a null takes one off, and each save is marked with who made it and when, a new visit with who began it.
@@ -12,7 +17,7 @@ export function fakeAvni(visits: EncounterApiResponse[] = [], me = "dr.one") {
   const held = [...visits];
   let saves = 0;
   const marked = (audit: EncounterApiResponse["audit"]) => ({ ...audit, "Last modified at": `2026-12-22T10:00:0${++saves}.000Z`, "Last modified by": me });
-  const given = (observations: Record<string, unknown>) => Object.fromEntries(Object.entries(observations).filter(([, v]) => v !== null));
+  const given = (observations: Record<string, unknown>) => Object.fromEntries(Object.entries(observations).flatMap(([name, v]) => (v === null ? [] : [[name, inWords(v)]])));
   const put = (visit: EncounterApiResponse) => {
     const at = held.findIndex((v) => v.ID === visit.ID);
     held.splice(at < 0 ? held.length : at, 1, visit);

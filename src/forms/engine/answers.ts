@@ -37,6 +37,9 @@ export class ConceptRegistry {
 /** The data types the app can show, take an answer for, and send back unchanged. */
 const READABLE = new Set(["Coded", "Numeric", "Text", "Notes", "Date", "DateTime", "Location", "Id"]);
 
+/** The name of a place. Avni gives a Location answer back as {typeName: title}, the place itself first and then those it lies in. */
+export const placeName = (value: Record<string, unknown>): string | undefined => Object.values(value).find((v) => typeof v === "string");
+
 /** `lossy`: the stored value was not taken over whole, so it must never be written back from here. */
 function fieldFromApi(concept: ConceptDef, value: unknown): { value: FieldValue | undefined; lossy: boolean } {
   if (value === null || value === undefined) return { value: undefined, lossy: false };
@@ -61,12 +64,8 @@ function fieldFromApi(concept: ConceptDef, value: unknown): { value: FieldValue 
     return Number.isFinite(n) ? { value: n, lossy: false } : { value: undefined, lossy: true };
   }
   if (concept.dataType === "Location") {
-    // {typeName: title}, the place itself first. The title is for display only: it is not the stored
-    // value (an address uuid), so it is never sent back (see submit.ts).
-    if (typeof value === "object" && !Array.isArray(value)) {
-      const titles = Object.values(value as Record<string, unknown>).filter((v) => typeof v === "string");
-      return { value: titles.length ? String(titles[0]) : undefined, lossy: true };
-    }
+    // The name is for display only: it is not the stored value (an address uuid), so it is never sent back (see submit.ts).
+    if (typeof value === "object" && !Array.isArray(value)) return { value: placeName(value as Record<string, unknown>), lossy: true };
     return { value: typeof value === "string" ? value : undefined, lossy: true };
   }
   if (typeof value === "string" || typeof value === "number") return { value: String(value), lossy: false };

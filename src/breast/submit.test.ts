@@ -37,6 +37,31 @@ const referral = (ID: string, on: string) =>
   enc({ ID, "Encounter type": "Breast Cancer Screening", "Encounter date time": on, observations: { "PS Refer for breast care": "Yes" } });
 const screening = referral("scr-1", "2026-11-20T05:00:00.000Z");
 const now = new Date("2026-11-23T08:00:00.000Z");
+/** A Detailed assessment draft that has JSS Hospital in Avni, saved again with this pick. */
+const hospitalPick = (picked: string): Partial<SubmitInput> => {
+  const risk = parseForm(riskJson);
+  const institution = allElements(risk).find((e) => e.concept.name === "PS Institution")!.concept.uuid;
+  const existing = enc({
+    ID: "a",
+    "External ID": "breast-assessment-scr-1",
+    "Encounter type": "Breast Cancer Risk Assessment",
+    "Encounter date time": "2026-11-22T00:00:00.000Z",
+    observations: { "PS Assessment form status": "Draft", "Encounter ID": "P4001BRA001", "PS Institution": { "Mammography Centre": "JSS Hospital", District: "Mysuru" } },
+    audit: { "Last modified at": "2026-11-22T00:00:00.000Z", "Last modified by": "dr.one" },
+  });
+  const read = viewOf({ [institution]: "JSS Hospital" });
+  return {
+    formKey: "assessment",
+    mode: "draft",
+    form: risk,
+    existing,
+    siblings: [existing],
+    places: new Map([["jss", "JSS Hospital"], ["kmch", "KMCH"]]),
+    loaded: { answers: read.answers, unmapped: new Set() },
+    saved: read,
+    view: viewOf({ [institution]: picked }),
+  };
+};
 const input = (over: Partial<SubmitInput> = {}): SubmitInput => ({
   formKey: "clinician",
   mode: "submit",
@@ -49,7 +74,7 @@ const input = (over: Partial<SubmitInput> = {}): SubmitInput => ({
   siblings: [],
   openClinicianVisit: false,
   imagingVisit: null,
-  placeUuids: new Set<string>(),
+  places: new Map<string, string>(),
   loaded: { answers: {}, unmapped: new Set<string>() },
   saved: null,
   now,
@@ -146,7 +171,7 @@ describe("buildSubmission", () => {
     const done = enc({ ID: "done", "Encounter date time": "2026-11-21T09:00:00.000Z" });
     const shown = buildSubmission(input({ form: withPlace, existing: done, view: viewOf({ ...answers, loc: "Devanahalli MC" }) }));
     expect(shown.body.observations).not.toHaveProperty("PS Institution");
-    const picked = buildSubmission(input({ form: withPlace, existing: done, placeUuids: new Set(["h1"]), view: viewOf({ ...answers, loc: "h1" }) }));
+    const picked = buildSubmission(input({ form: withPlace, existing: done, places: new Map([["h1", "Devanahalli MC"]]), view: viewOf({ ...answers, loc: "h1" }) }));
     expect(picked.body.observations["PS Institution"]).toBe("h1");
   });
 
@@ -312,29 +337,7 @@ describe("drafts kept in Avni", () => {
   // 23 Dec 2026: another hospital picked on a draft never went, and the page said "Draft saved". Avni gives a hospital
   // back as a record of its name, which passed for the one just picked.
   it("sends a hospital picked in place of the saved one, and does not name one that was left alone", () => {
-    const risk = parseForm(riskJson);
-    const institution = allElements(risk).find((e) => e.concept.name === "PS Institution")!.concept.uuid;
-    const held = enc({
-      ID: "a",
-      "Encounter type": "Breast Cancer Risk Assessment",
-      "Encounter date time": "2026-11-22T00:00:00.000Z",
-      observations: { "PS Assessment form status": "Draft", "Encounter ID": "P4001BRA001", "PS Institution": { "Mammography Centre": "JSS Hospital", District: "Mysuru" } },
-    });
-    const read = viewOf({ [institution]: "JSS Hospital" });
-    const said = (picked: string) =>
-      buildSubmission(
-        input({
-          formKey: "assessment",
-          mode: "draft",
-          form: risk,
-          existing: held,
-          siblings: [held],
-          placeUuids: new Set(["jss", "kmch"]),
-          loaded: { answers: read.answers, unmapped: new Set() },
-          saved: read,
-          view: viewOf({ [institution]: picked }),
-        }),
-      ).body.observations;
+    const said = (picked: string) => buildSubmission(input(hospitalPick(picked))).body.observations;
     expect(said("kmch")).toEqual({ "PS Institution": "kmch" });
     expect(said("JSS Hospital")).toEqual({});
   });
@@ -998,6 +1001,41 @@ describe("a save that got no clear answer", () => {
     const { deps: d } = losing(opened, { saves: false });
     expect(await submitClinicianForm(input({ existing: opened }), d)).toEqual({ ok: false, retry: true, unsure: true, message: NOT_SAVED });
     expect(d.onSaved).not.toHaveBeenCalled();
+  });
+
+  // 23 Dec 2026: any hospital passed for the one that was picked, so a colleague's took its place without a word.
+  describe("with a hospital picked in it", () => {
+    const from = (name: string, by: string) => (v: EncounterApiResponse) => ({
+      ...v,
+      observations: { ...v.observations, "PS Institution": { "Mammography Centre": name, District: "Mysuru" } },
+      audit: { "Last modified at": "2026-11-23T08:00:01.000Z", "Last modified by": by },
+    });
+    const picked = hospitalPick("kmch");
+
+    it("is found by the name of that hospital, and not taken for in when the form has another", async () => {
+      const after = (kept: ReturnType<typeof from>) => {
+        const { held, deps: d } = losing(picked.existing!);
+        d.patch = vi.fn(() => {
+          held[0] = kept(held[0]);
+          return Promise.reject(lost());
+        });
+        return submitClinicianForm(input(picked), d);
+      };
+      expect(await after(from("KMCH", "dr.one"))).toMatchObject({ ok: true, draft: { ID: "a" } });
+      expect(await after(from("Devanahalli MC", "dr.two"))).toMatchObject({ ok: false, stale: true, why: "This form was saved by dr.two" });
+    });
+
+    it("is known by that name too when the connection is back: found, it is not sent again", async () => {
+      const again = async (kept: ReturnType<typeof from>) => {
+        const { sent, held, back } = await firstTry(picked);
+        held[0] = kept(held[0]);
+        const result = await submitClinicianForm(input({ ...picked, unsure: sent }), back);
+        expect(back.patch).not.toHaveBeenCalled();
+        return result;
+      };
+      expect(await again(from("KMCH", "dr.one"))).toMatchObject({ ok: true, draft: { ID: "a" } });
+      expect(await again(from("Devanahalli MC", "dr.two"))).toMatchObject({ ok: false, stale: true, why: "This form was saved by dr.two" });
+    });
   });
 
   it("is said to be unconfirmed when the form cannot be read again either, and stays so while it cannot", async () => {

@@ -55,8 +55,8 @@ export interface SubmitInput {
   openClinicianVisit: boolean;
   /** The saved Imaging & reports of the case as the page holds it: what a review is made on. */
   imagingVisit: EncounterApiResponse | null;
-  /** The uuids of the places the form's Location questions offer. */
-  placeUuids: ReadonlySet<string>;
+  /** The places the form's Location questions offer: their names by uuid. */
+  places: ReadonlyMap<string, string>;
   /** The saved visit's answers as they were read, and which questions were not read in full. */
   loaded: ReadAnswers;
   /** Those answers as the form's rules show them today; null for a form never saved. */
@@ -198,7 +198,7 @@ export function buildSubmission(input: SubmitInput): Submission {
   for (const e of questions) {
     // A Location is stored as an address uuid. A value that is not one of the listed places is the
     // name Avni displayed for the saved answer, and is never sent.
-    const notAPlace = isLocation(e) && !input.placeUuids.has(String(observations[e.concept.name]));
+    const notAPlace = isLocation(e) && !input.places.has(String(observations[e.concept.name]));
     if (notAPlace || notRead(e)) delete observations[e.concept.name];
   }
   const encounterId =
@@ -465,7 +465,7 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
     if (!sameVersion(current, opened)) {
       if (!current || !input.unsure || !sameObservations(answersOf(current), input.unsure.observations)) return changedByAnother(current, me);
       // The earlier try got there; only its answer was lost. What was typed since is built on it.
-      inAvni = sameObservations(asSaved(input.existing, buildSubmission(input).body.observations), input.unsure.observations);
+      inAvni = sameObservations(asSaved(input.existing, buildSubmission(input).body.observations, input.places), input.unsure.observations);
       arrived = mode === "draft" && savedStatus(current, FORM_STATUS_OBS[formKey]) === "submitted";
       base = { ...input, ...deps.adopt(current) };
       draft = current;
@@ -498,7 +498,7 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
           closesUnseen = !(await reopenCase(review, deps)) && !followUpPending(after, answersOf(review));
         }
       }
-      const sent: Sent = { answers: input.view.kept, observations: asSaved(existing, submission.body.observations) };
+      const sent: Sent = { answers: input.view.kept, observations: asSaved(existing, submission.body.observations, input.places) };
       if (deps.onSending?.(sent) === false) return NOT_SENT;
       unsure = false; // this save says all that the earlier one said
       let lost: unknown = null;

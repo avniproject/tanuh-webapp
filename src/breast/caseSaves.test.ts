@@ -803,7 +803,7 @@ describe("answers that somebody else's save kept out of Avni", () => {
       reread("assessment");
       type("assessment", {});
       await saves.flush();
-      expect(avni.held[1].observations).toMatchObject({ "PS Height cm": 158, "PS Waist circumference cm": 80, "PS Institution": "h1" });
+      expect(avni.held[1].observations).toMatchObject({ "PS Height cm": 158, "PS Waist circumference cm": 80, "PS Institution": { "Mammography Centre": "Devanahalli MC" } });
     });
   });
 

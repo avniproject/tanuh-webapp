@@ -83,12 +83,12 @@ const about = (woman: WomanCase, form: ClinicianFormKey, view: FormView): About 
   changed: changedAnswers(view.kept, openedView(woman, form).kept),
 });
 
-/** The places the form's hospital questions offer. */
-const placeUuids = (woman: WomanCase, form: ClinicianFormKey): Set<string> =>
-  new Set(
+/** The places the form's hospital questions offer: their names by uuid. */
+const placesOn = (woman: WomanCase, form: ClinicianFormKey): Map<string, string> =>
+  new Map(
     allElements(woman.forms[form])
       .filter((e) => e.concept.dataType === "Location")
-      .flatMap((e) => woman.placesOf(e).map((p) => p.uuid)),
+      .flatMap((e) => woman.placesOf(e).map((p) => [p.uuid, p.name])),
   );
 
 export function createCaseSaves({ storage, scope, me, api, show }: Options): CaseSaves {
@@ -220,7 +220,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
         siblings: from.visits[form],
         openClinicianVisit: isSubmitted(from, "assessment") ? !reviewUnbooked(from) : !!from.booked.clinician || !!from.submitted.clinician,
         imagingVisit: from.submitted.imaging,
-        placeUuids: placeUuids(from, form),
+        places: placesOn(from, form),
         loaded: visitAnswers(from.submitted[form], registryOf(from)),
         saved: savedView(from, form),
         leaving,

@@ -5,10 +5,17 @@ import { asSaved, sameObservations, stillHolds } from "./lostReply";
 
 const visit = (observations: Record<string, unknown>) => ({ ID: "v", observations }) as unknown as EncounterApiResponse;
 
+const nowhere = new Map<string, string>();
+
 describe("what Avni holds once a save is in", () => {
   it("is what it had, with what the save said written over it", () => {
-    expect(asSaved(visit({ A: 1, B: "old", C: "stays" }), { A: null, B: "new", D: ["x"] })).toEqual({ B: "new", C: "stays", D: ["x"] });
-    expect(asSaved(null, { A: 1, B: null })).toEqual({ A: 1 });
+    expect(asSaved(visit({ A: 1, B: "old", C: "stays" }), { A: null, B: "new", D: ["x"] }, nowhere)).toEqual({ B: "new", C: "stays", D: ["x"] });
+    expect(asSaved(null, { A: 1, B: null }, nowhere)).toEqual({ A: 1 });
+  });
+
+  it("names a hospital, which is sent as its uuid", () => {
+    const places = new Map([["c1d2-uuid", "Devanahalli MC"]]);
+    expect(asSaved(null, { "PS Institution": "c1d2-uuid", Notes: "c1d2" }, places)).toEqual({ "PS Institution": "Devanahalli MC", Notes: "c1d2" });
   });
 });
 
@@ -45,8 +52,10 @@ describe("sameObservations", () => {
     expect(sameObservations({ A: ["x", "y"] }, { A: ["y", "x"] })).toBe(false);
   });
 
-  it("takes a hospital's name for the uuid that was sent: Avni answers with nothing else", () => {
-    expect(sameObservations({ "PS Institution": { Hospital: "Devanahalli MC", Taluk: "Devanahalli" } }, { "PS Institution": "c1d2-uuid" })).toBe(true);
+  it("knows a hospital by its name, which Avni gives back first: the places it lies in come after it", () => {
+    const held = { "PS Institution": { Hospital: "Devanahalli MC", Taluk: "Devanahalli" } };
+    expect(sameObservations(held, { "PS Institution": "Devanahalli MC" })).toBe(true);
+    for (const other of ["Vijayapura GH", "Devanahalli"]) expect(sameObservations(held, { "PS Institution": other })).toBe(false);
   });
 
   it("does not mind the order of a record's fields, a field without an answer, or one file as a list", () => {
