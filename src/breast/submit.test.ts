@@ -168,6 +168,13 @@ const avni = (...visits: EncounterApiResponse[]) => {
   };
   return { held, deps };
 };
+/** Avni keeping the clinician's note in words of its own: its answer to the save has them, and so has every later look. */
+function inItsOwnWords(d: SubmitDeps) {
+  const { create, patch } = d;
+  const own = <B extends { observations: Record<string, unknown> }>(body: B): B => ({ ...body, observations: { ...body.observations, [notes.concept.name]: "SEEN TODAY" } });
+  d.create = vi.fn((body) => create(own(body)));
+  d.patch = vi.fn((uuid, body) => patch(uuid, own(body)));
+}
 /** The same, which does some things its own way. */
 const deps = (over: Partial<SubmitDeps> = {}, ...held: EncounterApiResponse[]): SubmitDeps => ({ ...avni(...held).deps, ...over });
 
@@ -1125,8 +1132,12 @@ describe("somebody else's save, written by Avni at the same moment", () => {
     expect(result).toMatchObject({ ok: false, stale: true, why: expect.stringContaining("saved under your own login") });
   });
 
-  it("that gave one of the questions another answer is said", async () => {
-    expect((await overlapped({}, { observations: { [mine]: "Theirs" } })).result).toMatchObject({ ok: false, stale: true, why: "This form was saved by dr.two" });
+  it("that gave one of the questions another answer is said, under the same login too", async () => {
+    for (const [by, why] of [["dr.two", "This form was saved by dr.two"], ["dr.one", "This form was saved under your own login, in another window or on another computer,"]]) {
+      const { result, d } = await overlapped({}, { observations: { [mine]: "Theirs" } }, { by });
+      expect(result, by).toMatchObject({ ok: false, stale: true, why });
+      expect(d.onSaved).not.toHaveBeenCalled();
+    }
   });
 
   it("that discarded the form right after its submit is said", async () => {
@@ -1148,8 +1159,11 @@ describe("somebody else's save, written by Avni at the same moment", () => {
     expect((await overlapped({}, { observations: { [diagnosis]: "Benign" } })).result).toEqual({ ok: true, warning: null });
   });
 
-  it("is not suspected when Avni words an answer another way and only this login has saved", async () => {
-    expect((await overlapped({}, { observations: { [mine]: "Seen today. " } }, { by: "dr.one" })).result).toEqual({ ok: true, warning: null });
+  it("is not suspected when Avni words an answer another way, whoever has saved since", async () => {
+    const { held, deps: d } = avni(before);
+    inItsOwnWords(d);
+    d.settled = vi.fn(async () => void (held[0] = { ...held[0], observations: { ...held[0].observations, [diagnosis]: "Benign" }, audit: { "Last modified by": "dr.two" } }));
+    expect(await submitClinicianForm(input({ existing: before }), d)).toEqual({ ok: true, warning: null });
   });
 
   it("cannot be told when Avni does not answer any more, or does not list a form just made: its answer to the submit stands", async () => {
@@ -1180,15 +1194,25 @@ describe("an automatic save", () => {
     }
   });
 
-  it("is not built on when a colleague saved the form before it was read again", async () => {
+  /** A draft that another save follows before the form is read again. */
+  async function followedBy(observations: Record<string, unknown>, by: string) {
     const { held, deps: d } = avni();
-    const create = d.create;
-    d.create = vi.fn(async (body) => {
-      const mine = await create(body);
-      held[0] = { ...held[0], observations: { ...held[0].observations, "PS Clinician case notes": "Hers" }, audit: { "Last modified at": "2026-12-22T10:00:09.000Z", "Last modified by": "dr.two" } };
-      return mine;
-    });
-    expect(await submitClinicianForm(draft(), d)).toMatchObject({ ok: false, stale: true, message: expect.stringContaining("saved by dr.two") });
+    d.settled = vi.fn(async () => void (held[0] = { ...held[0], observations: { ...held[0].observations, ...observations }, audit: { "Last modified at": "2026-12-22T10:00:09.000Z", "Last modified by": by } }));
+    return { result: await submitClinicianForm(draft(), d), d };
+  }
+
+  it("is not built on when its answers were replaced before the form was read again, under the same login too", async () => {
+    for (const [by, message] of [["dr.two", "saved by dr.two"], ["dr.one", "saved under your own login"]]) {
+      const { result, d } = await followedBy({ "PS Clinician case notes": "Theirs" }, by);
+      expect(result, by).toMatchObject({ ok: false, stale: true, message: expect.stringContaining(message) });
+      expect(d.onSaved).not.toHaveBeenCalled();
+    }
+  });
+
+  it("is not built on when a colleague's answers came beside its own, and says whose they are", async () => {
+    const { result, d } = await followedBy({ "PS Height cm": 158 }, "dr.two");
+    expect(result).toMatchObject({ ok: false, stale: true, why: "This form was saved by dr.two" });
+    expect(d.onSaved).toHaveBeenCalledTimes(1); // the lists show both
   });
 
   // The page would not have known of their answers, and its next save would have wiped them.
@@ -1235,14 +1259,9 @@ describe("an automatic save", () => {
   });
 
   // An answer that Avni words another way than it was sent must not read as somebody else's change.
-  it("counts as saved when nobody but this login has written since, however Avni words an answer", async () => {
+  it("counts as saved however Avni words an answer", async () => {
     const { held, deps: d } = avni();
-    const create = d.create;
-    d.create = vi.fn(async (body) => {
-      const mine = await create(body);
-      held[0] = { ...held[0], observations: { ...held[0].observations, "PS Clinician case notes": "Seen today. " } };
-      return mine;
-    });
+    inItsOwnWords(d);
     expect(await submitClinicianForm(draft(), d)).toEqual({ ok: true, warning: null, draft: held[0] });
   });
 });

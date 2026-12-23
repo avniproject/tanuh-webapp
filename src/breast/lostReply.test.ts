@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EncounterApiResponse } from "@/api/types";
-import { asSaved, sameObservations } from "./lostReply";
+import { CASE_OBS } from "./breastConcepts";
+import { asSaved, sameObservations, stillHolds } from "./lostReply";
 
 const visit = (observations: Record<string, unknown>) => ({ ID: "v", observations }) as unknown as EncounterApiResponse;
 
@@ -8,6 +9,30 @@ describe("what Avni holds once a save is in", () => {
   it("is what it had, with what the save said written over it", () => {
     expect(asSaved(visit({ A: 1, B: "old", C: "stays" }), { A: null, B: "new", D: ["x"] })).toEqual({ B: "new", C: "stays", D: ["x"] });
     expect(asSaved(null, { A: 1, B: null })).toEqual({ A: 1 });
+  });
+});
+
+describe("whether Avni still holds what a save said, a moment after it answered", () => {
+  const said = { A: 1, B: null, C: "seen today" };
+  const answer = { A: 1, C: "Seen today", Z: 9 };
+
+  it("goes by the questions the save named, in the words they were sent in or in those of Avni's answer", () => {
+    for (const C of ["seen today", "Seen today"]) expect(stillHolds({ A: 1, C, D: "a colleague's" }, said, answer)).toBe(true);
+  });
+
+  it("is over when one of them has another answer, has none, or has one again that was taken off", () => {
+    for (const now of [{ A: 2, C: "Seen today" }, { C: "Seen today" }, { A: 1, B: "back", C: "Seen today" }]) expect(stillHolds(now, said, answer)).toBe(false);
+  });
+
+  it("knows one hospital from another, which was sent as a uuid", () => {
+    const hospital = (name: string) => ({ "PS Institution": { Hospital: name, Taluk: "Devanahalli" } });
+    const sent = { "PS Institution": "c1d2-uuid" };
+    expect(stillHolds(hospital("Devanahalli MC"), sent, hospital("Devanahalli MC"))).toBe(true);
+    expect(stillHolds(hospital("Vijayapura GH"), sent, hospital("Devanahalli MC"))).toBe(false);
+  });
+
+  it("leaves out the case's status, which the app writes on the review by itself", () => {
+    expect(stillHolds({ [CASE_OBS.status]: "Completed" }, { [CASE_OBS.status]: "Open" }, { [CASE_OBS.status]: "Open" })).toBe(true);
   });
 });
 

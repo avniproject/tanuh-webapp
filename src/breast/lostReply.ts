@@ -28,6 +28,18 @@ function plain(v: unknown): unknown {
     .map(([k, x]) => [k, plain(x)]);
 }
 
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(plain(a)) === JSON.stringify(plain(b));
+
+/**
+ * Whether Avni still holds what a save said a moment after it answered: each answer in the words it was sent in, or in
+ * those of Avni's `answer` to that save. The answer names a hospital, which was sent as a uuid. Who saved last does not
+ * tell, since two computers may work under one login.
+ */
+export function stillHolds(now: Observations, said: Observations, answer: Observations): boolean {
+  const [held, sent, answered] = [now, said, answer].map(formAnswers);
+  return Object.keys(said).every((name) => same(held[name], sent[name]) || same(held[name], answered[name]));
+}
+
 /** Whether somebody else saved the visit between the look before a save and that save, going by the answers it said nothing of. */
 export function crossed(before: Observations, after: Observations, said: Observations): boolean {
   const unsaid = (o: Observations) => Object.fromEntries(Object.entries(o).filter(([name]) => !(name in said)));
@@ -41,6 +53,6 @@ export function crossed(before: Observations, after: Observations, said: Observa
 export function sameObservations(held: Observations, expected: Observations): boolean {
   const [a, b] = [formAnswers(held), formAnswers(expected)];
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].every(
-    (name) => (isRecord(a[name]) && typeof b[name] === "string") || JSON.stringify(plain(a[name])) === JSON.stringify(plain(b[name])),
+    (name) => (isRecord(a[name]) && typeof b[name] === "string") || same(a[name], b[name]),
   );
 }

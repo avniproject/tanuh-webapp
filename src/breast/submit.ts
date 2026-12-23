@@ -30,7 +30,7 @@ import {
 import { formVisitFor, nextReferralAt, savedStatus } from "./breastList";
 import { GROUND_TRUTH_INPUTS, IMAGING_OBS, followUpPending, groundTruth, imagingChanges, markedComplete, newlyAdvisesBiopsy, type Observations } from "./imaging";
 import { closedQuestions, hiddenResults, leavingOf, type Leaving } from "./leaving";
-import { asSaved, crossed, sameObservations, type Sent } from "./lostReply";
+import { asSaved, crossed, sameObservations, stillHolds, type Sent } from "./lostReply";
 import { sameVersion } from "./version";
 import { bookedVisitFor } from "./womanCase";
 
@@ -378,14 +378,20 @@ async function reopenCase(review: EncounterApiResponse, deps: SubmitDeps): Promi
   }
 }
 
-/**
- * How a save ended, going by what Avni holds after it. `lost`: the fault that came in place of an answer, if one did.
- * `before`: the form as Avni had it.
- */
-async function endOf(
-  sent: Sent,
-  { lost, before, me, readAgain }: { lost: unknown; before: EncounterApiResponse | null; me: string; readAgain: () => Promise<EncounterApiResponse | null> },
-): Promise<{ saved: EncounterApiResponse } | { failure: SubmitResult }> {
+interface Ending {
+  /** The answers the save named. */
+  said: Observations;
+  /** Avni's answer to it, or null and the fault that came in its place. */
+  reply: EncounterApiResponse | null;
+  lost: unknown;
+  /** The form as Avni had it. */
+  before: EncounterApiResponse | null;
+  me: string;
+  readAgain: () => Promise<EncounterApiResponse | null>;
+}
+
+/** How a save ended, going by what Avni holds after it. */
+async function endOf(sent: Sent, { said, reply, lost, before, me, readAgain }: Ending): Promise<{ saved: EncounterApiResponse } | { failure: SubmitResult }> {
   let now: EncounterApiResponse | null;
   try {
     now = await readAgain();
@@ -394,17 +400,14 @@ async function endOf(
   }
   if (!lost && !now) return { failure: UNCONFIRMED };
   if (lost && sameVersion(now, before)) return { failure: { ok: false, retry: true, unsure: true, message: failure(lost) } };
-  // An answer that Avni words another way than it was sent is no colleague's, if nobody else has written since.
-  const mine = sameObservations(answersOf(now), sent.observations) || (!lost && now?.audit?.["Last modified by"] === me);
+  // With no answer to go by, the whole form has to be as expected. Otherwise `crossed` looks at the rest of it.
+  const mine = reply ? stillHolds(answersOf(now), said, answersOf(reply)) : sameObservations(answersOf(now), sent.observations);
   return now && mine ? { saved: now } : { failure: changedByAnother(now, me) };
 }
 
 /** Whether Avni still holds a submit it answered: what the submit said is on the form, whatever else a colleague has added. */
-function stillIn(now: EncounterApiResponse, formKey: ClinicianFormKey, said: Observations, me: string): boolean {
-  if (savedStatus(now, FORM_STATUS_OBS[formKey]) !== "submitted") return false;
-  const held = Object.fromEntries(Object.entries(answersOf(now)).filter(([name]) => name in said));
-  return sameObservations(held, said) || now.audit?.["Last modified by"] === me; // Avni may word an answer another way
-}
+const stillIn = (now: EncounterApiResponse, formKey: ClinicianFormKey, said: Observations, reply: EncounterApiResponse | null): boolean =>
+  savedStatus(now, FORM_STATUS_OBS[formKey]) === "submitted" && stillHolds(answersOf(now), said, answersOf(reply));
 
 /** How long that is waited for. Avni writes a visit in well under a second. */
 const SAME_MOMENT_MS = 1500;
@@ -513,19 +516,22 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
       // answer to it does not say.
       await deps.settled();
       const readAgain = async () => answering(await deps.visitsNow(formKey));
+      const said = submission.body.observations;
       if (lost || mode === "draft") {
-        const end = await endOf(sent, { lost, before: current, me, readAgain });
+        const end = await endOf(sent, { said, reply, lost, before: current, me, readAgain });
         if ("failure" in end) return end.failure;
         // Avni holds both saves then. The page knows nothing of the other one's answers, and its next save would wipe them.
-        if (mode === "draft" && crossed(answersOf(existing), answersOf(end.saved), submission.body.observations)) {
+        if (mode === "draft" && crossed(answersOf(existing), answersOf(end.saved), said)) {
           deps.onSaved();
-          return changedByAnother({ ...end.saved, audit: undefined }, me);
+          // Most often this save was the later one, and nothing says whose the other was.
+          const last = end.saved.audit?.["Last modified by"];
+          return changedByAnother(last === me ? { ...end.saved, audit: undefined } : end.saved, me);
         }
         draft = end.saved;
       } else {
         // When Avni cannot be asked, or does not list a form that was not there before, its answer to the submit stands.
         const now = await readAgain().catch(() => undefined);
-        const undone = now ? !stillIn(now, formKey, submission.body.observations, me) : now === null && !!current;
+        const undone = now ? !stillIn(now, formKey, said, reply) : now === null && !!current;
         if (undone) return changedByAnother(now ?? null, me, true);
       }
     }
