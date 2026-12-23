@@ -1,5 +1,5 @@
 // What only this browser holds of the signed-in user's work. Signing out deletes it, after asking (SignOutButton.tsx).
-import { asideMarks, clearAsides } from "@/breast/asideStore";
+import { asideMarks, clearAsides, isApart } from "@/breast/asideStore";
 import { CLINICIAN_FORMS, type ClinicianFormKey } from "@/breast/breastConcepts";
 import { clearDrafts, keptDrafts, type Draft, type DraftScope } from "@/breast/drafts";
 import { clearReviewDrafts, unsentReviews } from "@/forms/reviewDrafts";
@@ -19,7 +19,7 @@ const title = (caseId: string | null | undefined, form: string): string => `${ca
 
 function howToSave(form: ClinicianFormKey, copy: Draft): string {
   if (copy.update) return "needs Update";
-  return form === "clinician" ? "needs its submit, once imaging results are recorded" : "is saved as a draft once it is open and Avni can be reached";
+  return form === "clinician" ? "needs its submit (imaging results have to be in first)" : "is saved as a draft once it is open and Avni can be reached";
 }
 
 const scopeOf = (user: MeResponse): DraftScope => ({ orgId: user.organisationId, userUuid: user.userUUID ?? "" });
@@ -33,11 +33,10 @@ export function unsentWork(local: Storage, tab: Storage, user: MeResponse): Unse
       return { title: title(of.caseId, CLINICIAN_FORMS[form].title), how: how(form, of), path: breastSubjectPath(screeningUuid) };
     });
   const asides = asideMarks(local, scopeOf(user));
-  // A form with answers set aside is named once. While its page stays open there is a copy too, which nothing sends any more.
-  const copies = new Map([...keptDrafts(local, scopeOf(user))].filter(([mark]) => !asides.has(mark)));
+  const copies = new Map([...keptDrafts(local, scopeOf(user))].filter(([mark, copy]) => !isApart(copy, asides.get(mark))));
   const breast = !programmes.includes("breast")
     ? []
-    : [...listed(copies, howToSave), ...listed(asides, () => "has answers that were not saved; the case shows them")];
+    : [...listed(copies, howToSave), ...listed(asides, () => "has answers that were not saved; the form lists them once it is opened again")];
   const oral = !programmes.includes("oral")
     ? []
     : unsentReviews(tab).map(({ path, caseId }) => ({ title: title(caseId, "Oral review"), how: "needs its submit", path }));

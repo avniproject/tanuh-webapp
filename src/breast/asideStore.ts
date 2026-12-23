@@ -46,22 +46,31 @@ export const loadAside = (...[storage, scope, screeningUuid, form]: At): Aside |
 const holds = (some: Aside["answers"], question: string, value: AnswerValue | null): boolean =>
   question in some && JSON.stringify(some[question]) === JSON.stringify(value);
 
+const given = (copy: Draft): string[] => Object.keys(copy.answers).filter((q) => !isBlank(copy.answers[q]));
+const valuesOf = (copy: Draft, questions: string[]): Aside["answers"] => Object.fromEntries(questions.map((q) => [q, copy.answers[q] ?? null]));
+/** What was changed in a copy, null for an answer that was cleared. One kept before that was recorded may have changed all it has. */
+const changesIn = (copy: Draft): Aside["answers"] => valuesOf(copy, copy.changed ?? given(copy));
+
+/** Whether a copy changes nothing but what is set aside already, as that of a page whose form somebody else has saved: nothing sends that one any more. */
+export function isApart(copy: Draft, aside: Aside | undefined): boolean {
+  const changes = Object.entries(changesIn(copy));
+  return !!aside && changes.length > 0 && changes.every(([q, value]) => holds(aside.answers, q, value));
+}
+
 /**
  * Sets aside what a copy changed, over anything set aside before it, and returns all of it. `instead`: the form as Avni
  * holds it now, null when it is gone. Then what else the copy had is only here too, and is kept apart from what was
  * changed: most of it may be a colleague's. `takenBack`: the questions whose answer was set aside before and is no more.
  */
 export function setAside(...[storage, scope, screeningUuid, form, copy, instead, takenBack = []]: [...At, copy: Draft, instead: EncounterApiResponse | null, takenBack?: string[]]): Aside {
-  const given = Object.keys(copy.answers).filter((q) => !isBlank(copy.answers[q]));
-  const of = (questions: string[]) => Object.fromEntries(questions.map((q) => [q, copy.answers[q] ?? null]));
   const before = loadAside(storage, scope, screeningUuid, form);
-  const changed = of(copy.changed ?? given);
+  const changed = changesIn(copy);
   // Set aside already, when the save was refused: who had saved the form was known then, and may not be Avni's last word now.
   if (before && instead && !takenBack.length && Object.entries(changed).every(([q, value]) => holds(before.answers, q, value))) return before;
   const answers = { ...before?.answers };
   takenBack.forEach((q) => delete answers[q]);
   Object.assign(answers, changed);
-  const rest = Object.entries({ ...before?.rest, ...(instead ? {} : of(given)) }).filter(([q]) => !(q in answers));
+  const rest = Object.entries({ ...before?.rest, ...(instead ? {} : valuesOf(copy, given(copy))) }).filter(([q]) => !(q in answers));
   const aside: Aside = {
     answers,
     rest: restOf(Object.fromEntries(rest)),

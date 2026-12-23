@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { memoryStorage } from "@/breast/__fixtures__/memoryStorage";
 import { asideMarks, setAside } from "@/breast/asideStore";
 import { draftMarks, markSent, saveDraft, type DraftScope } from "@/breast/drafts";
+import type { Answers } from "@/forms/engine/answers";
 import { keepReviewDraft, reviewDraftKey } from "@/forms/reviewDrafts";
 import { emptyForm } from "@/forms/reviewPhotos";
 import type { MeResponse } from "./authContext";
@@ -29,8 +30,8 @@ describe("what signing out would delete", () => {
     expect(unsentWork(local, memoryStorage(), both)).toEqual([
       { title: "Case P1BCS001 · Imaging & reports", how: "is saved as a draft once it is open and Avni can be reached", path: subject("s1") },
       { title: "Case P2BCS001 · Detailed assessment", how: "needs Update", path: subject("s2") },
-      // Submit is held until then, so "needs its submit" alone sent her to a button she could not press.
-      { title: "Case P3BCS001 · Clinician review", how: "needs its submit, once imaging results are recorded", path: subject("s3") },
+      // Submit is held until then, so "needs its submit" alone sent her to a button she could not press. Whether they are in is not known here.
+      { title: "Case P3BCS001 · Clinician review", how: "needs its submit (imaging results have to be in first)", path: subject("s3") },
     ]);
   });
 
@@ -56,14 +57,32 @@ describe("what signing out would delete", () => {
     const local = memoryStorage();
     setAside(local, me, "s1", "imaging", { answers: { q: 1 }, savedAt: "2026-12-22T08:20:00.000Z", caseId: "P1BCS001" }, null);
     // Named once, though the page that is still open on it keeps a copy of the form as well: that one is not saved by itself any more.
-    saveDraft(local, me, "s1", "imaging", { q: 1 }, "v1", { caseId: "P1BCS001", update: false });
-    expect(unsentWork(local, memoryStorage(), both)).toEqual([
-      { title: "Case P1BCS001 · Imaging & reports", how: "has answers that were not saved; the case shows them", path: subject("s1") },
-    ]);
+    for (const changed of [["q"], undefined]) {
+      saveDraft(local, me, "s1", "imaging", { q: 1 }, "v1", { caseId: "P1BCS001", update: false, changed });
+      expect(unsentWork(local, memoryStorage(), both)).toEqual([
+        { title: "Case P1BCS001 · Imaging & reports", how: "has answers that were not saved; the form lists them once it is opened again", path: subject("s1") },
+      ]);
+    }
     forgetUnsentWork(local, memoryStorage(), user());
     expect(asideMarks(local, me).size).toBe(1);
     forgetUnsentWork(local, memoryStorage(), both);
     expect(asideMarks(local, me).size).toBe(0);
+  });
+
+  // 23 Dec 2026: a BI-RADS just changed on a submitted form was not named, as older answers had been waiting beside it for a week.
+  it("is named twice when a form has changes to send, and older answers that were kept out", () => {
+    const outOf = (changed: string[], answers: Record<string, unknown>, sent = false) => {
+      const local = memoryStorage();
+      setAside(local, me, "s1", "imaging", { answers: { q: 1 }, savedAt: "2026-12-16T08:20:00.000Z", caseId: "P1BCS001" }, null);
+      if (sent) markSent(local, me, "s1", "imaging", "v2", { answers: { q: 2 }, observations: {} });
+      saveDraft(local, me, "s1", "imaging", answers as Answers, "v2", { caseId: "P1BCS001", update: true, changed });
+      return unsentWork(local, memoryStorage(), both).map((u) => u.how);
+    };
+    const bothLines = ["needs Update", "has answers that were not saved; the form lists them once it is opened again"];
+    expect(outOf(["birads"], { q: 2, birads: "5" })).toEqual(bothLines);
+    expect(outOf(["q", "birads"], { q: 1, birads: "5" })).toEqual(bothLines);
+    expect(outOf(["q"], { q: 3 })).toEqual(bothLines); // the same question, answered otherwise since
+    expect(outOf([], { q: 2 }, true)).toEqual(bothLines); // nothing is changed any more, but an update got no answer
   });
 
   it("goes with the sign-out, another user's forms do not", () => {

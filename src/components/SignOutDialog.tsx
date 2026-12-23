@@ -17,7 +17,7 @@ export interface SignOutQuestion {
 
 const LAST = {
   going: { title: "Your last change is still being saved", text: "Give it a moment, then sign out again. Signing out now may stop it." },
-  failed: { title: "Your last change was not saved", text: "Go back to see why, or sign out without it." },
+  failed: { title: "Your last change may not be saved", text: "Go back and check the case, or sign out without it." },
 };
 const words = { fontFamily: CR.font, fontSize: 14, color: CR.textSecondary };
 
