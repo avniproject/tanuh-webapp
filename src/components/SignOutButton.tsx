@@ -5,12 +5,14 @@ import { useAuth } from "@/auth/authContext";
 import { noSignInLeft } from "@/auth/signInEnded";
 import { unsentWork } from "@/auth/unsentWork";
 import { flushOpenForms } from "@/breast/autosave";
+import { visitsNotBooked } from "@/forms/followUps";
 import { SignOutDialog, type SignOutQuestion } from "./SignOutDialog";
 import { UploadingDialog } from "./UploadingDialog";
 
 /**
  * Signing out deletes this user's answers that Avni does not have. What can still be saved is saved first, and the user
- * is asked only when something is left, when a submit or the like has not gone in, or while files still upload.
+ * is asked only when something is left, when a submit or the like has not gone in, when a follow-up visit is not booked,
+ * or while files still upload.
  */
 export function SignOutButton({ sx }: { sx?: SxProps<Theme> }) {
   const { state, signOut } = useAuth();
@@ -33,10 +35,11 @@ export function SignOutButton({ sx }: { sx?: SxProps<Theme> }) {
     during(async () => {
       const last = await flushOpenForms();
       const left = unsentWork(window.localStorage, window.sessionStorage, user);
-      if (!last && !left.length) return signOut();
+      const visits = [...visitsNotBooked.values()];
+      if (!last && !left.length && !visits.length) return signOut();
       // While something hangs, so would the question whether the sign-in has ended.
       const signInEnded = left.length > 0 && last !== "going" && (await noSignInLeft(idp));
-      setQuestion({ name: user.name || user.username, left, last, signInEnded });
+      setQuestion({ name: user.name || user.username, left, last, visits, signInEnded });
     });
   return (
     <>

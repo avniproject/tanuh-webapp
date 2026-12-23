@@ -567,7 +567,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
       // Deliberately NOT triggered by the limited-mouth path: its pre-set
       // High Risk pairs with the dentist-visit action, not the biopsy flow.
       if (!limitedMouthFixed && mapping?.risk === RISK.high) {
-        const outcome = await bookHighRiskFollowUps(anchor);
+        const outcome = await bookHighRiskFollowUps(anchor, caseId);
         if (outcome.problem) {
           setUnbooked(outcome.failed);
           setSubmitError(outcome.problem);
@@ -606,7 +606,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
   const bookFollowUpsAgain = async () => {
     if (!saved) return;
     const book = async () => {
-      const outcome = await bookHighRiskFollowUps(saved, unbooked);
+      const outcome = await bookHighRiskFollowUps(saved, caseId, unbooked);
       setUnbooked(outcome.failed);
       setSubmitError(outcome.problem);
       return !outcome.problem;

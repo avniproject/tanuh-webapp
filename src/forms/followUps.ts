@@ -55,6 +55,10 @@ export interface FollowUpOutcome {
 
 const BOOKINGS: FollowUpBookings = { referral: ensureHighRiskFollowUp, slip: ensureReferralSlip };
 
+// By patient, what a clinician was to be told of visits that are not booked. The case page says it too, but not once it
+// has been left, and signing out starts the app afresh, which knows nothing of it any more: the button asks first.
+export const visitsNotBooked = new Map<string, string>();
+
 // Requirements 2.0 Case Updates: a High Risk diagnosis schedules a "High Risk
 // Referral" visit for the screening worker (inform patient, pick biopsy
 // hospital), and a "Referral Slip" for them to hand over. The review is already
@@ -65,6 +69,7 @@ const BOOKINGS: FollowUpBookings = { referral: ensureHighRiskFollowUp, slip: ens
 // patient has one.
 export async function bookHighRiskFollowUps(
   review: EncounterApiResponse,
+  caseId: string | null | undefined,
   which: readonly FollowUp[] = ["referral", "slip"],
   book: FollowUpBookings = BOOKINGS,
 ): Promise<FollowUpOutcome> {
@@ -92,7 +97,10 @@ export async function bookHighRiskFollowUps(
       );
     }
   }
-  return { failed, problem: problems.length === 0 ? null : `Review saved, but ${problems.join(" Also, ")}` };
+  const problem = problems.length === 0 ? null : `Review saved, but ${problems.join(" Also, ")}`;
+  if (problem) visitsNotBooked.set(review["Subject ID"], caseId ? `Case ${caseId}: ${problem}` : problem);
+  else visitsNotBooked.delete(review["Subject ID"]);
+  return { failed, problem };
 }
 
 function messageOf(err: unknown): string {
