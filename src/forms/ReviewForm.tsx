@@ -44,6 +44,7 @@ import { buildCreatedReviewBody, decideCreate, findReviewCreatedFrom } from "@/a
 import type { EncounterApiResponse, SubjectApiResponse } from "@/api/types";
 import { useAuth } from "@/auth/authContext";
 import { serverNow } from "@/auth/serverClock";
+import { onItsWay } from "@/breast/autosave";
 import {
   ENCOUNTER_TYPE,
   ENCOUNTER_ID_CONCEPT,
@@ -422,14 +423,11 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
     }
   };
 
-  const submit = async (next: boolean) => {
-    if (readOnly || !canSubmit) return;
-    setAndNext(next);
+  // Saves the review and books its follow-ups. Whether all of that went in; the page says what did not.
+  const send = async (): Promise<boolean> => {
     // tanuh-webapp#5: without a booked review the submit creates one. A program screening never gets here: its page
     // is either its booked review's or read-only.
     const review = loaded.review;
-    setSubmitting(true);
-    setSubmitError(null);
     try {
       const patientId = readObs<string>(loaded.subject.observations ?? {}, PATIENT_ID_CONCEPT);
       let current: EncounterApiResponse | null = null;
@@ -454,7 +452,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
           setSubmitError(
             "This review has already been completed by someone else. Go back and reopen it to see the recorded answers.",
           );
-          return;
+          return false;
         }
         markers = decision.markers;
         encounterId =
@@ -470,7 +468,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
         const decision = decideCreate(existing, patientId, reviewsNow);
         if (decision.kind === "refuse") {
           setSubmitError("This case has already been reviewed.");
-          return;
+          return false;
         }
         encounterId = decision.encounterId;
       }
@@ -567,30 +565,47 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
         if (outcome.problem) {
           setUnbooked(outcome.failed);
           setSubmitError(outcome.problem);
-          return;
+          return false;
         }
       }
-      await leave(next);
+      return true;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       setSubmitError(message);
+      return false;
+    }
+  };
+
+  // Signing out reloads the page, so it waits for what is on its way: cut off, a High Risk patient has no referral visit.
+  const during = async (work: Promise<boolean>, next: boolean) => {
+    onItsWay(work);
+    setSubmitting(true);
+    try {
+      if (await work) await leave(next);
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : String(err));
     } finally {
       setSubmitting(false);
     }
   };
 
+  const submit = async (next: boolean) => {
+    if (readOnly || !canSubmit) return;
+    setAndNext(next);
+    setSubmitError(null);
+    await during(send(), next);
+  };
+
   // After a saved review whose follow-ups failed. The message stays up while this runs.
   const bookFollowUpsAgain = async () => {
     if (!saved) return;
-    setSubmitting(true);
-    try {
+    const book = async () => {
       const outcome = await bookHighRiskFollowUps(saved, unbooked);
       setUnbooked(outcome.failed);
       setSubmitError(outcome.problem);
-      if (!outcome.problem) await leave(andNext);
-    } finally {
-      setSubmitting(false);
-    }
+      return !outcome.problem;
+    };
+    await during(book(), andNext);
   };
 
   // PE-249: the holder gives the case back to the queue. A review already over, or no longer theirs, is left alone.

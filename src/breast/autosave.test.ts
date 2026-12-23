@@ -6,6 +6,7 @@ import {
   AUTOSAVE_RETRY_MS,
   createAutosave,
   flushOpenForms,
+  onItsWay,
   openCase,
   stopSavers,
   type AutosaveState,
@@ -387,6 +388,30 @@ describe("signing out", () => {
     void flushOpenForms().then((l) => (last = l));
     await vi.advanceTimersByTimeAsync(10_000);
     expect(last).toBe("going");
+  });
+
+  // 23 Dec 2026: signed out right after Complete on a High Risk oral case, its referral visit was never booked.
+  it("waits as well for work that belongs to no breast case, and has nothing to say of it once it has ended", async () => {
+    const until = <T,>(work: Promise<T>) => work.then((last) => last, () => "threw");
+    const [went, refused, broke] = [true, false, new Error("offline")].map((end) => {
+      let done: () => void = () => {};
+      const work = new Promise<boolean>((yes, no) => (done = () => (end instanceof Error ? no(end) : yes(end))));
+      return { work, done };
+    });
+    for (const [{ work, done }, says] of [[went, null], [refused, "failed"], [broke, "failed"]] as const) {
+      work.catch(() => undefined); // the page has its own word for it
+      onItsWay(work);
+      const last = until(flushOpenForms());
+      await vi.advanceTimersByTimeAsync(9_000);
+      done();
+      expect(await last).toBe(says);
+      expect(await flushOpenForms()).toBeNull();
+    }
+    onItsWay(new Promise(() => {}));
+    const last = until(flushOpenForms());
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await last).toBe("going");
+    expect(stopSavers).not.toThrow();
   });
 
   it("makes them all forget, so nothing is sent or kept once the next user is signing in", async () => {

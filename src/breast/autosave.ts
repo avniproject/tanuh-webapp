@@ -197,8 +197,9 @@ export function createAutosave<F extends string, P extends { answers: Answers }>
  */
 export type Saver = Pick<Autosave<string, never>, "flush" | "stop" | "idle"> & { errand: () => Promise<boolean> | null; forget: (handedOver?: boolean) => void };
 
-// The savers at work, by user and case: the open page's, and that of a page left with something still to send. Kept
-// outside the pages, so that a case opened again waits for the page before it, and signing out for them all.
+// The savers at work, by user and case: the open page's, that of a page left with something still to send, and what is on
+// its way outside the breast cases (onItsWay). Kept outside the pages, so that a case opened again waits for the page
+// before it, and signing out for them all.
 const savers = new Map<string, { saver: Saver }>();
 
 /** How long a page that reads its case, or signing out, waits for a save on its way. */
@@ -227,6 +228,25 @@ export function openCase(key: string, saver: Saver): { ready: Promise<void>; lea
         if (savers.get(key) === entry && saver.idle()) savers.delete(key);
       }),
   };
+}
+
+let errandsAsked = 0;
+/**
+ * Something the user asked for outside the breast cases, an oral review with its follow-up visits say. Signing out waits
+ * for it as it does for a submit there. `work` ends with whether all of it went in.
+ */
+export function onItsWay(work: Promise<boolean>): void {
+  let errand: Promise<boolean> | null = null;
+  const key = `errand|${++errandsAsked}`;
+  const ended = work
+    .catch(() => false)
+    .finally(() => {
+      errand = null;
+      savers.delete(key);
+    });
+  errand = ended;
+  const done = async () => void (await ended);
+  savers.set(key, { saver: { flush: done, stop: done, idle: () => !errand, errand: () => errand, forget: () => {} } });
 }
 
 /**
