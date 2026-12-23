@@ -277,7 +277,7 @@ export function buildSubmission(input: SubmitInput): Submission {
 const statusOf = (err: unknown): number | undefined => (err as { response?: { status?: number } } | null)?.response?.status;
 
 /** No answer came to a save that had left, or one that does not say whether it went in: a fault at Avni's end, or a gateway that stopped waiting. */
-function noAnswer(err: unknown): boolean {
+export function noAnswer(err: unknown): boolean {
   const status = statusOf(err);
   return status === undefined ? !!(err as { isAxiosError?: boolean } | null)?.isAxiosError : status >= 500 || status === 408;
 }

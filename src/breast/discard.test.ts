@@ -74,6 +74,22 @@ describe("discarding a draft that is in Avni", () => {
     expect(await discard(offline)).toEqual(notDone);
   });
 
+  // 23 Dec 2026: it said "could not be discarded" of a draft that was gone, and the form went on as saved.
+  it("is not said to have failed when it had left and Avni cannot be asked what became of it", async () => {
+    const after = async (err: Error) => {
+      const avni = fakeAvni([draft()]);
+      avni.patch.mockImplementationOnce(() => {
+        avni.visitsNow.mockRejectedValue(lostReply());
+        return Promise.reject(err);
+      });
+      return ((await discard(avni)) as { message: string }).message;
+    };
+    const unconfirmed = "We could not confirm that the draft was discarded, because the connection dropped. Once you are connected, press Discard draft again.";
+    expect(await after(lostReply())).toBe(unconfirmed);
+    expect(await after(answered(504))).toBe(unconfirmed);
+    expect(await after(answered(403))).toBe("Your account is not allowed to change this form, so the draft was not discarded.");
+  });
+
   it("goes for the draft the page has open when the case has another one", async () => {
     const other = draft({ ID: "of-a-deleted-screening", "External ID": "breast-imaging-gone", observations: { "PS Imaging form status": "Draft", "PS Imaging performed": "Ultrasound", "PS Ultrasound BI-RADS": "BI-RADS 5" } });
     const avni = fakeAvni([other, draft()]);

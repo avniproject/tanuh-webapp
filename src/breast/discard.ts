@@ -10,7 +10,7 @@ import { ENCOUNTER_ID_CONCEPT } from "@/constants/tanuhConcepts";
 import { BREAST_VISITS, CLINICIAN_FORMS, FORM_STATUS_OBS, discardedReference, type ClinicianFormKey } from "./breastConcepts";
 import { formVisitFor, savedStatus } from "./breastList";
 import { sameObservations } from "./lostReply";
-import type { SubmitDeps, SubmitInput } from "./submit";
+import { noAnswer, type SubmitDeps, type SubmitInput } from "./submit";
 import { sameVersion } from "./version";
 
 export interface DiscardInput extends Pick<SubmitInput, "formKey" | "screening" | "screenings" | "me" | "unsure"> {
@@ -28,6 +28,8 @@ function whyNot(err: unknown): string {
   if (status === 403) return "Your account is not allowed to change this form, so the draft was not discarded.";
   return `The draft could not be discarded (error ${status}). Try again; if it fails again, report it.`;
 }
+
+const UNCONFIRMED = "We could not confirm that the draft was discarded, because the connection dropped. Once you are connected, press Discard draft again.";
 
 const byWhom = (visit: EncounterApiResponse, me: string): string => {
   const by = visit.audit?.["Last modified by"];
@@ -71,6 +73,7 @@ export async function discardDraft(
 ): Promise<DiscardResult> {
   const now = async () => formVisitFor(screening, await visitsNow(formKey), screenings, saved?.ID);
   let draft = saved?.ID;
+  let left = false;
   try {
     const current = await now();
     if (!current) return { ok: true };
@@ -83,6 +86,7 @@ export async function discardDraft(
       return { ok: false, stale: true, message: `This form was ${how} after you opened this page, so the draft was not discarded. The page now shows what is saved.` };
     }
     const appsOwn: string[] = [ENCOUNTER_ID_CONCEPT.name, FORM_STATUS_OBS[formKey]];
+    left = true;
     const gone = await patch(current.ID, {
       "Encounter type": BREAST_VISITS[formKey].name,
       "External ID": discardedReference(current.ID),
@@ -92,8 +96,9 @@ export async function discardDraft(
     return { ok: true, warning: "Somebody submitted it in the same moment. If their answers are to stand, they have to submit the form again." };
   } catch (err) {
     // It may have gone in all the same. Another draft of the case may be its form then.
-    const gone = await now().then((visit) => !visit || (!!draft && visit.ID !== draft), () => false);
-    return gone ? { ok: true } : { ok: false, message: whyNot(err) };
+    const gone = await now().then((visit) => !visit || (!!draft && visit.ID !== draft), () => null);
+    if (gone) return { ok: true };
+    return { ok: false, message: gone === null && left && noAnswer(err) ? UNCONFIRMED : whyNot(err) };
   }
 }
 
