@@ -467,16 +467,16 @@ export const TAB_LABEL: Record<CaseTab, string> = { open: "Open cases", complete
 /** Each tab's first tile, which filters nothing. */
 export const ALL_TILE: Record<CaseTab, string> = { open: "All open cases", completed: "Completed cases" };
 
-const HIGH_TILE = { key: "high", label: "High risk (AI)", means: "the risk model rated the screening High risk" } as const;
+const HIGH_TILE = { key: "high", label: "High risk (AI)" } as const;
 
-/** The filter tiles of each tab, in the order they are shown, after the tab's own "all" tile. `means` says what one counts. */
-export const TILES: Record<CaseTab, ReadonlyArray<{ key: CaseTile; label: string; means: string }>> = {
+/** The filter tiles of each tab, in the order they are shown, after the tab's own "all" tile. */
+export const TILES: Record<CaseTab, ReadonlyArray<{ key: CaseTile; label: string }>> = {
   open: [
-    { key: "assessment", label: "Detailed assessment pending", means: "the Detailed assessment is not submitted" },
-    { key: "imaging", label: "Imaging pending", means: "imaging results are not all in, or the form is not submitted" },
-    { key: "biopsy", label: "Biopsy pending", means: "a biopsy is advised or done, and no result is recorded" },
-    { key: "clinician", label: "Clinician review pending", means: "the Clinician review is not submitted" },
-    { key: "drafts", label: "Drafts in progress", means: "a form was started or changed, and not submitted" },
+    { key: "assessment", label: "Detailed assessment pending" },
+    { key: "imaging", label: "Imaging pending" },
+    { key: "biopsy", label: "Biopsy pending" },
+    { key: "clinician", label: "Clinician review pending" },
+    { key: "drafts", label: "Drafts in progress" },
     HIGH_TILE,
   ],
   completed: [HIGH_TILE],

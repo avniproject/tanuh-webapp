@@ -19,7 +19,6 @@ import {
   IconButton,
   Tab,
   Tabs,
-  Tooltip,
   Typography,
   useMediaQuery,
 } from "@mui/material";
@@ -145,7 +144,7 @@ export function BreastListPage() {
   useEffect(() => setPage(0), [tab, tile, search, hospital]);
   const view: ListView = { tab, tile, hospital, search };
   const empty = data && data.length > 0 && rows.length === 0 ? emptyList(data, view) : null;
-  const tiles: Array<{ key: CaseTile | null; label: string; means?: string; count: number }> = [
+  const tiles: Array<{ key: CaseTile | null; label: string; count: number }> = [
     { key: null, label: ALL_TILE[tab], count: inView.length },
     ...TILES[tab].map((t) => ({ ...t, count: tileCount(inView, t.key, hospital) })),
   ];
@@ -183,36 +182,34 @@ export function BreastListPage() {
           {tiles.map((t) => {
             const on = tile === t.key;
             return (
-              // The tooltip describes the tile and does not name it, so a screen reader still reads its label and number.
-              <Tooltip key={t.key ?? "all"} title={t.means ? `Cases where ${t.means}.` : ""} arrow describeChild>
-                <ButtonBase
-                  aria-pressed={on}
-                  onClick={() => setTile(t.key)}
-                  data-testid={`breast-tile-${t.key ?? "all"}`}
-                  sx={{
-                    flex: "1 1 120px",
-                    display: "block",
-                    textAlign: "left",
-                    p: 1.5,
-                    borderRadius: 1.5,
-                    border: 1.5,
-                    borderColor: on ? "primary.main" : "divider",
-                    bgcolor: on ? "action.selected" : "background.paper",
-                    "&:focus-visible": { outline: 2, outlineColor: "primary.main", outlineOffset: 2 },
-                  }}
+              <ButtonBase
+                key={t.key ?? "all"}
+                aria-pressed={on}
+                onClick={() => setTile(t.key)}
+                data-testid={`breast-tile-${t.key ?? "all"}`}
+                sx={{
+                  flex: "1 1 120px",
+                  display: "block",
+                  textAlign: "left",
+                  p: 1.5,
+                  borderRadius: 1.5,
+                  border: 1.5,
+                  borderColor: on ? "primary.main" : "divider",
+                  bgcolor: on ? "action.selected" : "background.paper",
+                  "&:focus-visible": { outline: 2, outlineColor: "primary.main", outlineOffset: 2 },
+                }}
+              >
+                <Typography variant="body2" color="text.secondary">
+                  {t.label}
+                </Typography>
+                <Typography
+                  variant="h5"
+                  component="div"
+                  sx={{ mt: 0.5, color: t.key === "high" ? "error.dark" : "text.primary" }}
                 >
-                  <Typography variant="body2" color="text.secondary">
-                    {t.label}
-                  </Typography>
-                  <Typography
-                    variant="h5"
-                    component="div"
-                    sx={{ mt: 0.5, color: t.key === "high" ? "error.dark" : "text.primary" }}
-                  >
-                    {data ? t.count : "–"}
-                  </Typography>
-                </ButtonBase>
-              </Tooltip>
+                  {data ? t.count : "–"}
+                </Typography>
+              </ButtonBase>
             );
           })}
         </Stack>

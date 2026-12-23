@@ -883,10 +883,6 @@ describe("tabs, tiles, search and the facility limit", () => {
     expect(filterCases(cases, null, "bcs001")).toHaveLength(4);
   });
 
-  it("has a meaning for every tile, shown while the pointer rests on it", () => {
-    for (const t of [...TILES.open, ...TILES.completed]) expect(t.means.length).toBeGreaterThan(10);
-  });
-
   describe("an empty list", () => {
     const view = { tab: "open", tile: null, hospital: "", search: "" } as const;
 
