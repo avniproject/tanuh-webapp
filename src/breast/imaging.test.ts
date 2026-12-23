@@ -191,6 +191,12 @@ describe("caseComplete", () => {
     expect(caseComplete({}, marked(RECALL))).toBe(false);
     expect(caseComplete({ "PS Biopsy status": "Result available", "PS Biopsy result": "Benign" }, marked(SUSPICIOUS))).toBe(true);
   });
+
+  // A draft with a BI-RADS 5 can come up on a case that was completed before it (breastList.ts, formVisitFor).
+  it("is not complete while Imaging & reports is a draft", () => {
+    expect(caseComplete({ "PS Imaging form status": "Draft" }, marked("Benign"))).toBe(false);
+    expect(caseComplete({ "PS Imaging form status": "Submitted" }, marked("Benign"))).toBe(true);
+  });
 });
 
 describe("groundTruth", () => {

@@ -3,10 +3,10 @@
 // where a clinician's account may not delete a visit: its answers are taken off, and its External ID says from then on
 // that it is no case's form (breastList.ts, formVisitFor). The empty visit stays on her record, marked as a draft, until
 // somebody with that right deletes it.
-import { format } from "date-fns";
 import type { EncounterApiResponse } from "@/api/types";
 import { SIGN_IN_ENDED, signInEnded } from "@/auth/signInEnded";
 import { ENCOUNTER_ID_CONCEPT } from "@/constants/tanuhConcepts";
+import { lastSaved, onDate } from "./audit";
 import { BREAST_VISITS, CLINICIAN_FORMS, FORM_STATUS_OBS, discardedReference, type ClinicianFormKey } from "./breastConcepts";
 import { formVisitFor, savedStatus } from "./breastList";
 import { sameObservations } from "./lostReply";
@@ -108,21 +108,21 @@ export interface DiscardQuestion {
   button: string;
 }
 
-const at = (iso: string | null | undefined): string => (iso ? ` on ${format(new Date(iso), "d MMM yyyy, HH:mm")}` : "");
-
-/** What is asked first. `saved`: the form as Avni holds it, null for one that is only in this browser. */
+/**
+ * What is asked first. `saved`: the form as Avni holds it, null for one that is only in this browser. `behind`: the form
+ * the case shows once that one is gone, or null (womanCase.ts, formBehind).
+ */
 export function discardQuestion(
   form: ClinicianFormKey,
-  { status, saved, caseId, me }: { status: "draft" | "submitted"; saved: EncounterApiResponse | null; caseId: string | null; me: string },
+  { status, saved, behind, caseId, me }: { status: "draft" | "submitted"; saved: EncounterApiResponse | null; behind: EncounterApiResponse | null; caseId: string | null; me: string },
 ): DiscardQuestion {
   const { title } = CLINICIAN_FORMS[form];
   const audit = saved?.audit ?? {};
   const [starter, changer] = [audit["Created by"], audit["Last modified by"]];
   if (status === "submitted") {
-    const last = changer ? `, last saved by ${changer}${at(audit["Last modified at"])}` : "";
     return {
       title: `Discard your changes to ${title}?`,
-      text: [`The form goes back to what is saved in Avni${last}. What you have changed on this computer since then is deleted.`],
+      text: [`The form goes back to what is saved in Avni${lastSaved(saved)}. What you have changed on this computer since then is deleted.`],
       button: "Discard changes",
     };
   }
@@ -130,13 +130,15 @@ export function discardQuestion(
   if (!saved) return { ...draft, text: ["Your answers are only in this browser, and are deleted from it. Nothing changes in Avni."] };
   // Avni names who made a visit and who changed it last, and nobody in between.
   const others = [
-    starter && starter !== me && `started by ${starter}${at(audit["Created at"])}`,
-    changer && changer !== me && `last saved by ${changer}${at(audit["Last modified at"])}`,
+    starter && starter !== me && `started by ${starter}${onDate(audit["Created at"])}`,
+    changer && changer !== me && `last saved by ${changer}${onDate(audit["Last modified at"])}`,
   ].filter(Boolean);
+  const gone = `All its answers and files are taken off ${caseId ? `Case ${caseId}` : "this case"}, in Avni too`;
+  const then = behind && (savedStatus(behind, FORM_STATUS_OBS[form]) === "submitted" ? "goes back to the form submitted before" : "shows another draft");
   return {
     ...draft,
     text: [
-      `All its answers and files are taken off ${caseId ? `Case ${caseId}` : "this case"}, in Avni too, and the form is not started then. This cannot be undone.`,
+      then ? `${gone}. This cannot be undone. The case then ${then}${lastSaved(behind)}.` : `${gone}, and the form is not started then. This cannot be undone.`,
       ...(others.length ? [`It was ${others.join(", and ")}, so their answers go too.`] : []),
     ],
   };

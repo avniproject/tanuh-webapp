@@ -126,8 +126,13 @@ describe("a case of a woman who was screened and referred again", () => {
   // 22 Dec 2026: she was screened twice by mistake; once the second screening was deleted, every form filled for it vanished.
   it("shows the forms of a screening that was deleted on the case that is left", async () => {
     server.visits[3] = { ...server.visits[3], Voided: true };
-    const first = await loadWomanCase("first");
-    expect([first.submitted.imaging?.ID, first.nextReferralAt]).toEqual(["imaging-2", null]);
+    const shown = async () => {
+      const first = await loadWomanCase("first");
+      return [first.submitted.imaging?.ID, first.nextReferralAt];
+    };
+    expect(await shown()).toEqual(["imaging-1", null]); // this one waits for a biopsy
+    server.visits[1] = { ...server.visits[1], Voided: true };
+    expect(await shown()).toEqual(["imaging-2", null]);
   });
 
   // The Detailed assessment shows questions by "the latest answer in any visit": the later screening's answers would hide and clear the earlier case's.

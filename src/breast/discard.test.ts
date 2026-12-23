@@ -176,7 +176,8 @@ describe("the question before it", () => {
     "Last modified by": changed,
     "Last modified at": "2026-12-22T05:10:00.000Z",
   });
-  const ask = (status: "draft" | "submitted", saved: EncounterApiResponse | null) => discardQuestion("imaging", { status, saved, caseId: "P7BCS001", me: "dr.one" });
+  const ask = (status: "draft" | "submitted", saved: EncounterApiResponse | null, behind: EncounterApiResponse | null = null) =>
+    discardQuestion("imaging", { status, saved, behind, caseId: "P7BCS001", me: "dr.one" });
 
   it("says of changes to a submitted form what the form goes back to", () => {
     expect(ask("submitted", draft({ audit: audit("dr.one", "dr.two") }))).toEqual({
@@ -199,12 +200,24 @@ describe("the question before it", () => {
     );
   });
 
+  it("says which form the case shows then, when it has another one", () => {
+    const mine = draft({ audit: audit("dr.one", "dr.one") });
+    const submitted = draft({ observations: { "PS Imaging form status": "Submitted" }, audit: audit("dr.two", "dr.two") });
+    expect(ask("draft", mine, submitted).text).toEqual([
+      "All its answers and files are taken off Case P7BCS001, in Avni too. This cannot be undone. The case then goes back to the form submitted before, last saved by dr.two on 22 Dec 2026, 10:40.",
+    ]);
+    expect(ask("draft", mine, draft({ audit: audit("dr.two", "dr.two") })).text).toEqual([
+      "All its answers and files are taken off Case P7BCS001, in Avni too. This cannot be undone. The case then shows another draft, last saved by dr.two on 22 Dec 2026, 10:40.",
+    ]);
+  });
+
   it("says of one that is only in this browser that nothing else changes", () => {
     expect(ask("draft", null).text).toEqual(["Your answers are only in this browser, and are deleted from it. Nothing changes in Avni."]);
   });
 
   it("does without a Case ID or a date where none is recorded", () => {
-    expect(discardQuestion("imaging", { status: "draft", saved: draft({ audit: {} }), caseId: null, me: "dr.one" }).text[0]).toContain("taken off this case");
+    expect(discardQuestion("imaging", { status: "draft", saved: draft({ audit: {} }), behind: null, caseId: null, me: "dr.one" }).text[0]).toContain("taken off this case");
+    expect(ask("draft", draft(), draft({ audit: {} })).text[0]).toMatch(/The case then shows another draft\.$/);
     expect(ask("submitted", draft({ audit: {} })).text[0]).toMatch(/^The form goes back to what is saved in Avni\. /);
     expect(ask("submitted", draft({ audit: { "Last modified by": "dr.two" } })).text[0]).toMatch(/saved in Avni, last saved by dr\.two\. /);
   });

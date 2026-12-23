@@ -2,6 +2,7 @@
 // the first save and the last change of a visit, not every change in between, so that is all a row
 // can say. The case's completion is the one event recorded in the answers themselves (CASE_OBS).
 
+import { format } from "date-fns";
 import type { EncounterApiResponse } from "@/api/types";
 import { CASE_OBS, CLINICIAN_FORMS, CLINICIAN_FORM_KEYS, FORM_STATUS_OBS } from "./breastConcepts";
 import { savedStatus } from "./breastList";
@@ -35,6 +36,15 @@ function formEntries(step: string, visit: EncounterApiResponse | null, statusCon
     { step, event: booked ? "Booked" : "First saved", ...created },
     { step, event: `Last changed · ${status}`, ...changed },
   ];
+}
+
+/** When somebody did something, to follow their name in a sentence; nothing when no time is recorded. */
+export const onDate = (iso: string | null | undefined): string => (iso ? ` on ${format(new Date(iso), "d MMM yyyy, HH:mm")}` : "");
+
+/** Who saved a form last, and when, to follow its name in a sentence; nothing when that is not recorded. */
+export function lastSaved(visit: EncounterApiResponse | null): string {
+  const by = visit?.audit?.["Last modified by"];
+  return by ? `, last saved by ${by}${onDate(visit?.audit?.["Last modified at"])}` : "";
 }
 
 /** Who last changed a screening and when, or null for one that is as it was first recorded. A correction can change the risk and close questions the hospital has answered. */

@@ -156,6 +156,12 @@ export function changedSince(opened: Pick<WomanCase, "screening" | "submitted">,
   return version(opened.screening) !== version(now.screening) || CLINICIAN_FORM_KEYS.some((k) => version(opened.submitted[k]) !== version(now.submitted[k]));
 }
 
+/** The form a case would show without the one it shows now: what that one stands before, and what comes back once it is discarded. */
+export function formBehind({ screening, visits, submitted }: Pick<WomanCase, "screening" | "visits" | "submitted">, form: ClinicianFormKey): EncounterApiResponse | null {
+  const shown = submitted[form];
+  return shown && formVisitFor(screening, visits[form].filter((v) => v.ID !== shown.ID), visits.screening);
+}
+
 /** The case with one form's visit as Avni now holds it: a draft just saved, on the visit booked for it or a new one. */
 export function withSaved(woman: WomanCase, form: ClinicianFormKey, visit: EncounterApiResponse): WomanCase {
   return {

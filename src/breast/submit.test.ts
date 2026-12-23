@@ -653,6 +653,12 @@ describe("an update to a case marked complete", () => {
     }
   });
 
+  it("opens it when a draft that came up on it is submitted as it stands", async () => {
+    const { of, held } = imagingUpdate(NOT_ADVISED, NOT_ADVISED, reviewVisit("Benign"));
+    const draft = { ...held[0], observations: { ...held[0].observations, "PS Imaging form status": "Draft" } };
+    expect(patched((await save({ of: { ...of, existing: draft, imagingVisit: draft }, held: [draft, held[1]] })).d)).toEqual([["rev", "Open"], ["img", undefined]]);
+  });
+
   it("leaves the case complete when no answer changed that the review rests on, such as when a report is added", async () => {
     const file = { [allElements(imagingForm).find((e) => e.concept.name === "PS Biopsy report")!.concept.uuid]: ["https://bucket/report.pdf"] };
     const updates: Array<[Record<string, string>, FormView["answers"]]> = [[NOT_ADVISED, {}], [RESULT, file]];

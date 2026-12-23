@@ -3,7 +3,7 @@ import type { EncounterApiResponse } from "@/api/types";
 import type { Answers } from "@/forms/engine/answers";
 import { isVisible } from "@/forms/engine/ruleRunner";
 import { el, given, made, womanWith } from "./__fixtures__/womanCase";
-import { allInAvni, bookedVisitFor, changedSince, openedView, reviewUnbooked, rulesDate, viewOf, withFresh, withSaved, type WomanCase } from "./womanCase";
+import { allInAvni, bookedVisitFor, changedSince, formBehind, openedView, reviewUnbooked, rulesDate, viewOf, withFresh, withSaved, type WomanCase } from "./womanCase";
 
 // Mark case complete reads the case again first: it must not complete a case a colleague has changed
 // since this page was opened (a biopsy marked as advised keeps the case open).
@@ -27,6 +27,19 @@ describe("changedSince", () => {
 
   it("is true when the screening was corrected on the phone, which can change the risk the case was judged on", () => {
     expect(changedSince(forms(), forms({}, visit("s", "t2")))).toBe(true);
+  });
+});
+
+describe("formBehind", () => {
+  const imaging = (ID: string, observations: Record<string, unknown>) => ({ ...made("imaging", ID, "2026-12-02T05:00:00.000Z", observations), "External ID": `breast-imaging-${ID}` });
+  const submitted = imaging("s", { "PS Imaging form status": "Submitted" });
+  const draft = imaging("gone", { "PS Imaging form status": "Draft", "PS Biopsy status": "Advised – not yet done" });
+
+  it("is the form the case shows once the one it shows now is discarded, or null", () => {
+    const woman = womanWith({ "PS Refer for breast care": "Yes" }, { imaging: draft });
+    expect(formBehind(woman, "imaging")).toBeNull();
+    expect(formBehind({ ...woman, visits: { ...woman.visits, imaging: [submitted, draft] } }, "imaging")).toBe(submitted);
+    expect(formBehind(woman, "clinician")).toBeNull();
   });
 });
 

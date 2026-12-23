@@ -164,8 +164,12 @@ export const diagnosisToCheck = (imaging: Observations, review: Observations): b
 /** The final diagnosis asks the woman back. Nothing on the forms records that she came, so it stands until the diagnosis is changed. */
 export const recallAdvised = (review: Observations): boolean => /recall advised/i.test(submittedDiagnosis(review));
 
-/** What can still be pending once every form is submitted. */
-export const followUpPending = (imaging: Observations, review: Observations): boolean => biopsyPending(imaging, review) || recallAdvised(review);
+/**
+ * What can still be pending on a case after its review: a biopsy, a recall, or a draft of Imaging & reports. The case
+ * cannot be completed with a draft on it, but one can come up afterwards (breastList.ts, formVisitFor).
+ */
+export const followUpPending = (imaging: Observations, review: Observations): boolean =>
+  biopsyPending(imaging, review) || recallAdvised(review) || answer(imaging, FORM_STATUS_OBS.imaging) === FORM_DRAFT;
 
 /** Somebody marked the case complete: recorded on the clinician review. */
 export const markedComplete = (review: Observations): boolean => answer(review, CASE_OBS.status) === CASE_COMPLETED;
@@ -177,10 +181,15 @@ export const markedComplete = (review: Observations): boolean => answer(review, 
  */
 export const caseComplete = (imaging: Observations, review: Observations): boolean => markedComplete(review) && !followUpPending(imaging, review);
 
-const biradsNumber = (value: string | null): number | null => {
-  const match = value?.match(/(\d)\s*$/);
-  return match ? Number(match[1]) : null;
-};
+/** The BI-RADS numbers of the tests performed: a draft may hold the results of one that is no longer named (submit.ts). */
+function biradsOf(obs: Observations): number[] {
+  const performed = answer(obs, IMAGING_OBS.performed);
+  const named = [...(hadMammogram(performed) ? [IMAGING_OBS.mammogramBirads] : []), ...(hadUltrasound(performed) ? [IMAGING_OBS.ultrasoundBirads] : [])];
+  return named.flatMap((name) => answer(obs, name)?.match(/\d(?=\s*$)/) ?? []).map(Number);
+}
+
+/** The highest BI-RADS of a form where it is 3 or more, so that somebody has to act on it; otherwise 0. */
+export const raisedBirads = (obs: Observations): number => Math.max(0, ...biradsOf(obs).filter((n) => n >= 3));
 
 /** The answers the ground truth is worked out from. */
 export const GROUND_TRUTH_INPUTS: readonly string[] = [
@@ -192,18 +201,15 @@ export const GROUND_TRUTH_INPUTS: readonly string[] = [
 
 /**
  * The ground truth outcome: High when any BI-RADS is 3, 4 or 5, or breast density is C or D; Low
- * otherwise; null until the results of every test performed are recorded. Only the tests performed count: a draft may
- * hold the results of one that is no longer named (submit.ts). The rule is the wireframe's and awaits PinkShield's
- * confirmation (PE-317, open decisions), so it lives in this one function.
+ * otherwise; null until the results of every test performed are recorded. Only the tests performed count (biradsOf).
+ * The rule is the wireframe's and awaits PinkShield's confirmation (PE-317, open decisions), so it lives in this one
+ * function.
  */
 export function groundTruth(obs: Observations): GroundTruth | null {
   // Not until every test that was performed has its results: a half-filled draft has no outcome yet.
   if (!imagingRecorded(obs)) return null;
-  const performed = answer(obs, IMAGING_OBS.performed);
-  const mammogram = (name: string) => (hadMammogram(performed) ? answer(obs, name) : null);
-  const birads = [mammogram(IMAGING_OBS.mammogramBirads), hadUltrasound(performed) ? answer(obs, IMAGING_OBS.ultrasoundBirads) : null].map(biradsNumber);
-  const density = mammogram(IMAGING_OBS.density);
-  const high = birads.some((n) => n !== null && n >= 3 && n <= 5) || (!!density && /^[CD]\b/.test(density));
+  const density = hadMammogram(answer(obs, IMAGING_OBS.performed)) ? answer(obs, IMAGING_OBS.density) : null;
+  const high = biradsOf(obs).some((n) => n >= 3 && n <= 5) || (!!density && /^[CD]\b/.test(density));
   return high ? "High" : "Low";
 }
 

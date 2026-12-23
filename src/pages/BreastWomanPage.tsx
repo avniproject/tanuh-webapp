@@ -33,6 +33,7 @@ import {
   formWarning,
   openingStep,
   outcomeNote,
+  overSubmittedNote,
   reviewHeld,
   savedNote,
   savedText,
@@ -62,6 +63,7 @@ import { Card, FormStatusPill, Pill, PillButton, RiskPill } from "@/breast/ui";
 import {
   OutsideArea,
   changedSince,
+  formBehind,
   loadWomanCase,
   openedView,
   registryOf,
@@ -701,11 +703,14 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
             {earlierNote(e, hospital)}
           </Alert>
         ))}
-        {caseNotes(imagingObs, clinicianObs).map((note) => (
-          <Alert key={note} severity="warning" sx={{ mt: 1.5 }}>
-            {note}
-          </Alert>
-        ))}
+        {[...caseNotes(imagingObs, clinicianObs), overSubmittedNote(woman.submitted.imaging, formBehind(woman, "imaging"))].map(
+          (note) =>
+            note && (
+              <Alert key={note} severity="warning" sx={{ mt: 1.5 }}>
+                {note}
+              </Alert>
+            ),
+        )}
         {reviewUnbooked(woman) && (
           <Alert
             severity="warning"
@@ -856,6 +861,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
           discardQuestion(toDiscard, {
             status: statusOf(toDiscard) === "submitted" ? "submitted" : "draft",
             saved: woman.submitted[toDiscard],
+            behind: formBehind(woman, toDiscard),
             caseId,
             me: user?.username ?? "",
           })

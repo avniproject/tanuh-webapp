@@ -3,8 +3,9 @@
 // its tests read the same rules.
 import { format } from "date-fns";
 import type { EncounterApiResponse } from "@/api/types";
+import { lastSaved } from "./audit";
 import type { AutosaveState } from "./autosave";
-import { CASE_OBS, CLINICIAN_FORMS, CLINICIAN_FORM_KEYS, FORM_STATUS_OBS, type ClinicianFormKey } from "./breastConcepts";
+import { CASE_OBS, CLINICIAN_FORMS, CLINICIAN_FORM_KEYS, FORM_DRAFT, FORM_STATUS_OBS, type ClinicianFormKey } from "./breastConcepts";
 import { savedStatus, type EarlierCase, type FormStatus } from "./breastList";
 import { restorableDraft, type Draft } from "./drafts";
 import {
@@ -113,7 +114,9 @@ export function caseNotes(imaging: Observations, review: Observations): string[]
         ? "This case was marked complete. It is open again because a biopsy is pending."
         : recall
           ? "This case was marked complete. It is open again because the final diagnosis advises a recall."
-          : `This case was marked complete and has been opened again since.${toCheck ? "" : " Check that the final diagnosis still holds, then mark it complete."}`,
+          : imaging[FORM_STATUS_OBS.imaging] === FORM_DRAFT
+            ? "This case was marked complete. It is open again because it has a draft of Imaging & reports that is not submitted yet."
+            : `This case was marked complete and has been opened again since.${toCheck ? "" : " Check that the final diagnosis still holds, then mark it complete."}`,
     );
   }
   if (wait === "advised_in_review") {
@@ -129,6 +132,16 @@ export function caseNotes(imaging: Observations, review: Observations): string[]
   }
   if (recall) notes.push("The final diagnosis advises a recall. The case stays open until the final diagnosis is changed.");
   return notes;
+}
+
+/**
+ * What the case page says while it shows a draft of Imaging & reports in place of a submitted form (breastList.ts,
+ * formVisitFor), or null. Without it the submitted results seem to be gone.
+ */
+export function overSubmittedNote(shown: EncounterApiResponse | null, behind: EncounterApiResponse | null): string | null {
+  const submitted = (v: EncounterApiResponse) => savedStatus(v, FORM_STATUS_OBS.imaging) === "submitted";
+  if (!shown || !behind || submitted(shown) || !submitted(behind)) return null;
+  return `This case has two Imaging & reports forms. The page shows the draft, because it was saved with a pending biopsy or a higher BI-RADS. Submit it, or discard it to go back to the form submitted before${lastSaved(behind)}.`;
 }
 
 /** What the ground truth card adds while the results it is worked out from may still be being entered. */

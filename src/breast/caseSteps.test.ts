@@ -13,6 +13,7 @@ import {
   formWarning,
   openingStep,
   outcomeNote,
+  overSubmittedNote,
   reviewHeld,
   savedNote,
   stepDone,
@@ -171,11 +172,37 @@ describe("caseNotes", () => {
     );
   });
 
+  it("says so as well when a draft of Imaging & reports came up on it", () => {
+    const draft = { ...recorded, "PS Imaging form status": "Draft" };
+    expect(caseNotes(draft, { ...benign, ...closed, "PS Case status": "Completed" })).toEqual([
+      "This case was marked complete. It is open again because it has a draft of Imaging & reports that is not submitted yet.",
+    ]);
+  });
+
   it("asks for another look once the biopsy that opened it again is settled", () => {
     const settled = { ...recorded, "PS Biopsy status": "Result available", "PS Biopsy result": "Malignant" };
     expect(caseNotes(settled, { ...benign, ...closed, "PS Case status": "Open" })).toEqual([
       "This case was marked complete and has been opened again since. Check that the final diagnosis still holds, then mark it complete.",
     ]);
+  });
+});
+
+describe("overSubmittedNote", () => {
+  const imaging = (status: string, by?: string) =>
+    ({ ID: status, observations: { "PS Imaging form status": status }, audit: { "Last modified by": by, "Last modified at": by && "2026-12-22T05:10:00.000Z" } }) as unknown as EncounterApiResponse;
+
+  it("says where the submitted form is while a draft is shown in its place, and how to get back to it", () => {
+    expect(overSubmittedNote(imaging("Draft"), imaging("Submitted", "dr.two"))).toBe(
+      "This case has two Imaging & reports forms. The page shows the draft, because it was saved with a pending biopsy or a higher BI-RADS. Submit it, or discard it to go back to the form submitted before, last saved by dr.two on 22 Dec 2026, 10:40.",
+    );
+    expect(overSubmittedNote(imaging("Draft"), imaging("Submitted"))).toMatch(/go back to the form submitted before\.$/);
+  });
+
+  it("says nothing of a submitted form, or of a draft with no submitted form behind it", () => {
+    expect(overSubmittedNote(imaging("Submitted"), imaging("Submitted"))).toBeNull();
+    expect(overSubmittedNote(imaging("Draft"), imaging("Draft"))).toBeNull();
+    expect(overSubmittedNote(imaging("Draft"), null)).toBeNull();
+    expect(overSubmittedNote(null, null)).toBeNull();
   });
 });
 

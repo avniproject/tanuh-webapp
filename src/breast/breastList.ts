@@ -27,6 +27,7 @@ import {
   imagingResultIn,
   markedComplete,
   nextPending,
+  raisedBirads,
   recallAdvised,
   type BiopsyWait,
   type Observations,
@@ -142,13 +143,15 @@ function reasonOf(obs: Record<string, unknown>): ReferralReason {
 }
 
 /**
- * The form visit that answers a screening: the newest completed one that belongs to it. A form names its screening in
- * its External ID (submit.ts) and goes by that alone while that screening is one of her cases, so a corrected screening
+ * The form visit that answers a screening: a completed one that belongs to it. A form names its screening in its
+ * External ID (submit.ts) and goes by that alone while that screening is one of her cases, so a corrected screening
  * date loses nothing. Any other form goes by its date, from this screening up to her next referral, which starts
  * another case: one saved without a reference, or for a screening that was deleted since or no longer refers her. A
- * draft that was discarded (discard.ts) belongs to none. Forms save themselves as drafts, so that leaves some cases
- * with two of a kind, and only one of them is seen: a finished form is never hidden by a draft, nor an imaging draft
- * with results by one that has fewer. `open`: the draft a page works on stays the form, whatever is taken off it there.
+ * draft that was discarded (discard.ts) belongs to none.
+ *
+ * That leaves some cases with two forms of a kind, and only one of them is seen: the one that weighs more (weight), so
+ * that a biopsy that is waited for and a high BI-RADS stay in sight. `open`: the form a page works on stays the form,
+ * whatever is taken off it there, until another one is submitted.
  */
 export function formVisitFor(
   screening: EncounterApiResponse,
@@ -168,22 +171,37 @@ export function formVisitFor(
     return at >= from && (until === null || at < until);
   };
   const own = visits.filter((v) => v["Subject ID"] === screening["Subject ID"] && done(v) && belongs(v));
-  const finished = own.filter((v) => !isDraft(v));
-  if (finished.length) return finished.reduce(newer);
+  if (own.length < 2) return own[0] ?? null;
+  const heaviest = Math.max(...own.map((v) => weight(v, own)));
+  const first = own.filter((v) => weight(v, own) === heaviest);
+  const named = first.filter((v) => isDraft(v) && answersScreening(v["External ID"], screening.ID));
+  // With results on both, the last save counts: the form somebody has just saved must not give way to the other one.
+  const shown = reached(first[0]) ? first.reduce(savedLast) : (named.length ? named : first).reduce(newer);
   const worked = own.find((v) => v.ID === open);
-  if (worked) return worked;
-  const furthest = Math.max(...own.map(reached));
-  if (furthest > 0) return own.filter((v) => reached(v) === furthest).reduce(savedLater);
-  const named = own.filter((v) => answersScreening(v["External ID"], screening.ID));
-  return (named.length ? named : own).reduce<EncounterApiResponse | null>(newer, null);
+  return worked && (isDraft(shown) || !savedAfter(shown, worked)) ? worked : shown;
 }
 
-/** How far an imaging draft has come: nothing yet, a result, a biopsy that is waited for, its result. Any other form reads as nothing yet. */
+/**
+ * What decides between two forms of a kind on one case, the weightiest first: what it asks for, that it is submitted,
+ * and how far it has come. Forms other than Imaging & reports ask for nothing and have come no way, so of those a
+ * submitted one is taken before a draft.
+ */
+const weight = (v: EncounterApiResponse, own: readonly EncounterApiResponse[]): number => 100 * asks(v, own) + (isDraft(v) ? 0 : 10) + reached(v);
+
+/** A biopsy that is waited for, before any BI-RADS from 3 up. A biopsy result saved since on the other form ends the wait. */
+function asks(v: EncounterApiResponse, own: readonly EncounterApiResponse[]): number {
+  const obs = v.observations ?? {};
+  const waits = biopsyWait(obs, {}) && !own.some((o) => biopsyResultIn(o.observations ?? {}) && savedAfter(o, v));
+  return waits ? 10 : raisedBirads(obs);
+}
+
+/** How far Imaging & reports has come: nothing yet, a result, a biopsy that is waited for, its result. */
 const reached = ({ observations = {} }: EncounterApiResponse): number =>
   biopsyResultIn(observations) ? 3 : biopsyWait(observations, {}) ? 2 : imagingResultIn(observations) ? 1 : 0;
 
-const savedLater = (a: EncounterApiResponse, b: EncounterApiResponse): EncounterApiResponse =>
-  (a.audit?.["Last modified at"] ?? "") > (b.audit?.["Last modified at"] ?? "") ? a : b;
+const savedAt = (v: EncounterApiResponse): string => v.audit?.["Last modified at"] ?? "";
+const savedAfter = (a: EncounterApiResponse, b: EncounterApiResponse): boolean => savedAt(a) > savedAt(b);
+const savedLast = (a: EncounterApiResponse, b: EncounterApiResponse): EncounterApiResponse => (savedAt(a) === savedAt(b) ? newer(a, b) : savedAfter(a, b) ? a : b);
 
 /** Each kind of form says under a name of its own whether it is a draft. */
 const isDraft = (v: EncounterApiResponse): boolean => Object.values(FORM_STATUS_OBS).some((name) => savedStatus(v, name) === "draft");
