@@ -98,7 +98,8 @@ export function StatusBadge({ tone, label, tooltip, ai, testId, state }: StatusB
         }}
       >
         <Icon sx={{ fontSize: 15 }} aria-hidden />
-        {label}
+        {/* In an element of their own: with the page translated by the browser, loose words beside an icon that changes break it. */}
+        <span>{label}</span>
         {ai && <AiMark />}
       </Box>
     </Tooltip>
@@ -230,7 +231,7 @@ function Pill({ label, ink, fill, testId, state, icon: Icon }: {
       }}
     >
       {Icon && <Icon sx={{ fontSize: 14 }} aria-hidden />}
-      {label}
+      <span>{label}</span>
     </Box>
   );
 }
