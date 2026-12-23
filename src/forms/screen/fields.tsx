@@ -182,9 +182,9 @@ function NumericField({ element, value, onChange, disabled, id }: FieldProps) {
           onChange={(e) => {
             setAsked(askForPoint(askPoint, e.target.value));
             const text = acceptTyping(e.target.value);
-            if (text === null) return;
-            setTyped(text);
-            onChange(numberFromText(text));
+            // What is refused was typed after the number shown, which can be that of a record that has moved up.
+            setTyped(text ?? textToShow(typed, n));
+            if (text !== null) onChange(numberFromText(text));
           }}
           inputProps={{ inputMode: NUMBER_BOX.inputMode, autoComplete: "off" }}
           sx={{ ...inputSx, width: 160 }}
