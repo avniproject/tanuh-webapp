@@ -507,6 +507,14 @@ describe("the imaging form", () => {
     expect(imaging({ ...coded("PS Biopsy status", "Not advised") }, { mode: "draft" })).not.toHaveProperty("PS Ground truth outcome");
   });
 
+  it("clears a saved ground truth when no answer says one any more, and does not name one that Avni has not", () => {
+    const savedWith = (observations: Record<string, unknown>) =>
+      enc({ ID: "img", "Encounter type": "Breast Imaging and Reports", "Encounter date time": "2026-11-22T00:00:00.000Z", observations });
+    const none = coded("PS Biopsy status", "Not advised");
+    expect(imaging(none, { existing: savedWith({ "PS Ground truth outcome": "High" }) })).toHaveProperty("PS Ground truth outcome", null);
+    expect(imaging(none, { existing: savedWith({}) })).not.toHaveProperty("PS Ground truth outcome"); // a colleague may be giving it one just now
+  });
+
   it("removes a file answer when its last file was removed from a saved form", () => {
     const savedVisit = enc({ ID: "img", "Encounter type": "Breast Imaging and Reports", "Encounter date time": "2026-11-22T00:00:00.000Z", observations: { "PS Left CC mammogram DICOM": ["https://b/1.dcm"] } });
     const obs = imaging({ ...coded("PS Imaging performed", "Mammogram") }, { existing: savedVisit });

@@ -43,7 +43,7 @@ export const loadAside = (...[storage, scope, screeningUuid, form]: At): Aside |
  * `takenBack`: the questions whose answer was set aside before and is no more.
  */
 export function setAside(...[storage, scope, screeningUuid, form, copy, instead, takenBack = []]: [...At, copy: Draft, instead: EncounterApiResponse | null, takenBack?: string[]]): Aside {
-  const lost = !!copy.basedOn && (!instead || (!!copy.visit && copy.visit !== instead.ID));
+  const lost = !instead || (!!copy.visit && copy.visit !== instead.ID);
   const given = Object.keys(copy.answers).filter((q) => !isBlank(copy.answers[q]));
   const of = (questions: string[]) => Object.fromEntries(questions.map((q) => [q, copy.answers[q] ?? null]));
   const before = { ...loadAside(storage, scope, screeningUuid, form)?.answers };

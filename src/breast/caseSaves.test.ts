@@ -639,6 +639,19 @@ describe("answers that somebody else's save kept out of Avni", () => {
     expect(shown.asides.assessment?.answers).toEqual({ ...height(158), ...weight(61) });
   });
 
+  it("are also those given while the refused save was on its way", async () => {
+    const avni = fakeAvni([draftOf({ "PS Height cm": 158 })]);
+    const { saves, shown, storage, type, reread } = open(avni);
+    avni.held[0] = byOther({ "PS Height cm": 170 });
+    type("assessment", weight(60));
+    const sending = saves.flush();
+    type("assessment", given("assessment", "PS Waist circumference cm", 80));
+    storage.clear(); // the copy has them too
+    await sending;
+    reread();
+    expect(shown.asides.assessment?.answers).toEqual({ ...weight(60), ...given("assessment", "PS Waist circumference cm", 80) });
+  });
+
   // The same user's other window took the copy over, so coming back to the form showed it without them.
   it("stay when the form is drawn again without them and one more answer is given", async () => {
     const avni = fakeAvni([draftOf({ "PS Height cm": 158 })]);
@@ -808,6 +821,16 @@ describe("discarding", () => {
     expect(await saves.discard("assessment")).toEqual({ ok: true });
     reread();
     expect(shown.asides.assessment?.answers).toEqual(weight(70));
+  });
+
+  it("a draft that a colleague has saved since is refused, and what was changed here is listed beside theirs", async () => {
+    const avni = fakeAvni([draftOf({ "PS Height cm": 158 })]);
+    const { saves, shown, type, reread } = open(avni);
+    type("assessment", weight(60));
+    avni.held[0] = { ...draftOf({ "PS Height cm": 170 }), audit: { "Last modified at": "2026-12-22T11:00:00.000Z", "Last modified by": "dr.two" } };
+    expect(await saves.discard("assessment")).toMatchObject({ ok: false, stale: true });
+    reread();
+    expect(shown.asides.assessment).toMatchObject({ answers: weight(60), by: "dr.two" });
   });
 
   it("a draft waits for the save on its way, empties it in Avni, and the next answers start a form of their own", async () => {
