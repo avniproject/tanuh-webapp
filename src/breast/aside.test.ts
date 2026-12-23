@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Answers } from "@/forms/engine/answers";
 import { coded, el, given, made, womanWith } from "./__fixtures__/womanCase";
 import { memoryStorage } from "./__fixtures__/memoryStorage";
-import { asideNote, asideRows, withAside } from "./aside";
+import { asideNote, asideRows, putBackNote, withAside } from "./aside";
 import { asideMarks, clearAsides, dropAside, loadAside, setAside, type Aside } from "./asideStore";
 import type { Draft, DraftScope } from "./drafts";
 
@@ -122,12 +122,43 @@ describe("putting them back into the form", () => {
     const woman = saved({ "PS Imaging performed": "Mammogram", "PS Mammogram BI-RADS": "BI-RADS 2", "PS Biopsy status": "Not advised", [file]: ["https://s3/a.dcm", "https://s3/c.dcm"] });
     const now = { ...mammogram, ...coded("imaging", "PS Mammogram BI-RADS", "BI-RADS 2"), ...coded("imaging", "PS Biopsy status", "Not advised"), ...given("imaging", file, ["https://s3/a.dcm", "https://s3/c.dcm"]) };
     const aside = { answers: { ...birads4, [uuid("PS Biopsy status")]: null, [uuid(file)]: ["https://s3/a.dcm", "https://s3/b.dcm"] }, savedAt: at } as Aside;
-    expect(withAside(woman, "imaging", now, aside)).toEqual({
+    const { answers, back, left } = withAside(woman, "imaging", now, aside);
+    expect(answers).toEqual({
       ...mammogram,
       ...birads4,
       [uuid("PS Biopsy status")]: undefined,
       [uuid(file)]: ["https://s3/a.dcm", "https://s3/c.dcm", "https://s3/b.dcm"],
     });
+    expect([back.length, left.length]).toEqual([3, 0]);
+  });
+
+  it("leaves out an answer whose question the form hides now, unless one of those going back opens it", () => {
+    const advised = coded("imaging", "PS Biopsy status", "Advised – not yet done");
+    const malignant = coded("imaging", "PS Biopsy result", "Malignant");
+    const woman = saved({ "PS Imaging performed": "Mammogram", "PS Biopsy status": "Advised – not yet done" });
+    const now = { ...mammogram, ...advised };
+    const names = (rows: ReturnType<typeof asideRows>) => rows.map((r) => r.element.concept.name);
+    const hidden = withAside(woman, "imaging", now, { answers: { ...birads4, ...malignant }, savedAt: at } as Aside);
+    expect(hidden.answers).toEqual({ ...now, ...birads4 });
+    expect([names(hidden.back), names(hidden.left)]).toEqual([["PS Mammogram BI-RADS"], ["PS Biopsy result"]]);
+    const available = coded("imaging", "PS Biopsy status", "Result available");
+    expect(withAside(woman, "imaging", now, { answers: { ...available, ...malignant }, savedAt: at } as Aside)).toMatchObject({ answers: { ...mammogram, ...available, ...malignant }, left: [] });
+  });
+
+  it("is said as it went", () => {
+    const said = (back: number, left: number, more = {}) => putBackNote({ form: "imaging", update: false, back, left, ...more });
+    expect(said(2, 0)).toEqual({ tone: "success", text: "Your answers are back in Imaging & reports. Check them, then submit it." });
+    expect(said(2, 0, { update: true }).text).toBe("Your answers are back in Imaging & reports. Check them, then press Update.");
+    expect(said(2, 1)).toEqual({
+      tone: "warning",
+      text: "Your answers are back in Imaging & reports, except those still listed above: the form does not ask for them now, because of another answer on it. Check the form, then submit it.",
+    });
+    expect(said(0, 1)).toEqual({
+      tone: "warning",
+      text: "Your answers are not back in Imaging & reports: the form does not ask for them now, because of another answer on it. Correct that answer first, then put yours back.",
+    });
+    expect(said(0, 0)).toEqual({ tone: "success", text: "Imaging & reports has the same answers as yours now, so nothing had to be put back." });
+    expect(said(0, 0, { refused: true })).toEqual({ tone: "warning", text: "This browser could not take your answers back into the form. Type them in again." });
   });
 });
 

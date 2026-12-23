@@ -50,12 +50,16 @@ export function setAside(...[storage, scope, screeningUuid, form, copy, instead]
     caseId: copy.caseId,
     by: instead && (instead.audit?.["Last modified by"] ?? ""),
   };
+  saveAside(storage, scope, screeningUuid, form, aside);
+  return aside;
+}
+
+export function saveAside(...[storage, scope, screeningUuid, form, aside]: [...At, aside: Aside]): void {
   try {
     storage.setItem(keyOf(scope, screeningUuid, form), JSON.stringify(aside));
   } catch {
     // Storage full or switched off: the page shows them all the same, for as long as it is open.
   }
-  return aside;
 }
 
 export function dropAside(...[storage, scope, screeningUuid, form]: At): void {

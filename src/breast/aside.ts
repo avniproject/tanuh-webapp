@@ -4,10 +4,11 @@
 import { format } from "date-fns";
 import type { Answers, AnswerValue } from "@/forms/engine/answers";
 import { allElements, isReadOnly, type ElementDef } from "@/forms/engine/formDef";
+import { isVisible } from "@/forms/engine/ruleRunner";
 import { answerText } from "@/forms/readonly/answered";
 import type { Aside } from "./asideStore";
 import { CLINICIAN_FORMS, type ClinicianFormKey } from "./breastConcepts";
-import { savedView, type WomanCase } from "./womanCase";
+import { savedView, viewOf, type WomanCase } from "./womanCase";
 
 export interface AsideRow {
   element: ElementDef;
@@ -36,15 +37,50 @@ export function asideRows(woman: WomanCase, form: ClinicianFormKey, { answers }:
     });
 }
 
-/** A form's answers with those set aside put back. A file joins the ones there now; any other answer takes the place of the one there now. */
-export function withAside(woman: WomanCase, form: ClinicianFormKey, now: Answers, aside: Aside): Answers {
-  const next = { ...now };
-  for (const { element } of asideRows(woman, form, aside)) {
-    const { uuid, dataType } = element.concept;
-    const mine = aside.answers[uuid];
-    next[uuid] = dataType === "File" ? [...new Set([...files(now[uuid]), ...files(mine)])] : (mine ?? undefined);
-  }
-  return next;
+/**
+ * A form's answers with those set aside put back. A file joins the ones there now; any other answer takes the place of the
+ * one there now. `left`: those that did not go back, as another answer on the form hides their question. In the form they
+ * would show nowhere, and the next save would take them off.
+ */
+export function withAside(woman: WomanCase, form: ClinicianFormKey, now: Answers, aside: Aside): { answers: Answers; back: AsideRow[]; left: AsideRow[] } {
+  const rows = asideRows(woman, form, aside);
+  const put = (some: AsideRow[]): Answers => {
+    const next = { ...now };
+    for (const { element } of some) {
+      const { uuid, dataType } = element.concept;
+      const mine = aside.answers[uuid];
+      next[uuid] = dataType === "File" ? [...new Set([...files(now[uuid]), ...files(mine)])] : (mine ?? undefined);
+    }
+    return next;
+  };
+  const { statuses } = viewOf(woman, form, put(rows));
+  const [back, left] = [true, false].map((asked) => rows.filter(({ element }) => isVisible(statuses, element) === asked));
+  return { answers: put(back), back, left };
+}
+
+/** What became of answers that were to go back into a form. */
+export interface PutBack {
+  form: ClinicianFormKey;
+  /** The form was submitted before, so its button says Update. */
+  update: boolean;
+  /** How many are changes to the form again. */
+  back: number;
+  /** How many stay set aside, because the form does not ask for them now. */
+  left: number;
+  /** This browser could not keep the form with them in it, so all of them stay set aside. */
+  refused?: true;
+}
+
+/** What the page says of it, under the ones that stay listed. */
+export function putBackNote({ form, update, back, left, refused }: PutBack): { text: string; tone: "success" | "warning" } {
+  const { title } = CLINICIAN_FORMS[form];
+  const hidden = "the form does not ask for them now, because of another answer on it";
+  const next = update ? "press Update" : "submit it";
+  if (refused) return { tone: "warning", text: "This browser could not take your answers back into the form. Type them in again." };
+  if (back && left) return { tone: "warning", text: `Your answers are back in ${title}, except those still listed above: ${hidden}. Check the form, then ${next}.` };
+  if (back) return { tone: "success", text: `Your answers are back in ${title}. Check them, then ${next}.` };
+  if (left) return { tone: "warning", text: `Your answers are not back in ${title}: ${hidden}. Correct that answer first, then put yours back.` };
+  return { tone: "success", text: `${title} has the same answers as yours now, so nothing had to be put back.` };
 }
 
 /** What is said above them. `me`: the signed-in username. */

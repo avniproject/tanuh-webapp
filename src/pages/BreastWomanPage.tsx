@@ -41,7 +41,7 @@ import {
   type CaseStep,
 } from "@/breast/caseSteps";
 import { AsideAlert } from "@/breast/AsideAlert";
-import { asideNote, asideRows } from "@/breast/aside";
+import { asideNote, asideRows, putBackNote } from "@/breast/aside";
 import type { Asides } from "@/breast/asideStore";
 import { auditEntries, screeningChange } from "@/breast/audit";
 import { AuditLog } from "@/breast/AuditLog";
@@ -233,7 +233,8 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
       .then(() => loadWomanCase(screeningUuid))
       .then((w) => {
         if (cancelled) return;
-        saves.opened(w);
+        const became = saves.opened(w);
+        if (became) setNoticeState(putBackNote(became));
         // A case opens where its work stands (caseSteps.ts, openingStep), once per case.
         if (openedOn.current === screeningUuid) return;
         openedOn.current = screeningUuid;
@@ -361,9 +362,10 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   // would start from answers that the save or the check is about to replace, and an update would put them back.
   const held = uploading > 0 || busy !== null;
 
-  const reloadCase = () => {
+  /** `putBack`: the answers of the user's listed above this form go back into it, on the version read now. */
+  const reloadCase = (putBack?: ClinicianFormKey) => {
     drafts.current = {};
-    saves.closed();
+    saves.closed(putBack);
     setAutosaved({});
     // Copies are read afresh from storage; the next edit marks its form again, and redraws the page.
     setChanged({});
@@ -393,13 +395,9 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   };
 
   const putBack = (formKey: ClinicianFormKey) => {
-    if (!saves.putBack(formKey)) {
-      setNotice("This browser could not take your answers back into the form. Type them in again.", "warning");
-      return;
-    }
     setError(null);
-    setNotice(`Your answers are back in ${CLINICIAN_FORMS[formKey].title}. Check them, then ${statusOf(formKey) === "submitted" ? "press Update" : "submit it"}.`);
-    reloadCase();
+    setNotice(null);
+    reloadCase(formKey);
     setStep(formKey);
   };
 
@@ -614,7 +612,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
           error
             ? asides[formKey] && { label: "See your answers", onClick: () => window.scrollTo({ top: 0, behavior: "smooth" }), disabled: false }
             : saving.auto?.state === "conflict"
-              ? { label: "Open the saved form", onClick: reloadCase, disabled: held }
+              ? { label: "Open the saved form", onClick: () => reloadCase(), disabled: held }
               : null
         }
         onChange={(view) => noteChange(formKey, view)}

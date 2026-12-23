@@ -919,7 +919,7 @@ describe("a save that got no clear answer", () => {
   async function firstTry(over: Partial<SubmitInput>, { saves = true } = {}) {
     const { held, back, deps: d } = losing(over.existing ?? null, { saves, staysDown: true });
     let sent: SubmitInput["unsure"];
-    const result = await submitClinicianForm(input(over), { ...d, onSending: (s) => (sent = s) });
+    const result = await submitClinicianForm(input(over), { ...d, onSending: (s) => void (sent = s) });
     for (const save of [back.create, back.patch]) vi.mocked(save).mockClear();
     return { result, sent, held, offline: d, back };
   }

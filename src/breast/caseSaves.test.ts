@@ -75,11 +75,11 @@ function open(avni: Avni, storage = memoryStorage(), read = asRead(avni)) {
   };
   /** Avni takes the next save in, and neither its answer nor anything after it comes through until `line.down` is false. */
   const loseNext = () => void (losing = true);
-  /** The page reads the case afresh, and its forms are drawn again. */
-  const reread = () => {
-    saves.closed();
+  /** The page reads the case afresh, to put the answers set aside of a form back into it say, and its forms are drawn again. */
+  const reread = (putBack?: ClinicianFormKey) => {
+    saves.closed(putBack);
     CLINICIAN_FORM_KEYS.forEach((form) => delete views[form]);
-    saves.opened(asRead(avni));
+    return saves.opened(asRead(avni));
   };
   return { saves, shown, storage, line, copy, type, loseNext, reread, invalidate, schedule, view: (form: ClinicianFormKey) => views[form]! };
 }
@@ -194,6 +194,22 @@ describe("a form in progress", () => {
     await saves.flush();
     expect(avni.create).not.toHaveBeenCalled();
     expect(copy("assessment")).toMatchObject({ answers: height(158) });
+  });
+
+  // It used to go all the same, and the page then took its own save for one made in another window.
+  it("is not sent any more when the case is read afresh before the save has left", async () => {
+    const avni = fakeAvni([draftOf({ "PS Height cm": 158 })]);
+    const { saves, shown, copy, type, reread } = open(avni);
+    type("assessment", weight(60));
+    const saving = saves.flush(); // still reading the form
+    reread();
+    await saving;
+    expect(avni.patch).not.toHaveBeenCalled();
+    expect(copy("assessment")).toMatchObject({ answers: weight(60) });
+    type("assessment", {}); // the form starts from the copy, and says so
+    await saves.flush();
+    expect(avni.held[0].observations).toMatchObject({ "PS Height cm": 158, "PS Weight kg": 60 });
+    expect(last(shown.states)).toBe("assessment:saved");
   });
 
   // The page draws the old form once more after it has let go of the case: the case read next is not changed by that.
@@ -459,29 +475,111 @@ describe("answers that somebody else's save kept out of Avni", () => {
 
   it("are put back as changes to the form as it is now, and go to Avni once it is drawn again", async () => {
     const { avni, saves, shown, storage, copy, reread, type } = await clash();
-    expect(saves.putBack("assessment")).toBe(true);
+    expect(reread("assessment")).toEqual({ form: "assessment", update: false, back: 1, left: 0 });
     expect([shown.asides, waiting(storage)]).toEqual([{}, null]);
     expect(copy("assessment")).toMatchObject({ answers: { ...height(170), ...weight(60) }, basedOn: versionOf(avni.held[0]), changed: Object.keys(weight(60)) });
-    reread();
     type("assessment", {}); // the form starts from the copy, and says so
     await saves.flush();
     expect(avni.held.map((v) => v.observations)).toEqual([expect.objectContaining({ "PS Height cm": 170, "PS Weight kg": 60 })]);
   });
 
   it("are put back beside what was typed since", async () => {
-    const { saves, copy, type } = await clash();
+    const { copy, type, reread } = await clash();
     type("assessment", height(171));
-    saves.putBack("assessment");
+    reread("assessment");
     expect(copy("assessment")).toMatchObject({ answers: { ...height(171), ...weight(60) } });
   });
 
-  it("stay where they are when this browser cannot take them into the form", async () => {
-    const { saves, shown, storage } = await clash();
+  // 23 Dec 2026: they went back on the version the page showed. A colleague still typing had saved again by then, so they
+  // were kept out a second time while the page said they were back.
+  it("are put back on the form as a colleague has saved it by then", async () => {
+    const { avni, saves, shown, copy, type, reread } = await clash();
+    avni.held[0] = byOther({ "PS Height cm": 172, "PS Weight kg": 82 }, "2026-12-22T11:00:00.000Z");
+    expect(reread("assessment")).toMatchObject({ back: 1, left: 0 });
+    expect(shown.asides).toEqual({});
+    expect(copy("assessment")).toMatchObject({ answers: { ...height(172), ...weight(60) }, basedOn: versionOf(avni.held[0]) });
+    type("assessment", {});
+    await saves.flush();
+    expect(avni.held[0].observations).toMatchObject({ "PS Height cm": 172, "PS Weight kg": 60 });
+  });
+
+  it("are put back together with those a second save by a colleague has kept out since they were listed", async () => {
+    const { avni, saves, shown, copy, type, reread } = await clash();
+    avni.held[0] = byOther({ "PS Height cm": 172, "PS Weight kg": 82 }, "2026-12-22T11:00:00.000Z");
+    type("assessment", height(150));
+    await saves.flush();
+    expect(last(shown.states)).toMatch(/^assessment:conflict/);
+    expect(reread("assessment")).toMatchObject({ back: 2, left: 0 });
+    expect(copy("assessment")).toMatchObject({ answers: { ...height(150), ...weight(60) }, basedOn: versionOf(avni.held[0]) });
+    expect(shown.asides).toEqual({});
+  });
+
+  it("need no putting back once somebody has saved the same", async () => {
+    const { avni, shown, copy, reread } = await clash();
+    avni.held[0] = byOther({ "PS Height cm": 170, "PS Weight kg": 60 }, "2026-12-22T11:00:00.000Z");
+    expect(reread("assessment")).toMatchObject({ back: 0, left: 0 });
+    expect([shown.asides, copy("assessment")]).toEqual([{}, null]);
+  });
+
+  // 23 Dec 2026: these were deleted while the page said they were back in the form.
+  describe("and that the form does not ask for as the colleague left it", () => {
+    const yes = (name: string) => coded("assessment", name, "Yes");
+    const size = coded("assessment", "PS Lump size", "More than 2 cm");
+    const lump = async (more: Answers = {}) => {
+      const avni = fakeAvni([draftOf({ "PS Clinical breast examination done": "Yes", "PS Examination lump detected": "Yes" })]);
+      const page = open(avni);
+      avni.held[0] = byOther({ "PS Clinical breast examination done": "Yes", "PS Examination lump detected": "No" });
+      page.type("assessment", { ...size, ...more });
+      await page.saves.flush();
+      page.reread();
+      return { avni, ...page };
+    };
+
+    it("stay set aside, and nothing is written into the form", async () => {
+      const { shown, storage, copy, reread } = await lump();
+      expect(reread("assessment")).toEqual({ form: "assessment", update: false, back: 0, left: 1 });
+      expect(shown.asides.assessment).toMatchObject({ answers: size, by: "dr.two" });
+      expect(waiting(storage)).toEqual(shown.asides.assessment);
+      expect(copy("assessment")).toBeNull();
+    });
+
+    it("stay set aside when the others go back", async () => {
+      const { shown, storage, copy, reread } = await lump(weight(60));
+      expect(reread("assessment")).toMatchObject({ back: 1, left: 1 });
+      expect(shown.asides.assessment?.answers).toEqual(size);
+      expect(waiting(storage)?.answers).toEqual(size);
+      expect(copy("assessment")?.answers).toMatchObject(weight(60));
+      expect(copy("assessment")?.answers).not.toHaveProperty(Object.keys(size));
+    });
+
+    it("go back once the answer that hides them is put right", async () => {
+      const { avni, saves, shown, storage, type, reread } = await lump();
+      type("assessment", yes("PS Examination lump detected"));
+      expect(reread("assessment")).toMatchObject({ back: 1, left: 0 });
+      expect([shown.asides, waiting(storage)]).toEqual([{}, null]);
+      type("assessment", {});
+      await saves.flush();
+      expect(avni.held[0].observations).toMatchObject({ "PS Examination lump detected": "Yes", "PS Lump size": "More than 2 cm" });
+    });
+  });
+
+  it("stay where they are when this browser cannot take them into the form, also when they are only on the page", async () => {
+    const avni = fakeAvni([draftOf({ "PS Height cm": 158 })]);
+    const { saves, shown, storage, copy, type, reread } = open(avni);
+    avni.held[0] = byOther({ "PS Height cm": 170, "PS Weight kg": 80 });
+    type("assessment", weight(60));
+    const { setItem } = storage;
     storage.setItem = () => {
       throw new Error("full");
     };
-    expect(saves.putBack("assessment")).toBe(false);
-    expect(Object.keys(shown.asides)).toEqual(["assessment"]);
+    await saves.flush();
+    reread();
+    expect(waiting(storage)).toBeNull();
+    expect(reread("assessment")).toEqual({ form: "assessment", update: false, back: 0, left: 0, refused: true });
+    expect(shown.asides.assessment?.answers).toEqual(weight(60));
+    storage.setItem = setItem;
+    expect(reread("assessment")).toMatchObject({ back: 1, left: 0 });
+    expect(copy("assessment")?.answers).toMatchObject(weight(60));
   });
 
   // 23 Dec 2026: the other window's automatic save deleted the copy they share, after this page had promised to list them.
@@ -552,9 +650,9 @@ describe("answers that somebody else's save kept out of Avni", () => {
   });
 
   it("are left alone by putting back or dismissing another form's", async () => {
-    const { saves, shown } = await clash();
+    const { saves, shown, reread } = await clash();
     saves.dismiss("imaging");
-    saves.putBack("imaging");
+    expect(reread("imaging")).toBeNull();
     expect(Object.keys(shown.asides)).toEqual(["assessment"]);
   });
 });

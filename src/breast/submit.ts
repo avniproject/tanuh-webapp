@@ -75,8 +75,12 @@ export interface SubmitDeps {
   /** Read from Avni now: her visits of one form, saved or booked, deleted ones left out. */
   visitsNow: (of: ClinicianFormKey) => Promise<EncounterApiResponse[]>;
   schedule: (visit: ScheduleEncounterBody) => Promise<void>;
-  /** Called with what is about to go, in place of anything an earlier try sent. The page keeps it for as long as a result says `unsure`. */
-  onSending?: (sent: Sent) => void;
+  /**
+   * Called with what is about to go, in place of anything an earlier try sent. The page keeps it for as long as a result
+   * says `unsure`. False when it may not go any more: the page has read the case afresh since, and would take this save
+   * for somebody else's.
+   */
+  onSending?: (sent: Sent) => boolean | void;
   /** An earlier try had reached Avni after all: the page works from this version from now on, and says how it reads. */
   adopt: (visit: EncounterApiResponse) => Pick<SubmitInput, "loaded" | "saved">;
   /** Called with the clinician review once it says the case is open again: its last change is the app's own. */
@@ -303,6 +307,8 @@ const UNCONFIRMED: SubmitResult = {
     "We could not confirm the save, because the connection dropped. Your answers are kept in this browser. Try again once you are connected; nothing is saved twice.",
 };
 
+const NOT_SENT: SubmitResult = { ok: false, retry: true, message: "The case was read again before the form was sent, so it was not saved. Your answers are kept in this browser; try again." };
+
 /** The result of a save that threw. `unsure`: an earlier try got no answer, and this one ended before anything of its own had gone. */
 function failed(err: unknown, unsure: boolean): SubmitResult {
   const status = statusOf(err);
@@ -468,7 +474,7 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
         }
       }
       const sent: Sent = { answers: input.view.kept, observations: asSaved(existing, submission.body.observations) };
-      deps.onSending?.(sent);
+      if (deps.onSending?.(sent) === false) return NOT_SENT;
       unsure = false; // this save says all that the earlier one said
       let lost: unknown = null;
       try {

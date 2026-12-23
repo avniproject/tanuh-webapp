@@ -6,8 +6,8 @@ import { serverNow } from "@/auth/serverClock";
 import type { Answers } from "@/forms/engine/answers";
 import { allElements } from "@/forms/engine/formDef";
 import type { FormView } from "@/forms/engine/formState";
-import { asideRows, withAside } from "./aside";
-import { dropAside, setAside, type Asides } from "./asideStore";
+import { asideRows, withAside, type PutBack } from "./aside";
+import { dropAside, saveAside, setAside, type Aside, type Asides } from "./asideStore";
 import { createAutosave, type AutosaveState, type SaveOutcome, type Saver } from "./autosave";
 import { CLINICIAN_FORM_KEYS, type ClinicianFormKey } from "./breastConcepts";
 import { caseIdOf } from "./breastList";
@@ -42,10 +42,14 @@ interface Options {
 export interface CaseSaves extends Saver {
   /** The case as Avni holds it, as far as this page knows; null while it is read. */
   woman: () => WomanCase | null;
-  /** The case was read from Avni. */
-  opened: (read: WomanCase) => void;
-  /** The case is about to be read afresh: nothing known here applies any more. */
-  closed: () => void;
+  /** The case was read from Avni. Returns what became of the answers that were to go back into a form, null when none were. */
+  opened: (read: WomanCase) => PutBack | null;
+  /**
+   * The case is about to be read afresh: nothing known here applies any more. `putBack`: the answers set aside of this
+   * form become changes to it again, on the version read then. On the one held here they could be out of date at once,
+   * under a colleague who is still typing.
+   */
+  closed: (putBack?: ClinicianFormKey) => void;
   /**
    * Takes in what was saved elsewhere. Returns false, and takes nothing in, when that is another version of a form that
    * has changes only here: the next save would build on it unseen and write over it, so the case is to be read afresh.
@@ -63,11 +67,6 @@ export interface CaseSaves extends Saver {
    * be read afresh then. Null when it was read afresh before its turn came: nothing went then.
    */
   discard: (form: ClinicianFormKey) => Promise<DiscardResult | null>;
-  /**
-   * Makes the answers set aside changes to the form as it stands now. The form is drawn from this browser's copy then,
-   * so the case is to be read afresh. False when this browser could not keep them: they stay set aside.
-   */
-  putBack: (form: ClinicianFormKey) => boolean;
   /** Forgets the answers set aside of a form: what is saved stays. */
   dismiss: (form: ClinicianFormKey) => void;
   /** Books the clinician visit that a submitted assessment should have led to. Returns what to say when that failed. */
@@ -104,6 +103,8 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
   let mine: Partial<Record<ClinicianFormKey, Answers>> = {};
   /** The forms Avni holds another version of than this page works from, and that version. Nothing more goes there from here. */
   let clashed: Partial<Record<ClinicianFormKey, EncounterApiResponse | null>> = {};
+  /** What is to go back into a form once the case has been read. With the answers, as a full storage may not hold them. */
+  let toPutBack: { form: ClinicianFormKey; aside: Aside } | null = null;
   // Counts the readings of the case. A save begun on an earlier one says nothing of the case as it was read since.
   let reading = 0;
   let forgotten = false;
@@ -163,6 +164,23 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     return { unsaved: false, kept: false };
   };
 
+  /** Makes what is set aside of a form changes to it, as far as the form asks for those answers now. */
+  const putBackInto = (of: WomanCase, form: ClinicianFormKey, aside: Aside): PutBack => {
+    const now = loadDraft(storage, scope, of.screening.ID, form)?.answers ?? openedView(of, form).kept;
+    const { answers, back, left } = withAside(of, form, now, aside);
+    const became = { form, update: isSubmitted(of, form), back: back.length, left: left.length };
+    asides = { ...asides, [form]: aside };
+    if (back.length && !keep(of, form, viewOf(of, form, answers), false).kept) return { ...became, back: 0, left: 0, refused: true };
+    if (left.length) {
+      asides[form] = { ...aside, answers: Object.fromEntries(left.map(({ element: { concept } }) => [concept.uuid, aside.answers[concept.uuid]])) };
+      saveAside(storage, scope, of.screening.ID, form, asides[form]);
+    } else {
+      delete asides[form];
+      dropAside(storage, scope, of.screening.ID, form);
+    }
+    return became;
+  };
+
   const send = async (from: WomanCase, form: ClinicianFormKey, view: FormView, mode: "draft" | "submit", leaving?: "remove" | "keep") => {
     const began = reading;
     const stands = () => reading === began && !forgotten;
@@ -193,7 +211,8 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
         ...api,
         visitsNow: (of) => api.visitsOf(from.subject.ID, of),
         onSending: (sent) => {
-          if (!stands()) return;
+          if (reading !== began) return false; // it is in this browser's copy, which the page has taken up since
+          if (forgotten) return;
           unsure[form] = sent;
           mine[form] ??= sent.answers; // the note makes a copy where there is none
           markSent(...copy, basedOn, sent, about(from, form, view));
@@ -307,13 +326,18 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     woman: () => woman,
     opened: (read) => {
       ({ unsure, asides } = takeUpCopies(storage, scope, read));
+      const became = toPutBack && putBackInto(read, toPutBack.form, asides[toPutBack.form] ?? toPutBack.aside);
+      toPutBack = null;
       mine = {};
       for (const form of CLINICIAN_FORM_KEYS) mine[form] = loadDraft(storage, scope, read.screening.ID, form)?.answers;
       unsaved = new Set(CLINICIAN_FORM_KEYS.filter((form) => mine[form]));
       show.asides(asides);
       update(read);
+      return became;
     },
-    closed: () => {
+    closed: (putBack) => {
+      const aside = putBack && asides[putBack];
+      toPutBack = aside ? { form: putBack, aside } : null;
       woman = null;
       clashed = {};
       reading++;
@@ -340,15 +364,6 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     },
     submit: (form, view, leaving) => run(() => submit(form, view, leaving), notRefused),
     discard: (form) => run(() => discard(form), notRefused),
-    putBack: (form) => {
-      const aside = asides[form];
-      if (!woman || !aside) return false;
-      const now = loadDraft(storage, scope, woman.screening.ID, form)?.answers ?? openedView(woman, form).kept;
-      const { unsaved: only, kept } = keep(woman, form, viewOf(woman, form, withAside(woman, form, now, aside)), false);
-      if (only && !kept) return false;
-      forgetAside(woman, form);
-      return true;
-    },
     dismiss: (form) => {
       if (woman && asides[form]) forgetAside(woman, form);
     },
