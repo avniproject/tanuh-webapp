@@ -8,7 +8,7 @@ import type { ElementStatus } from "@/forms/engine/ruleRunner";
 import { uploadsEnabled } from "@/api/mediaUpload";
 import { FileField } from "@/forms/screen/FileField";
 import type { FieldUpdate } from "@/forms/screen/fieldUpdate";
-import { acceptTyping, NUMBER_BOX, numberFromText, textToShow } from "@/forms/screen/numberText";
+import { acceptTyping, askForPoint, NUMBER_BOX, numberFromText, textToShow } from "@/forms/screen/numberText";
 import { CR } from "@/theme/tokens";
 
 export interface PlaceOption {
@@ -166,6 +166,7 @@ function NumericField({ element, value, onChange, disabled, id }: FieldProps) {
   const n = typeof value === "number" ? value : null;
   // The box keeps its own text so "12." or a lone "-" can be typed on the way to a number.
   const [typed, setTyped] = useState(n === null ? "" : String(n));
+  const [askPoint, setAskPoint] = useState(false);
   const outOfRange =
     n !== null && ((lowAbsolute !== null && n < lowAbsolute) || (highAbsolute !== null && n > highAbsolute));
   return (
@@ -177,6 +178,7 @@ function NumericField({ element, value, onChange, disabled, id }: FieldProps) {
           value={textToShow(typed, n)}
           disabled={disabled}
           onChange={(e) => {
+            setAskPoint(askForPoint(askPoint, e.target.value));
             const text = acceptTyping(e.target.value);
             if (text === null) return;
             setTyped(text);
@@ -187,6 +189,11 @@ function NumericField({ element, value, onChange, disabled, id }: FieldProps) {
         />
         {unit && <Typography sx={{ fontFamily: CR.font, fontSize: 14, color: CR.textSecondary }}>{unit}</Typography>}
       </Stack>
+      {askPoint && (
+        <Typography role="alert" sx={{ mt: 0.5, fontFamily: CR.font, fontSize: 13, color: CR.error }}>
+          Check this number. Decimals take a point, not a comma, as in 95.5.
+        </Typography>
+      )}
       {outOfRange && (
         <Typography role="alert" sx={{ mt: 0.5, fontFamily: CR.font, fontSize: 13, color: CR.error }}>
           Enter a value between {lowAbsolute ?? "…"} and {highAbsolute ?? "…"}.

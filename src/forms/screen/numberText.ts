@@ -16,6 +16,12 @@ export function acceptTyping(text: string): string | null {
   return TYPING.test(t) ? t : null;
 }
 
+/**
+ * Whether to say that decimals take a point. The box refuses a comma, so "95,5" goes on as 955: that is said from the
+ * comma on, until the number has a point or the box is empty. `asked`: said already; `text`: what was typed or pasted.
+ */
+export const askForPoint = (asked: boolean, text: string): boolean => text.includes(",") || (asked && text !== "" && !text.includes("."));
+
 /** The answer the box's text stands for: none while it is blank or holds only a minus or a point. */
 export function numberFromText(text: string): number | undefined {
   return NUMBER.test(text) ? Number(text) : undefined;

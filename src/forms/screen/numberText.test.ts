@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acceptTyping, NUMBER_BOX, numberFromText, textToShow } from "./numberText";
+import { acceptTyping, askForPoint, NUMBER_BOX, numberFromText, textToShow } from "./numberText";
 
 describe("the number box", () => {
   it("is a plain text box, so the mouse wheel and the arrow keys scroll the page instead of changing the answer", () => {
@@ -24,6 +24,24 @@ describe("what may be typed into a number box", () => {
 
   it("drops spaces pasted around a number", () => {
     expect(acceptTyping(" 42 ")).toBe("42");
+  });
+});
+
+// 23 Dec 2026: a hip of "95,5" went to Avni as 955 cm, and nothing on the screen said why.
+describe("a comma typed for the decimal point", () => {
+  const typing = (...texts: string[]) => texts.reduce((asked, text) => askForPoint(asked, text), false);
+
+  it("asks for a point, and goes on asking while the number is without one", () => {
+    expect(typing("9", "95", "95,")).toBe(true);
+    expect(typing("95", "95,", "955")).toBe(true); // what the box makes of the next digit
+    expect(typing("95", "95,", "955", "95")).toBe(true);
+    expect(typing("95,5")).toBe(true);
+  });
+
+  it("is settled by a point, or by an empty box", () => {
+    expect(typing("95", "95,", "95.")).toBe(false);
+    expect(typing("95", "95,", "9", "")).toBe(false);
+    expect(typing("95", "95x", "95.5")).toBe(false);
   });
 });
 
