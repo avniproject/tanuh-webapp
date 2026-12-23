@@ -5,7 +5,7 @@ import { clearCatchmentCache } from "@/api/impl";
 import { SIGN_IN_ENDED, signInEnded } from "@/auth/signInEnded";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link as RouterLink, useBlocker, useNavigate, useParams } from "react-router-dom";
-import { invalidateEncounterSweeps, patchEncounter, scheduleEncounter, submitEncounter } from "@/api/encounters";
+import { patchEncounter, scheduleEncounter, submitEncounter } from "@/api/encounters";
 import { useAuth } from "@/auth/authContext";
 import { BackButton } from "@/components/BackButton";
 import { UploadingDialog } from "@/components/UploadingDialog";
@@ -57,6 +57,7 @@ import { DiscardDialog } from "@/breast/DiscardDialog";
 import { loadDraft, restorableDraft, type DraftScope } from "@/breast/drafts";
 import { LeavingDialog, LeavingNote } from "@/breast/LeavingDialog";
 import { leavingOf, type Leaving } from "@/breast/leaving";
+import { casesChanged } from "@/breast/loadBreastCases";
 import { SelfExamVideo } from "@/breast/SelfExamVideo";
 import { completeFailure, settled } from "@/breast/submit";
 import { Card, FormStatusPill, Pill, PillButton, RiskPill } from "@/breast/ui";
@@ -210,7 +211,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
         schedule: scheduleEncounter,
         settled,
         visitsOf,
-        invalidate: invalidateEncounterSweeps,
+        invalidate: casesChanged,
       },
       show: {
         woman: setWoman,
@@ -469,7 +470,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
           [CASE_OBS.completedOn]: new Date().toISOString(),
         },
       });
-      invalidateEncounterSweeps();
+      casesChanged();
       setNotice(caseId ? `Case ${caseId} marked complete.` : "Case marked complete.");
       reloadCase();
       return true;
@@ -526,7 +527,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
       if (result.stale || imagingNow === null) reloadCase();
       else if (imagingNow) {
         refreshAround((w) => withSaved(w, "imaging", imagingNow));
-        invalidateEncounterSweeps();
+        casesChanged();
       }
       return;
     }

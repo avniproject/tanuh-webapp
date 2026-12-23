@@ -1,3 +1,4 @@
+import { invalidateEncounterSweeps } from "@/api/encounters";
 import { getCatchmentLocations } from "@/api/impl";
 import { startQueueRefresh } from "@/components/usePendingQueue";
 import { asideMarks } from "./asideStore";
@@ -35,6 +36,38 @@ export async function loadBreastCases(scope: DraftScope): Promise<BreastCase[]> 
 // How often an open list looks for changes. Avni is asked at most once a minute (the reads are kept that long), so a new
 // referral shows within a minute and a half; a look in between costs nothing.
 const LIST_REFRESH_MS = 30_000;
+// Beside another page the list is only a number in the menu, and while a form is filled in every save makes the reads
+// stale: each look then reads what changed in all four kinds of visit. So it looks seldom there.
+const COUNT_REFRESH_MS = 5 * 60_000;
+const CASES_CHANGED = "breast-cases-changed";
 
-/** Calls `refresh` while the page is visible, and on coming back to it (workbook row 13). Returns how to stop. */
-export const watchBreastCases = (refresh: () => void): (() => void) => startQueueRefresh(refresh, document, window, LIST_REFRESH_MS);
+/** Something of a case has gone into Avni from here. An open list reads it now: Back opens it before the last save is in. */
+export function casesChanged(): void {
+  invalidateEncounterSweeps();
+  window.dispatchEvent(new Event(CASES_CHANGED));
+}
+
+/**
+ * Calls `refresh` while the page is visible, on coming back to it (workbook row 13), and after every save made here.
+ * Returns how to stop.
+ */
+export function watchBreastCases(refresh: () => void): () => void {
+  const stop = startQueueRefresh(refresh, document, window, LIST_REFRESH_MS);
+  const now = () => {
+    if (document.visibilityState === "visible") refresh();
+  };
+  window.addEventListener(CASES_CHANGED, now);
+  return () => {
+    stop();
+    window.removeEventListener(CASES_CHANGED, now);
+  };
+}
+
+/** The same for the number beside the module's name: with the list on the list's own page, seldom on any other. */
+export function watchOpenCount(refresh: () => void, onList: boolean): () => void {
+  if (onList) return watchBreastCases(refresh);
+  const timer = setInterval(() => {
+    if (document.visibilityState === "visible") refresh();
+  }, COUNT_REFRESH_MS);
+  return () => clearInterval(timer);
+}

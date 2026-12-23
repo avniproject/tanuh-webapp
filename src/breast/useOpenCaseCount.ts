@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
+import { BREAST_HOME } from "@/auth/programmes";
 import { openCount } from "./breastList";
-import { loadBreastCases, watchBreastCases } from "./loadBreastCases";
+import { loadBreastCases, watchOpenCount } from "./loadBreastCases";
 import type { DraftScope } from "./drafts";
 
 /**
@@ -23,7 +24,7 @@ export function useOpenCaseCount(enabled: boolean, scope: DraftScope, pathname: 
     // The list itself reports a failed read; the header just shows no number.
     read(() => !cancelled && setCount(null));
     // A new referral moves the number without a reload; a failed refresh leaves it as it was.
-    const stop = watchBreastCases(() => read(() => undefined));
+    const stop = watchOpenCount(() => read(() => undefined), pathname === BREAST_HOME);
     return () => {
       cancelled = true;
       stop();

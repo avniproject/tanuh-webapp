@@ -66,7 +66,7 @@ import { bindEncounterCacheScope, clearEncounterCacheScope, invalidateEncounterS
 import { clearCatchmentCache } from "@/api/impl";
 import type { MeResponse } from "@/auth/authContext";
 import { BREAST_VISITS } from "./breastConcepts";
-import { loadBreastCases } from "./loadBreastCases";
+import { casesChanged, loadBreastCases, watchBreastCases, watchOpenCount } from "./loadBreastCases";
 
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
 let ids = 0;
@@ -292,5 +292,57 @@ describe("the breast list, read from this browser's copy", () => {
     await expect(loadBreastCases({ orgId: 1, userUuid: "other-user" })).rejects.toThrow("503");
     server.typesFail = false;
     expect(await loadBreastCases({ orgId: 1, userUuid: "other-user" })).toHaveLength(1);
+  });
+});
+
+// 23 Dec 2026: pressing Back sends what is still waiting, and the list was read before that save was in. It then showed
+// the case as it had been for up to half a minute, which reads as "the filter does not work".
+describe("when the list is read again", () => {
+  const doc = Object.assign(new EventTarget(), { visibilityState: "visible" });
+  beforeEach(() => {
+    vi.useFakeTimers();
+    doc.visibilityState = "visible";
+    vi.stubGlobal("window", new EventTarget());
+    vi.stubGlobal("document", doc);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("is at once when something of a case has gone into Avni from here, as long as it is watched and visible", () => {
+    const refresh = vi.fn();
+    const stop = watchBreastCases(refresh);
+    casesChanged();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    doc.visibilityState = "hidden"; // it looks again as soon as it is seen
+    casesChanged();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    doc.visibilityState = "visible";
+    doc.dispatchEvent(new Event("visibilitychange"));
+    expect(refresh).toHaveBeenCalledTimes(2);
+    stop();
+    casesChanged();
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  // Every save makes the reads stale, so a look twice a minute read four kinds of visit again and again while she typed.
+  it("is seldom for the number beside the module's name while another page is open, and as often as the list on the list", () => {
+    const [away, onList] = [vi.fn(), vi.fn()];
+    const stops = [watchOpenCount(away, false), watchOpenCount(onList, true)];
+    casesChanged();
+    window.dispatchEvent(new Event("focus"));
+    vi.advanceTimersByTime(4 * 60_000);
+    expect(away).not.toHaveBeenCalled();
+    expect(onList).toHaveBeenCalledTimes(2 + 8);
+    vi.advanceTimersByTime(60_000);
+    expect(away).toHaveBeenCalledTimes(1);
+    doc.visibilityState = "hidden";
+    vi.advanceTimersByTime(10 * 60_000);
+    expect(away).toHaveBeenCalledTimes(1);
+    doc.visibilityState = "visible";
+    stops.forEach((stop) => stop());
+    vi.advanceTimersByTime(10 * 60_000);
+    expect(away).toHaveBeenCalledTimes(1);
   });
 });
