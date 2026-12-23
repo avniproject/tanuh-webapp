@@ -58,7 +58,7 @@ export function LeavingDialog({
         <List answers={shown.answers} />
         <Typography sx={{ mt: 1.5, fontFamily: CR.font, fontSize: 14, color: CR.textSecondary }}>
           {results
-            ? "If they belong to this case, go back and correct Imaging performed or Biopsy status. They are still there."
+            ? "If Imaging performed or Biopsy status was changed by mistake, go back and correct it. The results are still there."
             : "Kept, they stay in Avni but do not show on the form. Removed, they are gone even if the screening is put right."}
         </Typography>
       </DialogContent>
