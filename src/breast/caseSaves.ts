@@ -47,9 +47,9 @@ export interface CaseSaves extends Saver {
   /**
    * The case is about to be read afresh: nothing known here applies any more. `putBack`: the answers set aside of this
    * form become changes to it again, on the version read then. On the one held here they could be out of date at once,
-   * under a colleague who is still typing.
+   * under a colleague who is still typing. Resolves when it may be read: a save on its way comes to its end first.
    */
-  closed: (putBack?: ClinicianFormKey) => void;
+  closed: (putBack?: ClinicianFormKey) => Promise<void>;
   /**
    * Takes in what was saved elsewhere. Returns false, and takes nothing in, when that is another version of a form that
    * has changes only here: the next save would build on it unseen and write over it, so the case is to be read afresh.
@@ -380,7 +380,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
       woman = null;
       clashed = {};
       reading++;
-      autosave.reset();
+      return autosave.reset();
     },
     refresh: (change) => {
       if (!woman) return false;

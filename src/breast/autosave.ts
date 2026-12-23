@@ -50,8 +50,11 @@ export interface Autosave<F extends string, P> {
   latest: (form: F) => P | null;
   /** Avni holds another version of this form now, which the page has taken in: nothing known of the form here applies any more. */
   forget: (form: F) => void;
-  /** The page is read afresh: nothing here applies any more. */
-  reset: () => void;
+  /**
+   * The page is read afresh: nothing here applies any more. Resolves when a running save has ended, or has taken too
+   * long. Read before that, the case would not say what became of it, and nobody would.
+   */
+  reset: () => Promise<void>;
   /** Nothing is waiting or being sent. */
   idle: () => boolean;
   /** Sends nothing ever again, and resolves when a running save has ended. */
@@ -173,6 +176,7 @@ export function createAutosave<F extends string, P extends { answers: Answers }>
       slots = new Map();
       since = null;
       paused = stopped;
+      return running ? givenUp(running) : Promise.resolve();
     },
     idle: () => !running && !waiting().length,
     stop: async () => {
@@ -195,7 +199,7 @@ export type Saver = Pick<Autosave<string, never>, "flush" | "stop" | "idle"> & {
 // outside the pages, so that a case opened again waits for the page before it, and signing out for them all.
 const savers = new Map<string, { saver: Saver }>();
 
-/** How long a page, or signing out, waits for a save on its way. */
+/** How long a page that reads its case, or signing out, waits for a save on its way. */
 const GIVE_UP_MS = 10_000;
 
 async function givenUp(work: Promise<unknown>): Promise<void> {

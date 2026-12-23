@@ -213,7 +213,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
       },
     }),
   );
-  // Before the case is read: what an earlier page of this case still has on its way is waited for (autosave.ts, openCase).
+  // Before the case is read: what this page, or an earlier one of this case, still has on its way is waited for (autosave.ts).
   const handedOver = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
     const opened = openCase(`${scope.orgId}|${scope.userUuid}|${screeningUuid}`, saves);
@@ -367,7 +367,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   /** `putBack`: the answers of the user's listed above this form go back into it, on the version read now. */
   const reloadCase = (putBack?: ClinicianFormKey) => {
     drafts.current = {};
-    saves.closed(putBack);
+    handedOver.current = saves.closed(putBack);
     setAutosaved({});
     // Copies are read afresh from storage; the next edit marks its form again, and redraws the page.
     setChanged({});

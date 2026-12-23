@@ -231,6 +231,27 @@ describe("autosave", () => {
     expect(auto.latest("imaging")).toBeNull();
   });
 
+  it("lets the page be read afresh once a save on its way has ended, or has taken too long", async () => {
+    for (const [ends, after] of [[true, 0], [false, 10_000]] as const) {
+      const { save, auto } = setup();
+      const sending = held();
+      save.mockReturnValueOnce(sending.promise);
+      auto.changed("imaging", p({ a: 1 }), {});
+      void auto.flush();
+      let ready = false;
+      const reset = (async () => {
+        await auto.reset();
+        ready = true;
+      })();
+      await vi.advanceTimersByTimeAsync(Math.max(0, after - 1));
+      expect(ready).toBe(false);
+      if (ends) sending.end();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(ready).toBe(true);
+      await reset;
+    }
+  });
+
   it("sends nothing any more once it is stopped, not even after it is resumed or read afresh", async () => {
     const { save, auto } = setup();
     const first = held();

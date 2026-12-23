@@ -743,6 +743,30 @@ describe("answers that somebody else's save kept out of Avni", () => {
     expect(shown.asides.assessment).toMatchObject({ answers: weight(60), by: "dr.two" });
   });
 
+  // 23 Dec 2026: the case was read between a save and its second look, so what that look found was told to nobody.
+  it("are listed when the case is read afresh while a save on its way is being undone", async () => {
+    const avni = fakeAvni([draftOf({ "PS Height cm": 158 })]);
+    const { saves, shown, type, settled } = open(avni);
+    let undone = () => {};
+    settled.mockImplementationOnce(() => new Promise<void>((done) => (undone = done)));
+    type("assessment", weight(60));
+    void saves.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(avni.held[0].observations).toMatchObject({ "PS Weight kg": 60 });
+    let mayRead = false;
+    const closed = (async () => {
+      await saves.closed();
+      mayRead = true;
+    })();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mayRead).toBe(false);
+    avni.held[0] = byOther({ "PS Height cm": 158, "PS Waist circumference cm": 85 });
+    undone();
+    await closed;
+    saves.opened(asRead(avni));
+    expect(shown.asides.assessment).toMatchObject({ answers: weight(60), by: "dr.two" });
+  });
+
   describe("when a colleague discarded the draft", () => {
     const discarded = () => ({ ...byOther({ "PS Assessment form status": "Draft" }), "External ID": "discarded-a" }) as EncounterApiResponse;
     const begunAnew = (observations: Record<string, unknown>) => {
