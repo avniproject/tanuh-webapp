@@ -1019,6 +1019,29 @@ describe("answers that somebody else's save kept out of Avni", () => {
       expect([shown.asides, waiting(storage)]).toEqual([{}, null]);
     });
 
+    // 23 Dec 2026: it had been thrown away for a report of another woman, which went back with the one added beside it.
+    it("go back alone, of files too, when one was added to those on it", async () => {
+      const reports = (...names: string[]) => given("imaging", "PS Mammogram report", names.map((name) => `https://s3/${name}.pdf`));
+      const draft = (ID: string, more: Record<string, unknown> = {}) =>
+        ({ ...made("imaging", ID, "2026-12-02T05:00:00.000Z", { "PS Imaging form status": "Draft", "PS Imaging performed": "Mammogram", ...more }), audit: { "Last modified at": `2026-12-22T09:00:0${ID.length}.000Z`, "Last modified by": "dr.two", "Created by": "dr.two" } }) as EncounterApiResponse;
+      for (const already of [true, false]) {
+        const avni = fakeAvni([draft("i", { "PS Mammogram report": ["https://s3/old.pdf"] })]);
+        const { saves, shown, type, reread } = open(avni);
+        type("imaging", reports("old", "mine"));
+        avni.held.splice(0, 1, { ...draft("i"), "External ID": "discarded-i", observations: {} }, ...(already ? [draft("again")] : []));
+        await saves.flush();
+        reread();
+        expect(shown.asides.imaging).toMatchObject({ answers: reports("mine"), rest: reports("old") });
+        if (!already) avni.held.push(draft("again")); // begun while they were listed
+        const became = reread("imaging")!;
+        expect(became).toMatchObject({ back: 1, anew: "dr.two" });
+        type("imaging", {});
+        await saves.flush();
+        expect(avni.held[1].observations["PS Mammogram report"]).toEqual(["https://s3/mine.pdf"]);
+        expect(shown.asides.imaging).toMatchObject({ answers: {}, rest: reports("old") });
+      }
+    });
+
     it("come with it, too, when the draft was begun on this page", async () => {
       const avni = fakeAvni();
       const { saves, shown, type, reread } = open(avni);

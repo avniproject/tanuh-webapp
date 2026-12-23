@@ -7,7 +7,7 @@ import { isBlank, type Answers } from "@/forms/engine/answers";
 import { allElements } from "@/forms/engine/formDef";
 import type { FormView } from "@/forms/engine/formState";
 import { onlyRows, stillApart, withAside, type PutBack } from "./aside";
-import { dropAside, loadAside, saveAside, setAside, updateAside, type Aside, type Asides } from "./asideStore";
+import { dropAside, links, loadAside, saveAside, setAside, updateAside, type Aside, type Asides } from "./asideStore";
 import { createAutosave, type AutosaveState, type SaveOutcome, type Saver } from "./autosave";
 import { CLINICIAN_FORM_KEYS, type ClinicianFormKey } from "./breastConcepts";
 import { caseIdOf } from "./breastList";
@@ -81,12 +81,16 @@ export interface CaseSaves extends Saver {
 const isSubmitted = (woman: WomanCase, form: ClinicianFormKey): boolean => wasSubmitted({ formKey: form, existing: woman.submitted[form] });
 
 /** `sent`: what went last and got no answer. Avni may hold that, so an answer set right after it is a change to it. */
-const about = (woman: WomanCase, form: ClinicianFormKey, view: FormView, sent?: Sent): About => ({
-  visit: woman.submitted[form]?.ID,
-  caseId: caseIdOf(woman.screening),
-  update: isSubmitted(woman, form),
-  changed: [...new Set([...changedOn(woman, form, view, "kept"), ...(sent ? changedBetween(woman, form, view.kept, sent.answers) : [])])],
-});
+const about = (woman: WomanCase, form: ClinicianFormKey, view: FormView, sent?: Sent): About => {
+  const files = Object.entries(openedView(woman, form).kept).filter(([, value]) => links(value).length);
+  return {
+    visit: woman.submitted[form]?.ID,
+    caseId: caseIdOf(woman.screening),
+    update: isSubmitted(woman, form),
+    changed: [...new Set([...changedOn(woman, form, view, "kept"), ...(sent ? changedBetween(woman, form, view.kept, sent.answers) : [])])],
+    ...(files.length > 0 && { had: Object.fromEntries(files) }),
+  };
+};
 
 /** The places the form's hospital questions offer: their names by uuid. */
 const placesOn = (woman: WomanCase, form: ClinicianFormKey): Map<string, string> =>

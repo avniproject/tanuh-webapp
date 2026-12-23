@@ -84,16 +84,46 @@ describe("answers that somebody else's save kept out of Avni", () => {
     expect(keep(added("a"), copy({}, [uuid(REPORT)])).aside.answers).toEqual(reports("a")); // the last one on the form was taken off
     const { s } = kept(null, copy({ ...reports("old"), ...density }, [uuid("PS Breast density")]));
     const { answers, rest } = setAside(s, me, "s", "imaging", added("b"), savedBy("dr.two"));
-    expect({ answers, rest }).toEqual({ answers: { ...density, ...reports("old", "b") }, rest: undefined }); // what was on a form that is gone may still go back
+    expect({ answers, rest }).toEqual({ answers: { ...density, ...reports("b") }, rest: reports("old") }); // what was on a form that is gone may still go back
   });
 
-  // 23 Dec 2026: the discarded form's report was called the user's own, and went on the form that a colleague had begun in its place.
-  it("are only the user's own files when somebody else has begun the form that was gone", () => {
-    for (const visit of [undefined, "i"]) {
-      const { s } = kept(null, copy({ ...reports("old"), ...density }, [uuid("PS Breast density")]));
-      const { answers } = setAside(s, me, "s", "imaging", { ...added("b"), visit }, savedBy("dr.two", "another"));
-      expect(answers).toEqual({ ...density, ...reports("b") });
-    }
+  // 23 Dec 2026: a report on a discarded form was called the user's own once they had added one beside it, and went on the
+  // form that a colleague had begun in its place.
+  describe("are, of files on a form that is gone, only those that the user had added to it", () => {
+    /** A form that had two reports, of which these are left, or that has these added. */
+    const form = (...names: string[]): Draft => ({ ...copy({ ...density, ...reports(...names) }, [uuid(REPORT)]), had: reports("old", "older") as Draft["had"] });
+
+    it("beside those that were there, which count to what else was on it", () => {
+      expect(kept(null, form("old", "b")).aside).toMatchObject({ answers: reports("b"), rest: { ...density, ...reports("old") } });
+      const { answers, rest } = kept(null, form("old")).aside; // one taken off, and none added
+      expect({ answers, rest }).toEqual({ answers: {}, rest: { ...density, ...reports("old") } });
+      expect(kept(null, form()).aside).toMatchObject({ answers: { [uuid(REPORT)]: [] }, rest: density });
+      expect(keep(form("old", "b")).aside.answers).toEqual(reports("old", "b")); // on the same form a colleague may just have taken one off
+    });
+
+    it("whenever they were added, and whoever has begun the form again", () => {
+      for (const [visit, instead] of [[undefined, "another"], ["i", "another"], ["i", "i"]]) {
+        const { s } = kept(null, form("old"));
+        const { answers, rest } = setAside(s, me, "s", "imaging", { ...added("b"), visit }, savedBy("dr.two", instead));
+        expect({ answers, rest }).toEqual({ answers: reports("b"), rest: { ...density, ...reports("old") } });
+      }
+    });
+
+    it("also when they were listed together before, while the form was still there", () => {
+      const { s } = keep(form("old", "b"));
+      expect(setAside(s, me, "s", "imaging", form("old", "b"), null)).toMatchObject({ answers: reports("b"), rest: { ...density, ...reports("old") } });
+    });
+
+    it("and not one that is taken off that form again", () => {
+      const { s } = kept(null, form("old", "b"));
+      const just = { question: uuid(REPORT), before: reports("old", "b")[uuid(REPORT)] };
+      expect(setAside(s, me, "s", "imaging", form("b"), null, just)).toMatchObject({ answers: reports("b"), rest: density });
+    });
+
+    it("and a copy with all of these changes nothing but what is set aside", () => {
+      const { aside } = kept(null, form("old", "b"));
+      expect([form("old", "b"), form("old", "b", "c")].map((c) => isApart(c, aside))).toEqual([true, false]);
+    });
   });
 
   it("are all that the copy of a refused form has, also when there are files among them from before", () => {
@@ -161,7 +191,7 @@ describe("answers that somebody else's save kept out of Avni", () => {
     const gone = setAside(s, me, "s", "imaging", copy({ ...reports("old"), ...density }, [uuid("PS Breast density")]), null);
     setAside(s, me, "s", "imaging", added("c"), savedBy("dr.two"));
     updateAside(s, me, "s", "imaging", gone, null);
-    expect(now()).toMatchObject({ answers: reports("c") });
+    expect([now()?.answers, now()?.rest]).toEqual([reports("c"), undefined]);
   });
 
   it("are what signing out and the list speak of, and not what is only there to be read", () => {
@@ -270,6 +300,17 @@ describe("what is shown of them", () => {
     expect(texts(woman, { ...aside({}), rest: reports("old", "new") as Aside["rest"] })).toEqual([[REPORT, "1 file not attached", "1 file"]]);
   });
 
+  it("is the user's own files with those of a discarded form, and apart from them once somebody else has begun it again", () => {
+    const woman = saved({ "PS Imaging performed": "Mammogram" });
+    const both = { ...aside(reports("b")), rest: reports("old") as Aside["rest"] };
+    const listed = (of: Aside) => asideRows(woman, "imaging", of).map((r) => [r.mine, r.value, r.reading]);
+    expect(listed(both)).toEqual([["2 files not attached", reports("old", "b")[uuid(REPORT)], undefined]]);
+    expect(listed({ ...both, anew: "dr.two" })).toEqual([
+      ["1 file not attached", reports("b")[uuid(REPORT)], undefined],
+      ["1 file not attached", reports("old")[uuid(REPORT)], true],
+    ]);
+  });
+
   it("says nothing of a value the form works out itself", () => {
     const woman = womanWith({}, { assessment: made("assessment", "a", "2026-12-03T05:00:00.000Z", { "PS Age years": 46 }) });
     expect(asideRows(woman, "assessment", aside(given("assessment", "PS Age years", 45)))).toEqual([]);
@@ -296,6 +337,12 @@ describe("what goes on waiting", () => {
     const woman = saved({ "PS Imaging performed": "Mammogram", "PS Mammogram BI-RADS": "BI-RADS 2", [file]: ["https://s3/a.dcm"] });
     const all = aside({ ...birads4, ...density, ...given("imaging", file, ["https://s3/b.dcm"]) });
     expect(stillApart(woman, "imaging", all, "dr.one", [uuid("PS Mammogram BI-RADS"), uuid(file)])?.answers).toEqual({ ...density, [uuid(file)]: ["https://s3/b.dcm"] });
+  });
+
+  it("is each file where it was, the user's own or what else was on a discarded form", () => {
+    const both = aside(reports("b"), reports("old"));
+    expect(stillApart(womanWith({}), "imaging", both, "dr.one")).toEqual(both);
+    expect(stillApart(saved({ [REPORT]: ["https://s3/b.pdf"] }), "imaging", { ...both, anew: "dr.two" }, "dr.one")).toEqual({ ...both, answers: {}, anew: "" });
   });
 
   it("is what else was on a discarded form, too, only to be read once a colleague has begun it anew", () => {

@@ -36,9 +36,11 @@ export interface Draft {
   update?: boolean;
   /** The questions whose answers were changed from the saved version: what is set aside if somebody else saves the form first (aside.ts). */
   changed?: string[];
+  /** The files that were on that version, by question: once that form is gone, they are not the user's. */
+  had?: Answers;
 }
 
-export type About = Pick<Draft, "visit" | "caseId" | "update" | "changed">;
+export type About = Pick<Draft, "visit" | "caseId" | "update" | "changed" | "had">;
 
 /** The questions two sets of answers differ in: key order, and empty against missing, do not count. */
 export const changedAnswers = (a: Answers, b: Answers): string[] =>

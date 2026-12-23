@@ -14,7 +14,8 @@ export interface Aside {
   mixed?: true;
   /**
    * What else was on the form when it was discarded or deleted, or another one had taken its place: answers Avni had,
-   * whoever gave them, so none of this is called the user's. Never empty.
+   * whoever gave them, so none of this is called the user's. Never empty. A question can have files here and the user's
+   * own above.
    */
   rest?: Record<string, AnswerValue>;
   /**
@@ -52,8 +53,10 @@ function read(storage: Storage, key: string): Aside | null {
 export const loadAside = (...[storage, scope, screeningUuid, form]: At): Aside | null => read(storage, keyOf(scope, screeningUuid, form));
 
 /** The files of an answer, by their links: only an answer of files has any. */
-const links = (value: AnswerValue | null | undefined): string[] =>
+export const links = (value: AnswerValue | null | undefined): string[] =>
   Array.isArray(value) && (value as unknown[]).every((v) => typeof v === "string" && /^https?:/.test(v)) ? (value as string[]) : [];
+const together = (...answers: Array<AnswerValue | null | undefined>): string[] => [...new Set(answers.flatMap(links))];
+const filesOf = (aside: Aside | null, question: string): string[] => together(aside?.answers[question], aside?.rest?.[question]);
 
 /** Of files, that all of them are there: more can be (setAside). */
 const holds = (some: Aside["answers"], question: string, value: AnswerValue | null): boolean => {
@@ -69,15 +72,16 @@ const changesIn = (copy: Draft): Aside["answers"] => valuesOf(copy, copy.changed
 /** Whether a copy changes nothing but what is set aside already, as that of a page whose form somebody else has saved: nothing sends that one any more. */
 export function isApart(copy: Draft, aside: Aside | undefined): boolean {
   const changes = Object.entries(changesIn(copy));
-  return !!aside && changes.length > 0 && changes.every(([q, value]) => holds(aside.answers, q, value));
+  return !!aside && changes.length > 0 && changes.every(([q, value]) => holds(links(value).length ? { [q]: filesOf(aside, q) } : aside.answers, q, value));
 }
 
 /**
  * Sets aside what a copy changed, over anything set aside before it, and returns all of it: an answer takes the place of
  * the earlier one, files join those there. `instead`: the form as Avni holds it now, null when there is none. When the
  * copy's own is gone, what else the copy had is only here too, and is kept apart from what was changed: most of it may be
- * a colleague's. `just`: the one question that was answered again since these were last set aside, and its answer then.
- * One that the copy does not change any more was taken back, and of files those that are not in it now were.
+ * a colleague's, and thrown away as another woman's. So are the files the form had, also where the user added others.
+ * `just`: the one question that was answered again since these were last set aside, and its answer then. One that the
+ * copy does not change any more was taken back, and of files those that are not in it now were.
  */
 export function setAside(
   ...[storage, scope, screeningUuid, form, copy, instead, just]: [...At, copy: Draft, instead: EncounterApiResponse | null, just?: { question: string; before: AnswerValue | undefined }]
@@ -88,17 +92,19 @@ export function setAside(
   // Set aside already, when the save was refused: who had saved the form was known then, and may not be Avni's last word now.
   if (before && !gone && !just && Object.entries(changed).every(([q, value]) => holds(before.answers, q, value))) return before;
   const answers = { ...before?.answers };
-  // Files of a form that is gone may go back too, but not on one that somebody else has begun in its place.
-  const offered = before?.anew === undefined && (!instead || instead.ID === copy.visit) ? before?.rest : undefined;
+  const takenOff = just ? links(just.before).filter((link) => !links(copy.answers[just.question]).includes(link)) : [];
   for (const q of new Set([...Object.keys(changed), ...(just ? [just.question] : [])])) {
-    const takenOff = q === just?.question ? links(just.before).filter((link) => !links(copy.answers[q]).includes(link)) : [];
-    const files = new Set([...links(answers[q] ?? offered?.[q]), ...links(changed[q])]);
-    takenOff.forEach((link) => files.delete(link));
-    if (files.size) answers[q] = [...files];
-    else if (q in changed) answers[q] = changed[q];
+    const others = [...takenOff, ...(gone ? links(copy.had?.[q]) : [])];
+    const files = together(answers[q], changed[q]).filter((link) => !others.includes(link));
+    if (files.length) answers[q] = files;
+    else if (q in changed && !links(changed[q]).length) answers[q] = changed[q];
     else delete answers[q];
   }
-  const rest = Object.entries({ ...before?.rest, ...(gone && valuesOf(copy, given(copy))) }).filter(([q]) => !(q in answers));
+  const rest = Object.entries({ ...before?.rest, ...(gone && valuesOf(copy, given(copy))) }).flatMap(([q, value]): Array<[string, AnswerValue | null]> => {
+    if (!links(value).length) return q in answers ? [] : [[q, value]];
+    const files = together(before?.rest?.[q], value).filter((link) => ![...takenOff, ...links(answers[q])].includes(link));
+    return files.length ? [[q, files]] : [];
+  });
   const aside: Aside = {
     answers,
     mixed: !copy.changed || before?.mixed ? true : undefined,
@@ -119,14 +125,13 @@ export function setAside(
 export function updateAside(...[storage, scope, screeningUuid, form, from, to]: [...At, from: Aside, to: Aside | null]): void {
   const stored = loadAside(storage, scope, screeningUuid, form);
   if (!stored) return;
-  const [listedFiles, leftFiles] = [from, to].map((aside) => (q: string) => links(aside?.answers[q] ?? aside?.rest?.[q]));
   const now = (part: "answers" | "rest") => {
     const [had, listed, left] = [stored, from, to].map((aside): Aside["answers"] => ({ ...aside?.[part] }));
     return Object.fromEntries(
       Object.entries(had).flatMap(([q, value]): Array<[string, AnswerValue | null]> => {
         if (holds(listed, q, value)) return q in left ? [[q, left[q]]] : [];
         // Files join those set aside before. The ones that this page lists no more go all the same.
-        const waiting = links(value).filter((link) => leftFiles(q).includes(link) || !listedFiles(q).includes(link));
+        const waiting = links(value).filter((link) => filesOf(to, q).includes(link) || !filesOf(from, q).includes(link));
         if (waiting.length) return [[q, waiting]];
         return links(value).length ? [] : [[q, value]];
       }),

@@ -33,7 +33,8 @@ const inWords = (woman: WomanCase, form: ClinicianFormKey, e: ElementDef, value:
 /**
  * The questions where these answers differ from the form as Avni holds it now, or a new form as it opens. What else was on
  * a discarded form counts only where there is no answer now, unless it is a file or there to be read. A hospital that is
- * to go back counts only when the form offers it.
+ * to go back counts only when the form offers it. The user's own files and those of a discarded form are one row, unless
+ * the latter are there to be read.
  */
 export function asideRows(woman: WomanCase, form: ClinicianFormKey, { answers, rest = {}, anew }: Aside): AsideRow[] {
   const opened = openedView(woman, form).kept;
@@ -44,13 +45,17 @@ export function asideRows(woman: WomanCase, form: ClinicianFormKey, { answers, r
       const { uuid } = element.concept;
       const now = opened[uuid];
       const reading = uuid in rest && anew !== undefined;
-      if (!(uuid in answers) && !(uuid in rest && (reading || isFile(element) || isBlank(now)))) return [];
-      const mine = uuid in answers ? answers[uuid] : rest[uuid];
       const only = reading ? { reading } : {};
       if (isFile(element)) {
-        const missing = files(mine).filter((link) => !files(now).includes(link));
-        return missing.length ? [{ element, mine: `${missing.length} file${missing.length === 1 ? "" : "s"} not attached`, saved: words(element, now), value: missing, ...only }] : [];
+        const [own, old] = [files(answers[uuid]), files(rest[uuid])];
+        const row = (links: string[], more = {}): AsideRow[] => {
+          const missing = [...new Set(links)].filter((link) => !files(now).includes(link));
+          return missing.length ? [{ element, mine: `${missing.length} file${missing.length === 1 ? "" : "s"} not attached`, saved: words(element, now), value: missing, ...more }] : [];
+        };
+        return reading ? [...row(own), ...row(old, only)] : row([...old, ...own]);
       }
+      if (!(uuid in answers) && !(uuid in rest && (reading || isBlank(now)))) return [];
+      const mine = uuid in answers ? answers[uuid] : rest[uuid];
       const value = isPlace(element) && !isBlank(mine) && !reading ? placeOf(woman, element, mine)?.uuid : mine;
       const row = { element, mine: words(element, mine), saved: words(element, now), ...only };
       return value === undefined || row.mine === row.saved ? [] : [{ ...row, value }];
@@ -61,7 +66,14 @@ export function asideRows(woman: WomanCase, form: ClinicianFormKey, { answers, r
 export function onlyRows(aside: Aside, rows: AsideRow[]): Aside | null {
   if (!rows.length) return null;
   const of = (part: Aside["answers"] = {}): Aside["answers"] =>
-    Object.fromEntries(rows.map(({ element, value }) => [element.concept.uuid, value] as const).filter(([uuid]) => uuid in part));
+    Object.fromEntries(
+      rows.flatMap(({ element, value }): Array<[string, AnswerValue | null]> => {
+        const { uuid } = element.concept;
+        if (!isFile(element)) return uuid in part ? [[uuid, value]] : [];
+        const here = files(part[uuid]).filter((link) => files(value).includes(link));
+        return here.length ? [[uuid, here]] : [];
+      }),
+    );
   return { ...aside, answers: of(aside.answers), rest: restOf(of(aside.rest)) };
 }
 
