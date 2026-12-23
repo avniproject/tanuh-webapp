@@ -55,8 +55,12 @@ describe("answers that somebody else's save kept out of Avni", () => {
     expect(setAside(s, me, "s", "imaging", form, savedBy("dr.three", "another"))).toEqual(opened);
   });
 
-  it("are all answers given, in a copy kept before the changed ones were noted", () => {
-    expect(keep(copy({ ...mammogram, ...birads4, ...given("imaging", "PS Breast density", "") })).aside.answers).toEqual({ ...mammogram, ...birads4 });
+  // 23 Dec 2026: the page called them "Your answer", and its button put an older BI-RADS over a colleague's newer one.
+  it("are all answers given, in a copy kept before the changed ones were noted, and are not called the user's then", () => {
+    const old = copy({ ...mammogram, ...birads4, ...given("imaging", "PS Breast density", "") });
+    expect(keep(old).aside).toMatchObject({ answers: { ...mammogram, ...birads4 }, mixed: true });
+    expect(keep(old, { ...copy(density, [uuid("PS Breast density")]), savedAt: "2026-12-23T08:20:00.000Z" }).aside).toMatchObject({ answers: { ...mammogram, ...birads4, ...density }, mixed: true });
+    expect(keep(copy(birads4, [uuid("PS Mammogram BI-RADS")])).aside.mixed).toBeUndefined();
   });
 
   it("add to those set aside before, the later answer to a question taking the place of the earlier", () => {
@@ -391,6 +395,12 @@ describe("the line above them", () => {
     expect(asideNote("imaging", by(""), "dr.one")).toContain("because someone else saved the form before they were sent.");
     expect(asideNote("imaging", by(undefined), "dr.one")).toContain("because someone else saved the form before they were sent.");
     expect(asideNote("imaging", by(null), "dr.one")).toContain("because the form was discarded or deleted before they were sent.");
+  });
+
+  it("does not call all of them the user's when the browser had not noted which ones were", () => {
+    expect(asideNote("imaging", { ...by("dr.two"), mixed: true }, "dr.one")).toBe(
+      "Your last answers to Imaging & reports (22 Dec 2026, 08:20) were not saved, because dr.two saved the form before they were sent. This is all that was on your form and differs from what is saved now, whoever entered it:",
+    );
   });
 
   it("does not call everything that was on a discarded form the user's", () => {

@@ -135,7 +135,7 @@ export interface PutBack {
   left: number;
   /** How many the user has answered again since: the newer answer stays, and the older one is not listed any more. */
   newer: number;
-  /** What else was on a discarded form is among them. */
+  /** They are not all the user's: what else was on a discarded form is among them, or a colleague's (asideStore.ts, Aside.mixed). */
   whole?: true;
   /** What else was on it stays listed, to be read only: who has begun the form again since (asideStore.ts, Aside.anew). */
   anew?: string;
@@ -200,5 +200,6 @@ export function asideNote(form: ClinicianFormKey, aside: Aside, me: string): str
       : by === me
         ? "the form was saved under your own login, in another window or on another computer,"
         : `${by || "someone else"} saved the form`;
+  if (aside.mixed) return `Your last answers to ${title} (${when}) were not saved, because ${why} before they were sent. This is all that was on your form and differs from what is saved now, whoever entered it:`;
   return `Your answers to ${title} of ${when} were not saved, because ${why} before they were sent. These differ from what is saved now:`;
 }

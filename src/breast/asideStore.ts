@@ -10,6 +10,8 @@ const PREFIX = "breast-aside|";
 export interface Aside {
   /** By question, null for an answer that was cleared. */
   answers: Record<string, AnswerValue | null>;
+  /** They come from a copy that did not note which ones the user had changed, so a colleague's can be among them. */
+  mixed?: true;
   /**
    * What else was on the form when it was discarded or deleted, or another one had taken its place: answers Avni had,
    * whoever gave them, so none of this is called the user's. Never empty.
@@ -81,6 +83,7 @@ export function setAside(...[storage, scope, screeningUuid, form, copy, instead,
   const rest = Object.entries({ ...before?.rest, ...(gone && valuesOf(copy, given(copy))) }).filter(([q]) => !(q in answers));
   const aside: Aside = {
     answers,
+    mixed: !copy.changed || before?.mixed ? true : undefined,
     rest: restOf(Object.fromEntries(rest)),
     savedAt: copy.savedAt,
     caseId: copy.caseId,

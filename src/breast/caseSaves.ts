@@ -219,7 +219,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     const { answers, back, left, newer, reading } = withAside(of, form, copy?.answers ?? openedView(of, form).kept, aside, copy?.changed);
     if (back.length && !keep(of, form, viewOf(of, form, answers), false).kept) return { form, update, back: 0, left: 0, newer: 0, refused: true };
     relist(of, form, onlyRows(aside, [...left, ...reading]));
-    const others = reading.length ? { anew: aside.anew } : aside.rest && { whole: true as const };
+    const others = reading.length ? { anew: aside.anew } : (aside.rest || aside.mixed) && { whole: true as const };
     return { form, update, back: back.length, left: left.length, newer: newer.length, ...others };
   };
 

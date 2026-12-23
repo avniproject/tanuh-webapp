@@ -29,7 +29,7 @@ export function AsideAlert({
   /** The form they belong to. */
   title: string;
   note: string;
-  /** What else was on a discarded form goes back with them, so they are not all the user's (asideStore.ts, Aside.rest). */
+  /** They are not all the user's: what else was on a discarded form goes back with them, or a colleague's are among them (asideStore.ts). */
   whole: boolean;
   rows: AsideRow[];
   disabled: boolean;
