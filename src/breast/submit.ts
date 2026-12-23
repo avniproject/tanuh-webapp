@@ -93,12 +93,23 @@ export type SubmitResult =
   | { ok: true; warning: string | null; draft?: EncounterApiResponse; arrived?: true }
   /**
    * `stale`: Avni holds a submission the page did not know of; the page should reload. `why`: that in a clause of its
-   * own, for a page that stays as it is. `imagingNow`: the imaging results changed under a review; the page should show
-   * these, and leave the review as it is typed. `leaving`: nothing was sent, because these would go off the case; the
-   * page asks, and submits again with the answer. `retry`: Avni was not reached or had a fault, so the same save may go
-   * again by itself; any other it would only refuse again. `unsure`: what was sent last may be in Avni, or get there yet.
+   * own, for a page that stays as it is. `instead`: what Avni holds then, null when the form is gone. `imagingNow`: the
+   * imaging results changed under a review; the page should show these, and leave the review as it is typed. `leaving`:
+   * nothing was sent, because these would go off the case; the page asks, and submits again with the answer. `retry`:
+   * Avni was not reached or had a fault, so the same save may go again by itself; any other it would only refuse again.
+   * `unsure`: what was sent last may be in Avni, or get there yet.
    */
-  | { ok: false; message: string; stale?: true; why?: string; imagingNow?: EncounterApiResponse | null; leaving?: Leaving; retry?: true; unsure?: true };
+  | {
+      ok: false;
+      message: string;
+      stale?: true;
+      why?: string;
+      instead?: EncounterApiResponse | null;
+      imagingNow?: EncounterApiResponse | null;
+      leaving?: Leaving;
+      retry?: true;
+      unsure?: true;
+    };
 
 export type Submission =
   | { kind: "create"; body: UpsertEncounterBody }
@@ -305,7 +316,7 @@ function changedByAnother(now: EncounterApiResponse | null, me: string): SubmitR
   const by = now?.audit?.["Last modified by"];
   const what = !now ? "discarded or deleted" : by === me ? "saved under your own login, in another window or on another computer," : `saved by ${by || "someone else"}`;
   const why = `This form was ${what}`;
-  return { ok: false, stale: true, why, message: `${why} after you opened this page, so your answers were not saved. The page now shows what is saved.` };
+  return { ok: false, stale: true, why, instead: now, message: `${why} after you opened this page, so your answers were not saved. The page now shows what is saved.` };
 }
 
 /**

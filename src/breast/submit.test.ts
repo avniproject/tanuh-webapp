@@ -191,6 +191,7 @@ describe("submitClinicianForm", () => {
       ok: false,
       stale: true,
       why: "This form was saved by someone else",
+      instead: expect.objectContaining({ ID: "theirs" }),
       message: "This form was saved by someone else after you opened this page, so your answers were not saved. The page now shows what is saved.",
     });
     expect(d.create).not.toHaveBeenCalled();
@@ -346,6 +347,7 @@ describe("drafts kept in Avni", () => {
       ok: false,
       stale: true,
       why: "This form was saved by radiology.desk",
+      instead: since,
       message: "This form was saved by radiology.desk after you opened this page, so your answers were not saved. The page now shows what is saved.",
     });
     expect(d.patch).not.toHaveBeenCalled();
@@ -357,6 +359,7 @@ describe("drafts kept in Avni", () => {
       ok: false,
       stale: true,
       why: "This form was discarded or deleted",
+      instead: null,
       message: "This form was discarded or deleted after you opened this page, so your answers were not saved. The page now shows what is saved.",
     });
     expect(d.patch).not.toHaveBeenCalled();
@@ -1096,6 +1099,7 @@ describe("a form that was changed after the page was opened", () => {
       ok: false,
       stale: true,
       why: "This form was saved under your own login, in another window or on another computer,",
+      instead: expect.objectContaining({ ID: "f" }),
       message:
         "This form was saved under your own login, in another window or on another computer, after you opened this page, so your answers were not saved. The page now shows what is saved.",
     });

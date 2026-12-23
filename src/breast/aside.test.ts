@@ -9,24 +9,37 @@ import type { Draft, DraftScope } from "./drafts";
 const me: DraftScope = { orgId: 1071, userUuid: "dr-a" };
 const at = "2026-12-22T08:20:00.000Z";
 const uuid = (name: string) => el("imaging", name).concept.uuid;
-const copy = (answers: Answers, changed?: string[]): Draft => ({ answers, savedAt: at, basedOn: "v1", caseId: "P7BCS001", update: true, changed });
+const copy = (answers: Answers, changed?: string[]): Draft => ({ answers, savedAt: at, basedOn: "v1", visit: "i", caseId: "P7BCS001", update: true, changed });
 const birads4 = coded("imaging", "PS Mammogram BI-RADS", "BI-RADS 4");
 const density = coded("imaging", "PS Breast density", "C · heterogeneously dense");
 const mammogram = coded("imaging", "PS Imaging performed", "Mammogram");
 /** The form as a colleague saved it. */
 const saved = (observations: Record<string, unknown>) => womanWith({}, { imaging: made("imaging", "i", "2026-12-03T05:00:00.000Z", { "PS Imaging form status": "Submitted", ...observations }) });
 const texts = (woman: ReturnType<typeof saved>, aside: Aside) => asideRows(woman, "imaging", aside).map((r) => [r.element.concept.name, r.mine, r.saved]);
+/** The version of the form that is in Avni instead. */
+const savedBy = (who: string, ID = "i") => ({ ...made("imaging", ID, "2026-12-03T05:00:00.000Z", {}), audit: { "Last modified by": who } }) as ReturnType<typeof made>;
 
 describe("answers that somebody else's save kept out of Avni", () => {
-  const keep = (...copies: Draft[]) => {
+  const kept = (instead: ReturnType<typeof made> | null, ...copies: Draft[]) => {
     const s = memoryStorage();
-    copies.forEach((c) => setAside(s, me, "s", "imaging", c));
+    copies.forEach((c) => setAside(s, me, "s", "imaging", c, instead));
     return { s, aside: loadAside(s, me, "s", "imaging")! };
   };
+  const keep = (...copies: Draft[]) => kept(savedBy("dr.two"), ...copies);
 
   it("are those that were changed, a cleared one among them, and not the rest of the form", () => {
     const { aside } = keep(copy({ ...mammogram, ...birads4 }, [uuid("PS Mammogram BI-RADS"), uuid("PS Breast density")]));
-    expect(aside).toEqual({ answers: { ...birads4, [uuid("PS Breast density")]: null }, savedAt: at, caseId: "P7BCS001" });
+    expect(aside).toEqual({ answers: { ...birads4, [uuid("PS Breast density")]: null }, savedAt: at, caseId: "P7BCS001", by: "dr.two" });
+  });
+
+  // 23 Dec 2026: a colleague discarded a draft while its writer had it open. Only the last answer typed was kept for them.
+  it("are all answers given, once the visit they were begun on is not the case's form any more", () => {
+    const [all, last] = [{ ...mammogram, ...birads4, ...density }, [uuid("PS Breast density")]];
+    expect(kept(null, copy(all, last)).aside).toMatchObject({ answers: all, by: null });
+    expect(kept(savedBy("dr.two", "another"), copy(all, last)).aside.answers).toEqual(all);
+    expect(kept(savedBy("dr.two"), copy(all, last)).aside.answers).toEqual(density);
+    // Kept before the visit was noted: only that the form is gone can be told.
+    expect(kept(savedBy("dr.two"), { ...copy(all, last), visit: undefined }).aside.answers).toEqual(density);
   });
 
   it("are all answers given, in a copy kept before the changed ones were noted", () => {
@@ -44,8 +57,8 @@ describe("answers that somebody else's save kept out of Avni", () => {
   it("belong to one user, one case and one form, and go with that user's sign-out", () => {
     const { s } = keep(copy(birads4));
     const other: DraftScope = { orgId: 1071, userUuid: "dr-b" };
-    setAside(s, other, "s", "imaging", copy(birads4));
-    setAside(s, me, "s2", "clinician", copy(birads4));
+    setAside(s, other, "s", "imaging", copy(birads4), null);
+    setAside(s, me, "s2", "clinician", copy(birads4), null);
     expect([...asideMarks(s, me).keys()]).toEqual(["s|imaging", "s2|clinician"]);
     dropAside(s, me, "s", "imaging");
     expect([...asideMarks(s, me).keys()]).toEqual(["s2|clinician"]);
@@ -59,7 +72,7 @@ describe("answers that somebody else's save kept out of Avni", () => {
         throw new Error("SecurityError");
       },
     });
-    expect(() => setAside(broken, me, "s", "imaging", copy(birads4))).not.toThrow();
+    expect(() => setAside(broken, me, "s", "imaging", copy(birads4), null)).not.toThrow();
     expect(loadAside(broken, me, "s", "imaging")).toBeNull();
     expect(asideMarks(broken, me).size).toBe(0);
     expect(() => clearAsides(broken, me)).not.toThrow();
@@ -119,15 +132,15 @@ describe("putting them back into the form", () => {
 });
 
 describe("the line above them", () => {
-  const aside = { answers: {}, savedAt: "2026-12-22T08:20:00" };
-  const by = (who: string) => ({ ...made("imaging", "i", "2026-12-03T05:00:00.000Z", {}), audit: { "Last modified by": who } }) as ReturnType<typeof made>;
+  const by = (who: string | null | undefined): Aside => ({ answers: {}, savedAt: "2026-12-22T08:20:00", by: who });
 
   it("says which answers, and who saved the form before they were sent", () => {
-    expect(asideNote("imaging", aside, by("dr.two"), "dr.one")).toBe(
+    expect(asideNote("imaging", by("dr.two"), "dr.one")).toBe(
       "Your answers to Imaging & reports of 22 Dec 2026, 08:20 were not saved, because dr.two saved the form before they were sent. These differ from what is saved now:",
     );
-    expect(asideNote("imaging", aside, by("dr.one"), "dr.one")).toContain("because the form was saved under your own login, in another window or on another computer, before they were sent.");
-    expect(asideNote("imaging", aside, by(""), "dr.one")).toContain("because someone else saved the form before they were sent.");
-    expect(asideNote("imaging", aside, null, "dr.one")).toContain("because the form was removed from Avni before they were sent.");
+    expect(asideNote("imaging", by("dr.one"), "dr.one")).toContain("because the form was saved under your own login, in another window or on another computer, before they were sent.");
+    expect(asideNote("imaging", by(""), "dr.one")).toContain("because someone else saved the form before they were sent.");
+    expect(asideNote("imaging", by(undefined), "dr.one")).toContain("because someone else saved the form before they were sent.");
+    expect(asideNote("imaging", by(null), "dr.one")).toContain("because the form was discarded or deleted before they were sent.");
   });
 });

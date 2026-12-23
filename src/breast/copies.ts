@@ -26,7 +26,7 @@ export function takeUpCopies(
     let aside = loadAside(...at);
     if (copy && !restorableDraft(copy, saved)) {
       deleteDraft(...at); // before its changes are kept anew, which a full storage would refuse
-      aside = setAside(...at, copy);
+      aside = setAside(...at, copy, saved);
     } else if (copy?.sent) unsure[form] = copy.sent;
     else if (copy && allInAvni(woman, form, viewOf(woman, form, copy.answers))) deleteDraft(...at);
     if (aside) asides[form] = aside;

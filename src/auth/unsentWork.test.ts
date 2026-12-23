@@ -53,7 +53,9 @@ describe("what signing out would delete", () => {
 
   it("is also what somebody else's save kept out of Avni, for as long as it waits in the case", () => {
     const local = memoryStorage();
-    setAside(local, me, "s1", "imaging", { answers: { q: 1 }, savedAt: "2026-12-22T08:20:00.000Z", caseId: "P1BCS001" });
+    setAside(local, me, "s1", "imaging", { answers: { q: 1 }, savedAt: "2026-12-22T08:20:00.000Z", caseId: "P1BCS001" }, null);
+    // Named once, though the page that is still open on it keeps a copy of the form as well: that one is not saved by itself any more.
+    saveDraft(local, me, "s1", "imaging", { q: 1 }, "v1", { caseId: "P1BCS001", update: false });
     expect(unsentWork(local, memoryStorage(), both)).toEqual([
       { title: "Case P1BCS001 · Imaging & reports", how: "has answers that were not saved; the case shows them", path: subject("s1") },
     ]);

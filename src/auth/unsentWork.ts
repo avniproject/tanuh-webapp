@@ -32,12 +32,12 @@ export function unsentWork(local: Storage, tab: Storage, user: MeResponse): Unse
       const [screeningUuid, form] = mark.split("|") as [string, ClinicianFormKey];
       return { title: title(of.caseId, CLINICIAN_FORMS[form].title), how: how(form, of), path: breastSubjectPath(screeningUuid) };
     });
+  const asides = asideMarks(local, scopeOf(user));
+  // A form with answers set aside is named once. While its page stays open there is a copy too, which nothing sends any more.
+  const copies = new Map([...keptDrafts(local, scopeOf(user))].filter(([mark]) => !asides.has(mark)));
   const breast = !programmes.includes("breast")
     ? []
-    : [
-        ...listed(keptDrafts(local, scopeOf(user)), howToSave),
-        ...listed(asideMarks(local, scopeOf(user)), () => "has answers that were not saved; the case shows them"),
-      ];
+    : [...listed(copies, howToSave), ...listed(asides, () => "has answers that were not saved; the case shows them")];
   const oral = !programmes.includes("oral")
     ? []
     : unsentReviews(tab).map(({ path, caseId }) => ({ title: title(caseId, "Oral review"), how: "needs its submit", path }));

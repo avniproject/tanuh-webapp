@@ -725,7 +725,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
             <AsideAlert
               key={formKey}
               title={CLINICIAN_FORMS[formKey].title}
-              note={asideNote(formKey, aside, woman.submitted[formKey], user?.username ?? "")}
+              note={asideNote(formKey, aside, user?.username ?? "")}
               rows={asideRows(woman, formKey, aside)}
               disabled={held}
               onPutBack={() => putBack(formKey)}

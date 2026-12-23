@@ -5,7 +5,7 @@ import type { FormView } from "@/forms/engine/formState";
 import { answered, fakeAvni, lostReply } from "./__fixtures__/fakeAvni";
 import { memoryStorage } from "./__fixtures__/memoryStorage";
 import { coded, given, made, womanWith } from "./__fixtures__/womanCase";
-import { asideRows } from "./aside";
+import { asideNote, asideRows } from "./aside";
 import { loadAside, type Aside } from "./asideStore";
 import { AUTOSAVE_DELAY_MS, AUTOSAVE_RETRY_MS } from "./autosave";
 import { BREAST_VISITS, CLINICIAN_FORM_KEYS, isDiscarded, type ClinicianFormKey } from "./breastConcepts";
@@ -134,6 +134,19 @@ describe("a form in progress", () => {
     expect(copy("assessment")).not.toBeNull();
     expect(type("assessment", height(158))).toEqual({ unsaved: false, kept: false });
     expect(copy("assessment")).toBeNull();
+  });
+
+  // Two windows of one user share a copy in this browser: the last change is in it.
+  it("leaves the copy alone that another window of the same user has written since", async () => {
+    const avni = fakeAvni([draftOf({ "PS Height cm": 158 })]);
+    const a = open(avni);
+    const b = open(avni, a.storage);
+    const waist = given("assessment", "PS Waist circumference cm", 80);
+    a.type("assessment", weight(60));
+    b.saves.changed("assessment", viewOf(b.saves.woman()!, "assessment", { ...height(158), ...waist }));
+    await a.saves.flush();
+    expect(avni.held[0].observations).toMatchObject({ "PS Weight kg": 60 });
+    expect(a.copy("assessment")).toMatchObject({ changed: Object.keys(waist) });
   });
 
   // PE-414: a review saved half-way showed on phones as a visit that had taken place.
@@ -469,6 +482,66 @@ describe("answers that somebody else's save kept out of Avni", () => {
     };
     expect(saves.putBack("assessment")).toBe(false);
     expect(Object.keys(shown.asides)).toEqual(["assessment"]);
+  });
+
+  // 23 Dec 2026: the other window's automatic save deleted the copy they share, after this page had promised to list them.
+  it("are listed also when another window of the same user has written over the copy, or deleted it", async () => {
+    const avni = fakeAvni([draftOf({ "PS Height cm": 158 })]);
+    const a = open(avni);
+    const b = open(avni, a.storage);
+    const waist = given("assessment", "PS Waist circumference cm", 80);
+    a.type("assessment", weight(60));
+    b.saves.changed("assessment", viewOf(b.saves.woman()!, "assessment", { ...height(158), ...waist }));
+    await a.saves.flush();
+    await b.saves.flush();
+    expect(last(b.shown.states)).toMatch(/^assessment:conflict/);
+    b.saves.changed("assessment", viewOf(b.saves.woman()!, "assessment", { ...height(159), ...waist })); // typed after it, too
+    a.type("assessment", weight(61));
+    await a.saves.flush();
+    expect(a.copy("assessment")).toBeNull();
+    b.reread();
+    expect(b.shown.asides.assessment?.answers).toEqual({ ...height(159), ...waist });
+  });
+
+  it("are listed after an Update that was refused, whatever became of the copy", async () => {
+    const submitted = { "PS Assessment form status": "Submitted", "PS Height cm": 158 };
+    const avni = fakeAvni([draftOf(submitted)]);
+    const { saves, shown, storage, type, view, reread } = open(avni);
+    type("assessment", weight(60));
+    avni.held[0] = byOther({ ...submitted, "PS Height cm": 170 });
+    storage.clear();
+    expect(await saves.submit("assessment", view("assessment"))).toMatchObject({ ok: false, stale: true });
+    reread();
+    expect(shown.asides.assessment).toMatchObject({ answers: weight(60), by: "dr.two" });
+  });
+
+  it("are all of them when a colleague discarded the draft", async () => {
+    const avni = fakeAvni([draftOf({ "PS Height cm": 158, "PS Weight kg": 60 })]);
+    const { saves, shown, type, reread } = open(avni);
+    avni.held[0] = { ...byOther({ "PS Assessment form status": "Draft" }), "External ID": "discarded-a" };
+    type("assessment", given("assessment", "PS Waist circumference cm", 80));
+    await saves.flush();
+    expect(last(shown.states)).toBe("assessment:conflict (This form was discarded or deleted)");
+    reread();
+    expect(shown.asides.assessment).toMatchObject({ answers: { ...height(158), ...weight(60), ...given("assessment", "PS Waist circumference cm", 80) }, by: null });
+  });
+
+  it("go on naming who kept them out, whoever saves the form after that", async () => {
+    const { saves, shown, type } = await clash();
+    type("assessment", height(171));
+    await saves.flush();
+    expect(saves.woman()!.submitted.assessment!.audit!["Last modified by"]).toBe("dr.one");
+    expect(asideNote("assessment", shown.asides.assessment!, "dr.one")).toContain("because dr.two saved the form before they were sent.");
+  });
+
+  it("stay when those listed before are dismissed", async () => {
+    const { avni, saves, shown, type, storage } = await clash();
+    avni.held[0] = byOther({ "PS Height cm": 172 }, "2026-12-22T11:00:00.000Z");
+    type("assessment", height(150));
+    await saves.flush();
+    saves.dismiss("assessment");
+    expect(shown.asides).toEqual({});
+    expect(waiting(storage)?.answers).toEqual(height(150));
   });
 
   it("are dismissed for good", async () => {

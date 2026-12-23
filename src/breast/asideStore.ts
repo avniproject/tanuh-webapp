@@ -1,5 +1,6 @@
 // Where the answers that somebody else's save kept out of Avni wait in this browser (aside.ts). Apart from what shows
 // them, which needs the form rules and their libraries: the list and the sign-out question read only what is here.
+import type { EncounterApiResponse } from "@/api/types";
 import { isBlank, type AnswerValue } from "@/forms/engine/answers";
 import type { ClinicianFormKey } from "./breastConcepts";
 import { draftMark, keysWith, scopedKey, type Draft, type DraftScope } from "./drafts";
@@ -13,6 +14,8 @@ export interface Aside {
   savedAt: string;
   /** Which case it is, so that signing out can name it. */
   caseId?: string | null;
+  /** Who had saved the form before they were sent: a username, "" when Avni does not say, null when the form was gone. */
+  by?: string | null;
 }
 
 /** What is set aside of a case, by form. */
@@ -33,13 +36,19 @@ function read(storage: Storage, key: string): Aside | null {
 
 export const loadAside = (...[storage, scope, screeningUuid, form]: At): Aside | null => read(storage, keyOf(scope, screeningUuid, form));
 
-/** Sets aside what a copy changed, over anything set aside before it, and returns all of it. */
-export function setAside(...[storage, scope, screeningUuid, form, copy]: [...At, copy: Draft]): Aside {
-  const changed = copy.changed ?? Object.keys(copy.answers).filter((q) => !isBlank(copy.answers[q]));
+/**
+ * Sets aside what a copy changed, over anything set aside before it, and returns all of it. `instead`: the form as Avni
+ * holds it now, null when it is gone. The visit a copy was begun on may not be the case's form any more, a discarded
+ * draft say: then all its answers are only here, those saved earlier too.
+ */
+export function setAside(...[storage, scope, screeningUuid, form, copy, instead]: [...At, copy: Draft, instead: EncounterApiResponse | null]): Aside {
+  const lost = !!copy.basedOn && (!instead || (!!copy.visit && copy.visit !== instead.ID));
+  const changed = (!lost && copy.changed) || Object.keys(copy.answers).filter((q) => !isBlank(copy.answers[q]));
   const aside: Aside = {
     answers: { ...loadAside(storage, scope, screeningUuid, form)?.answers, ...Object.fromEntries(changed.map((q) => [q, copy.answers[q] ?? null])) },
     savedAt: copy.savedAt,
     caseId: copy.caseId,
+    by: instead && (instead.audit?.["Last modified by"] ?? ""),
   };
   try {
     storage.setItem(keyOf(scope, screeningUuid, form), JSON.stringify(aside));

@@ -3,10 +3,11 @@
 // (submit.ts). It knows nothing of React; the page draws what it is told.
 import type { EncounterApiResponse } from "@/api/types";
 import { serverNow } from "@/auth/serverClock";
+import type { Answers } from "@/forms/engine/answers";
 import { allElements } from "@/forms/engine/formDef";
 import type { FormView } from "@/forms/engine/formState";
 import { asideRows, withAside } from "./aside";
-import { dropAside, type Asides } from "./asideStore";
+import { dropAside, setAside, type Asides } from "./asideStore";
 import { createAutosave, type AutosaveState, type SaveOutcome, type Saver } from "./autosave";
 import { CLINICIAN_FORM_KEYS, type ClinicianFormKey } from "./breastConcepts";
 import { caseIdOf } from "./breastList";
@@ -81,6 +82,7 @@ const about = (woman: WomanCase, form: ClinicianFormKey, view: FormView): About 
   caseId: caseIdOf(woman.screening),
   update: isSubmitted(woman, form),
   changed: changedAnswers(view.kept, openedView(woman, form).kept),
+  visit: woman.submitted[form]?.ID ?? null,
 });
 
 /** The places the form's hospital questions offer. */
@@ -98,6 +100,10 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
   /** The forms with something that is only here. */
   let unsaved = new Set<ClinicianFormKey>();
   let asides: Asides = {};
+  /** The answers this page has in the copy of each form. One with other answers is another window's of the same user, and not this page's to delete. */
+  let mine: Partial<Record<ClinicianFormKey, Answers>> = {};
+  /** The forms Avni holds another version of than this page works from, and that version. Nothing more goes there from here. */
+  let clashed: Partial<Record<ClinicianFormKey, EncounterApiResponse | null>> = {};
   // Counts the readings of the case. A save begun on an earlier one says nothing of the case as it was read since.
   let reading = 0;
   let forgotten = false;
@@ -109,11 +115,23 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     return doing;
   };
 
+  /**
+   * Sets the answers of a clashed form aside as they stand, to be shown once the case is read afresh. The copy alone
+   * would not keep them: another window of the same user writes over it.
+   */
+  const keepApart = (of: WomanCase, form: ClinicianFormKey, view: FormView) => {
+    if (!(form in clashed) || forgotten) return;
+    const copy = { answers: view.kept, savedAt: new Date().toISOString(), basedOn: versionOf(of.submitted[form]), ...about(of, form, view) };
+    setAside(storage, scope, of.screening.ID, form, copy, clashed[form] ?? null);
+  };
+
   const forgetAside = (of: WomanCase, form: ClinicianFormKey) => {
     dropAside(storage, scope, of.screening.ID, form);
     asides = { ...asides };
     delete asides[form];
     show.asides(asides);
+    const latest = autosave.latest(form);
+    if (latest) keepApart(of, form, latest); // set aside since the page showed these
   };
 
   const update = (next: WomanCase) => {
@@ -126,14 +144,22 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     }
   };
 
+  const dropCopy = (of: WomanCase, form: ClinicianFormKey) => {
+    const copy = loadDraft(storage, scope, of.screening.ID, form);
+    if (copy && mine[form] && sameAnswers(copy.answers, mine[form])) deleteDraft(storage, scope, of.screening.ID, form);
+  };
+
   /** This browser keeps a copy of a form for as long as it holds something Avni does not have. `sent`: these answers were just saved. */
   const keep = (of: WomanCase, form: ClinicianFormKey, view: FormView, sent: boolean) => {
     const only = !!unsure[form] || !allInAvni(of, form, view, sent);
     if (only) unsaved.add(form);
     else unsaved.delete(form);
     if (forgotten) return { unsaved: only, kept: false };
-    if (only) return { unsaved: true, kept: saveDraft(storage, scope, of.screening.ID, form, view.kept, versionOf(of.submitted[form]), about(of, form, view)) };
-    deleteDraft(storage, scope, of.screening.ID, form);
+    if (only) {
+      mine[form] = view.kept;
+      return { unsaved: true, kept: saveDraft(storage, scope, of.screening.ID, form, view.kept, versionOf(of.submitted[form]), about(of, form, view)) };
+    }
+    dropCopy(of, form);
     return { unsaved: false, kept: false };
   };
 
@@ -169,6 +195,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
         onSending: (sent) => {
           if (!stands()) return;
           unsure[form] = sent;
+          mine[form] ??= sent.answers; // the note makes a copy where there is none
           markSent(...copy, basedOn, sent, about(from, form, view));
         },
         adopt: (visit) => {
@@ -186,7 +213,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
           api.invalidate();
         },
         onSaved: () => {
-          if (stands() && mode === "submit") deleteDraft(...copy);
+          if (stands() && mode === "submit") dropCopy(from, form);
           api.invalidate();
         },
       },
@@ -197,6 +224,10 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
       // A copy made only to note what was sent goes again when that was refused.
       const left = result.ok ? null : loadDraft(...copy);
       if (left && allInAvni(woman!, form, viewOf(woman!, form, left.answers))) deleteDraft(...copy);
+    }
+    if (stands() && !result.ok && result.stale) {
+      clashed[form] = result.instead ?? null;
+      keepApart(woman!, form, autosave.latest(form) ?? view);
     }
     return { result, stands };
   };
@@ -276,12 +307,15 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     woman: () => woman,
     opened: (read) => {
       ({ unsure, asides } = takeUpCopies(storage, scope, read));
-      unsaved = new Set(CLINICIAN_FORM_KEYS.filter((form) => loadDraft(storage, scope, read.screening.ID, form)));
+      mine = {};
+      for (const form of CLINICIAN_FORM_KEYS) mine[form] = loadDraft(storage, scope, read.screening.ID, form)?.answers;
+      unsaved = new Set(CLINICIAN_FORM_KEYS.filter((form) => mine[form]));
       show.asides(asides);
       update(read);
     },
     closed: () => {
       woman = null;
+      clashed = {};
       reading++;
       autosave.reset();
     },
@@ -301,6 +335,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
       const saves = form !== "clinician" && !isSubmitted(woman, form);
       const kept = keep(woman, form, view, saves && autosave.holds(form, view.answers));
       if (saves) autosave.changed(form, view, openedView(woman, form).answers);
+      keepApart(woman, form, view);
       return kept;
     },
     submit: (form, view, leaving) => run(() => submit(form, view, leaving), notRefused),

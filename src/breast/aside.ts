@@ -2,7 +2,6 @@
 // taken out of this browser's copy, which the next change to the form would write over (copies.ts), and kept apart. The
 // page shows them beside what is saved until the user puts them back into the form or dismisses them.
 import { format } from "date-fns";
-import type { EncounterApiResponse } from "@/api/types";
 import type { Answers, AnswerValue } from "@/forms/engine/answers";
 import { allElements, isReadOnly, type ElementDef } from "@/forms/engine/formDef";
 import { answerText } from "@/forms/readonly/answered";
@@ -48,13 +47,13 @@ export function withAside(woman: WomanCase, form: ClinicianFormKey, now: Answers
   return next;
 }
 
-/** What is said above them. `saved`: the form as Avni holds it now, null when it is gone; `me`: the signed-in username. */
-export function asideNote(form: ClinicianFormKey, { savedAt }: Aside, saved: EncounterApiResponse | null, me: string): string {
-  const by = saved?.audit?.["Last modified by"];
-  const why = !saved
-    ? "the form was removed from Avni"
-    : by === me
-      ? "the form was saved under your own login, in another window or on another computer,"
-      : `${by || "someone else"} saved the form`;
+/** What is said above them. `me`: the signed-in username. */
+export function asideNote(form: ClinicianFormKey, { savedAt, by }: Aside, me: string): string {
+  const why =
+    by === null
+      ? "the form was discarded or deleted"
+      : by === me
+        ? "the form was saved under your own login, in another window or on another computer,"
+        : `${by || "someone else"} saved the form`;
   return `Your answers to ${CLINICIAN_FORMS[form].title} of ${format(new Date(savedAt), "d MMM yyyy, HH:mm")} were not saved, because ${why} before they were sent. These differ from what is saved now:`;
 }
