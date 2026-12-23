@@ -107,7 +107,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
   let clashed: Partial<Record<ClinicianFormKey, { instead: EncounterApiResponse | null; last?: Answers }>> = {};
   /** What is to go back into a form once the case has been read. With the answers, as a full storage may not hold them. */
   let toPutBack: { form: ClinicianFormKey; aside: Aside } | null = null;
-  // Counts the readings of the case. A save begun on an earlier one says nothing of the case as it was read since.
+  // Counts the readings of the case, by this page and one that takes it over. A save begun on an earlier one says nothing of the case as it was read since.
   let reading = 0;
   let forgotten = false;
   // What the user asked for that is on its way. The page lets them ask for one thing at a time.
@@ -410,8 +410,9 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
       await autosave.stop();
       await errand;
     },
-    forget: () => {
+    forget: (handedOver) => {
       forgotten = true;
+      if (handedOver) reading++;
       void autosave.stop();
     },
   };

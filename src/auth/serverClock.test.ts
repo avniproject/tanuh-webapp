@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { noteServerDate, offsetFromDateHeader, resetServerClock, serverNow } from "./serverClock";
+import { changesUpTo, noteServerDate, offsetFromDateHeader, resetServerClock, serverNow } from "./serverClock";
 
 // FW2 (PE-249 final review): a hold is judged by the server's clock. The browser learns it from the Date header.
 const SERVER = Date.UTC(2026, 10, 23, 7, 32, 7);
@@ -53,6 +53,19 @@ describe("serverNow", () => {
     noteServerDate(undefined);
     noteServerDate("garbage");
     expect(serverNow().getTime()).toBe(SERVER + 500);
+  });
+
+  // 23 Dec 2026: with a slow clock a colleague's save stayed unseen. Then with a fast one, put right while a case was open.
+  it("asks Avni for changes up to later than now, whichever clock is wrong and whenever it is put right", () => {
+    const later = () => Date.parse(changesUpTo()) - SERVER;
+    const HOUR = 60 * MIN;
+    for (const wrong of [-6 * HOUR, 6 * HOUR]) {
+      vi.setSystemTime(SERVER + 500 + wrong);
+      noteServerDate(HEADER);
+      expect(later()).toBeGreaterThanOrEqual(HOUR);
+      vi.setSystemTime(SERVER + 500); // put right, and nothing has come from Avni since
+      expect(later()).toBeGreaterThanOrEqual(HOUR);
+    }
   });
 
   it("takes the newest header", () => {

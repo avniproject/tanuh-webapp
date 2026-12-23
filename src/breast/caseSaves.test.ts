@@ -1205,6 +1205,28 @@ describe("a page that is left, or stops", () => {
     expect(copy("assessment")).not.toHaveProperty("sent");
   });
 
+  // 23 Dec 2026: it went out under the page opened after it, which then took it for another window's.
+  it("sends no save that had not left when another page has taken the case over", async () => {
+    const avni = fakeAvni([draftOf({ "PS Weight kg": 58 })]);
+    const before = open(avni);
+    before.type("assessment", weight(60));
+    let answer = () => {};
+    avni.visitsNow.mockImplementationOnce(async () => {
+      await new Promise<void>((done) => (answer = done));
+      return [avni.held[0]];
+    });
+    const sending = before.saves.flush(); // still looking at the form
+    before.saves.forget(true);
+    const after = open(avni, before.storage);
+    answer();
+    await sending;
+    expect(avni.patch).not.toHaveBeenCalled();
+    after.type("assessment", height(158));
+    await after.saves.flush();
+    expect(last(after.shown.states)).toBe("assessment:saved");
+    expect(avni.held[0].observations).toMatchObject({ "PS Weight kg": 60, "PS Height cm": 158 });
+  });
+
   it("writes nothing down any more once its user signs out", async () => {
     const avni = fakeAvni();
     const { saves, copy, type, storage } = open(avni);

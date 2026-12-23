@@ -290,7 +290,7 @@ describe("the one saver of a case", () => {
     expect(ready).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(ready).toBe(true);
-    expect(before.auto.forget).toHaveBeenCalled();
+    expect(before.auto.forget).toHaveBeenCalledWith(true); // nor does it send that save, if it has not left yet
     expect(after.auto.forget).not.toHaveBeenCalled();
   });
 
@@ -373,7 +373,7 @@ describe("signing out", () => {
     openCase("a", auto);
     auto.changed("imaging", p({ a: 1 }), {});
     stopSavers();
-    expect(auto.forget).toHaveBeenCalled();
+    expect(auto.forget).toHaveBeenCalledWith(); // no other page has it
     await vi.advanceTimersByTimeAsync(AUTOSAVE_RETRY_MS * 3);
     await flushOpenForms();
     expect(save).not.toHaveBeenCalled();

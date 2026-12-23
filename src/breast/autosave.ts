@@ -186,9 +186,10 @@ export function createAutosave<F extends string, P extends { answers: Answers }>
 /**
  * What a page puts on the list below. `errand`: what the user asked for there and is on its way, a submit say. It ends
  * with whether that went in, and `flush` and `stop` wait for it. `forget`: the page also writes nothing down any more,
- * not even how a running save ends.
+ * not even how a running save ends. `handedOver`: another page has taken up what this one had, so a save that has not
+ * left yet does not leave from here either.
  */
-export type Saver = Pick<Autosave<string, never>, "flush" | "stop" | "idle"> & { errand: () => Promise<boolean> | null; forget: () => void };
+export type Saver = Pick<Autosave<string, never>, "flush" | "stop" | "idle"> & { errand: () => Promise<boolean> | null; forget: (handedOver?: boolean) => void };
 
 // The savers at work, by user and case: the open page's, and that of a page left with something still to send. Kept
 // outside the pages, so that a case opened again waits for the page before it, and signing out for them all.
@@ -214,7 +215,7 @@ export function openCase(key: string, saver: Saver): { ready: Promise<void>; lea
   const entry = { saver }; // one for each time a page is mounted, so an earlier `leave` does not strike out a later page
   savers.set(key, entry);
   return {
-    ready: earlier && earlier !== saver ? givenUp(earlier.stop()).then(earlier.forget) : Promise.resolve(),
+    ready: earlier && earlier !== saver ? givenUp(earlier.stop()).then(() => earlier.forget(true)) : Promise.resolve(),
     leave: () =>
       void saver.flush().then(() => {
         if (savers.get(key) === entry && saver.idle()) savers.delete(key);

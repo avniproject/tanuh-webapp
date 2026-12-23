@@ -26,8 +26,12 @@ export function serverNow(): Date {
   return new Date(Date.now() + offsetMs);
 }
 
-/** The time up to which Avni is asked for changes, which it wants with every list: an hour ahead, so that none is left out. */
-export const changesUpTo = (): string => new Date(serverNow().getTime() + 60 * 60 * 1000).toISOString();
+/**
+ * The time up to which Avni is asked for changes, which it wants with every list: an hour ahead, so that none is left
+ * out. By the later of the two clocks, as the offset is wrong from the moment this computer's clock is put right until
+ * the next response.
+ */
+export const changesUpTo = (): string => new Date(Math.max(Date.now(), serverNow().getTime()) + 60 * 60 * 1000).toISOString();
 
 export function resetServerClock(): void {
   offsetMs = 0;
