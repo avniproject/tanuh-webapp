@@ -624,6 +624,34 @@ describe("answers that somebody else's save kept out of Avni", () => {
     expect(shown.asides.assessment).toMatchObject({ answers: { ...height(158), ...weight(60), ...given("assessment", "PS Waist circumference cm", 80) }, by: null });
   });
 
+  // 23 Dec 2026: an answer set back to what the form had was no change any more, and the one before it stayed listed.
+  it("are the last ones given: one set back to what the form had stays among them, one taken back altogether does not", async () => {
+    const avni = fakeAvni([draftOf({ "PS Height cm": 158, "PS Weight kg": 60 })]);
+    const { saves, shown, type, view, reread } = open(avni);
+    avni.held[0] = byOther({ "PS Height cm": 170, "PS Weight kg": 80, "PS Waist circumference cm": 85 });
+    const waist = (cm?: number) => given("assessment", "PS Waist circumference cm", cm);
+    type("assessment", { ...height(159), ...weight(61), ...waist(90) });
+    await saves.flush();
+    type("assessment", height(158));
+    type("assessment", waist());
+    expect(await saves.submit("assessment", view("assessment"))).toMatchObject({ ok: false, stale: true });
+    reread();
+    expect(shown.asides.assessment?.answers).toEqual({ ...height(158), ...weight(61) });
+  });
+
+  // The same user's other window took the copy over, so coming back to the form showed it without them.
+  it("stay when the form is drawn again without them and one more answer is given", async () => {
+    const avni = fakeAvni([draftOf({ "PS Height cm": 158 })]);
+    const { saves, shown, storage, type, reread } = open(avni);
+    avni.held[0] = byOther({ "PS Height cm": 170 });
+    type("assessment", weight(60));
+    await saves.flush();
+    expect(open(avni, storage).copy("assessment")).toBeNull();
+    saves.changed("assessment", viewOf(saves.woman()!, "assessment", { ...height(158), ...given("assessment", "PS Waist circumference cm", 80) }));
+    reread();
+    expect(shown.asides.assessment?.answers).toEqual({ ...weight(60), ...given("assessment", "PS Waist circumference cm", 80) });
+  });
+
   it("go on naming who kept them out, whoever saves the form after that", async () => {
     const { saves, shown, type } = await clash();
     type("assessment", height(171));

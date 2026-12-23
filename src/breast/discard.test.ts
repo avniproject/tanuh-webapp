@@ -102,7 +102,7 @@ describe("discarding changes to a submitted form after an update that got no ans
     expect(await undo(fakeAvni([submitted({ "PS Breast density": "C" }, later)]))).toEqual({
       ok: false,
       stale: true,
-      message: "Your update had been saved after all, so your changes are in Avni. The page now shows what is saved: to take an answer back, correct it and press Update.",
+      message: "Your update had been saved after all, so what was in it is in Avni. The page now shows what is saved: to take an answer back, correct it and press Update.",
     });
   });
 

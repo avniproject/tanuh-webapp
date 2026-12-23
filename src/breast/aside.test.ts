@@ -54,6 +54,16 @@ describe("answers that somebody else's save kept out of Avni", () => {
     });
   });
 
+  // 23 Dec 2026: what a form had from Avni took the place of an answer set aside earlier, once that form was discarded.
+  it("stay over what a form merely had from Avni when it is gone later, but not over what was changed on it", () => {
+    const [birads, densityOf] = [uuid("PS Mammogram BI-RADS"), uuid("PS Breast density")];
+    const birads2 = coded("imaging", "PS Mammogram BI-RADS", "BI-RADS 2");
+    const s = memoryStorage();
+    setAside(s, me, "s", "imaging", copy(birads4, [birads]), savedBy("dr.two"));
+    expect(setAside(s, me, "s", "imaging", copy({ ...mammogram, ...birads2, ...density }, [densityOf]), null).answers).toEqual({ ...mammogram, ...birads4, ...density });
+    expect(setAside(s, me, "s", "imaging", copy({ ...mammogram, ...density }, [birads]), null).answers).toEqual({ ...mammogram, ...density, [birads]: null });
+  });
+
   it("belong to one user, one case and one form, and go with that user's sign-out", () => {
     const { s } = keep(copy(birads4));
     const other: DraftScope = { orgId: 1071, userUuid: "dr-b" };

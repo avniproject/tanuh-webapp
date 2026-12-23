@@ -3,8 +3,8 @@
 // (submit.ts). It knows nothing of React; the page draws what it is told.
 import type { EncounterApiResponse } from "@/api/types";
 import { serverNow } from "@/auth/serverClock";
-import type { Answers } from "@/forms/engine/answers";
-import { allElements } from "@/forms/engine/formDef";
+import { isBlank, type Answers } from "@/forms/engine/answers";
+import { allElements, isReadOnly } from "@/forms/engine/formDef";
 import type { FormView } from "@/forms/engine/formState";
 import { asideRows, withAside, type PutBack } from "./aside";
 import { dropAside, saveAside, setAside, type Aside, type Asides } from "./asideStore";
@@ -84,6 +84,10 @@ const about = (woman: WomanCase, form: ClinicianFormKey, view: FormView): About 
   visit: woman.submitted[form]?.ID ?? null,
 });
 
+/** Whether the form works this answer out itself. */
+const computed = (woman: WomanCase, form: ClinicianFormKey, uuid: string): boolean =>
+  allElements(woman.forms[form]).some((e) => e.concept.uuid === uuid && isReadOnly(e));
+
 /** The places the form's hospital questions offer. */
 const placeUuids = (woman: WomanCase, form: ClinicianFormKey): Set<string> =>
   new Set(
@@ -101,8 +105,11 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
   let asides: Asides = {};
   /** The answers this page has in the copy of each form. One with other answers is another window's of the same user, and not this page's to delete. */
   let mine: Partial<Record<ClinicianFormKey, Answers>> = {};
-  /** The forms Avni holds another version of than this page works from, and that version. Nothing more goes there from here. */
-  let clashed: Partial<Record<ClinicianFormKey, EncounterApiResponse | null>> = {};
+  /**
+   * The forms Avni holds another version of than this page works from: that version, and the answers as they were when
+   * last set aside. Nothing more goes there from here.
+   */
+  let clashed: Partial<Record<ClinicianFormKey, { instead: EncounterApiResponse | null; last?: Answers }>> = {};
   /** What is to go back into a form once the case has been read. With the answers, as a full storage may not hold them. */
   let toPutBack: { form: ClinicianFormKey; aside: Aside } | null = null;
   // Counts the readings of the case. A save begun on an earlier one says nothing of the case as it was read since.
@@ -121,9 +128,17 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
    * would not keep them: another window of the same user writes over it.
    */
   const keepApart = (of: WomanCase, form: ClinicianFormKey, view: FormView) => {
-    if (!(form in clashed) || forgotten) return;
-    const copy = { answers: view.kept, savedAt: new Date().toISOString(), basedOn: versionOf(of.submitted[form]), ...about(of, form, view) };
-    setAside(storage, scope, of.screening.ID, form, copy, clashed[form] ?? null);
+    const clash = clashed[form];
+    if (!clash || forgotten) return;
+    const { changed = [], ...rest } = about(of, form, view);
+    // Set back to what the form had, an answer is no change to it any more, but still the last one given. Where the form
+    // had none, it was taken back. Only the one just given counts: a form drawn again without its answers lacks others too.
+    const given = changedAnswers(view.kept, clash.last ?? view.kept).filter((q) => !computed(of, form, q));
+    const setBack = given.length === 1 && !changed.includes(given[0]) ? given : [];
+    const [takenBack, still] = [true, false].map((blank) => setBack.filter((q) => isBlank(view.kept[q]) === blank));
+    clash.last = view.kept;
+    const copy = { ...rest, answers: view.kept, savedAt: new Date().toISOString(), basedOn: versionOf(of.submitted[form]), changed: [...changed, ...still] };
+    setAside(storage, scope, of.screening.ID, form, copy, clash.instead, takenBack);
   };
 
   const forgetAside = (of: WomanCase, form: ClinicianFormKey) => {
@@ -245,7 +260,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
       if (left && allInAvni(woman!, form, viewOf(woman!, form, left.answers))) deleteDraft(...copy);
     }
     if (stands() && !result.ok && result.stale) {
-      clashed[form] = result.instead ?? null;
+      clashed[form] = { ...clashed[form], instead: result.instead ?? null };
       keepApart(woman!, form, autosave.latest(form) ?? view);
     }
     return { result, stands };

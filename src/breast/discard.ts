@@ -58,7 +58,7 @@ export async function discardChanges(
     return {
       ok: false,
       stale: true,
-      message: "Your update had been saved after all, so your changes are in Avni. The page now shows what is saved: to take an answer back, correct it and press Update.",
+      message: "Your update had been saved after all, so what was in it is in Avni. The page now shows what is saved: to take an answer back, correct it and press Update.",
     };
   }
   const how = now ? `saved ${byWhom(now, me)} after you opened this page, and your update may be in it` : "deleted after you opened this page";

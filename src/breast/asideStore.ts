@@ -39,13 +39,17 @@ export const loadAside = (...[storage, scope, screeningUuid, form]: At): Aside |
 /**
  * Sets aside what a copy changed, over anything set aside before it, and returns all of it. `instead`: the form as Avni
  * holds it now, null when it is gone. The visit a copy was begun on may not be the case's form any more, a discarded
- * draft say: then all its answers are only here, those saved earlier too.
+ * draft say: then the answers it had from Avni are only here too, and go in where nothing was set aside before.
+ * `takenBack`: the questions whose answer was set aside before and is no more.
  */
-export function setAside(...[storage, scope, screeningUuid, form, copy, instead]: [...At, copy: Draft, instead: EncounterApiResponse | null]): Aside {
+export function setAside(...[storage, scope, screeningUuid, form, copy, instead, takenBack = []]: [...At, copy: Draft, instead: EncounterApiResponse | null, takenBack?: string[]]): Aside {
   const lost = !!copy.basedOn && (!instead || (!!copy.visit && copy.visit !== instead.ID));
-  const changed = (!lost && copy.changed) || Object.keys(copy.answers).filter((q) => !isBlank(copy.answers[q]));
+  const given = Object.keys(copy.answers).filter((q) => !isBlank(copy.answers[q]));
+  const of = (questions: string[]) => Object.fromEntries(questions.map((q) => [q, copy.answers[q] ?? null]));
+  const before = { ...loadAside(storage, scope, screeningUuid, form)?.answers };
+  takenBack.forEach((q) => delete before[q]);
   const aside: Aside = {
-    answers: { ...loadAside(storage, scope, screeningUuid, form)?.answers, ...Object.fromEntries(changed.map((q) => [q, copy.answers[q] ?? null])) },
+    answers: { ...(lost ? of(given) : {}), ...before, ...of(copy.changed ?? given) },
     savedAt: copy.savedAt,
     caseId: copy.caseId,
     by: instead && (instead.audit?.["Last modified by"] ?? ""),
