@@ -23,6 +23,7 @@ import {
   FORM_SUBMITTED,
   answersScreening,
   formReference,
+  isDiscarded,
   isFormReference,
   type ClinicianFormKey,
 } from "./breastConcepts";
@@ -477,9 +478,9 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
       if (deps.onSending?.(sent) === false) return NOT_SENT;
       unsure = false; // this save says all that the earlier one said
       let lost: unknown = null;
+      let reply: EncounterApiResponse | null = null;
       try {
-        if (submission.kind === "create") await deps.create(submission.body);
-        else await deps.patch(submission.uuid, submission.body);
+        reply = submission.kind === "create" ? await deps.create(submission.body) : await deps.patch(submission.uuid, submission.body);
       } catch (err) {
         if (!noAnswer(err)) throw err;
         lost = err;
@@ -495,6 +496,9 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
           return changedByAnother({ ...end.saved, audit: undefined }, me);
         }
         draft = end.saved;
+      } else if (reply?.Voided || isDiscarded(reply?.["External ID"])) {
+        // Somebody discarded or deleted the form in this same moment: the answers went to a visit that is no case's form now.
+        return changedByAnother(null, me);
       }
     }
   } catch (err) {

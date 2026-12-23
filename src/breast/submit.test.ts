@@ -366,6 +366,21 @@ describe("drafts kept in Avni", () => {
     expect(d.create).not.toHaveBeenCalled();
   });
 
+  // 23 Dec 2026: the page said "saved" and the form read "Not started" after it.
+  it("does not count as saved when the form was discarded or deleted while the submit was on its way", async () => {
+    const before = enc({ ID: "f", "External ID": "breast-clinician-scr-1", "Encounter date time": "2026-11-22T00:00:00.000Z", observations: { "PS Clinician form status": "Draft" } });
+    for (const gone of [{ "External ID": "discarded-f" }, { Voided: true }]) {
+      const { held, deps: d } = avni(before);
+      const patch = d.patch;
+      d.patch = vi.fn((uuid, body) => {
+        held[0] = { ...held[0], ...gone };
+        return patch(uuid, body);
+      });
+      expect(await submitClinicianForm(input({ existing: before, mode: "submit" }), d)).toMatchObject({ ok: false, stale: true, why: "This form was discarded or deleted", instead: null });
+      expect(d.onSaved).not.toHaveBeenCalled();
+    }
+  });
+
   it("refuses to save over a booked visit that a colleague saved after the page was opened", async () => {
     const booked = { ...enc({ ID: "booked", "Earliest scheduled date": "2026-11-21T00:00:00.000Z" }), audit: { "Last modified at": "2026-11-21T00:00:00.000Z" } };
     const since = {
