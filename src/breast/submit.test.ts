@@ -1208,6 +1208,32 @@ describe("an automatic save", () => {
     }
   });
 
+  // The case goes by the draft that is further on (breastList.ts), and this one just fell behind.
+  it("stays with the draft it was typed on when another one of the case holds more after it", async () => {
+    const imagingForm = parseForm(imagingJson);
+    const coded = (name: string, answer: string) => {
+      const { concept } = allElements(imagingForm).find((e) => e.concept.name === name)!;
+      return { [concept.uuid]: concept.answers.find((a) => a.name === answer)!.uuid };
+    };
+    const imaging = (ID: string, reference: string, birads: string) =>
+      enc({
+        ID,
+        "External ID": reference,
+        "Encounter type": "Breast Imaging and Reports",
+        "Encounter date time": "2026-11-22T00:00:00.000Z",
+        observations: { "PS Imaging form status": "Draft", "PS Imaging performed": "Ultrasound", "PS Ultrasound BI-RADS": birads },
+        audit: { "Last modified at": "2026-11-22T00:00:00.000Z" },
+      });
+    const [opened, other] = [imaging("i", "breast-imaging-scr-1", "BI-RADS 5"), imaging("of-a-deleted-screening", "breast-imaging-gone", "BI-RADS 4")];
+    const { held, deps: d } = avni(other, opened);
+    const performed = coded("PS Imaging performed", "Ultrasound");
+    const before = viewOf({ ...performed, ...coded("PS Ultrasound BI-RADS", "BI-RADS 5") });
+    const loaded = { answers: before.answers, unmapped: new Set<string>() };
+    const result = await submitClinicianForm(draft({ formKey: "imaging", form: imagingForm, view: viewOf(performed), existing: opened, saved: before, loaded }), d);
+    expect(result).toEqual({ ok: true, warning: null, draft: held[1] });
+    expect(held[1].observations).not.toHaveProperty("PS Ultrasound BI-RADS");
+  });
+
   // An answer that Avni words another way than it was sent must not read as somebody else's change.
   it("counts as saved when nobody but this login has written since, however Avni words an answer", async () => {
     const { held, deps: d } = avni();

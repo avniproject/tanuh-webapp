@@ -74,6 +74,19 @@ describe("discarding a draft that is in Avni", () => {
     expect(await discard(offline)).toEqual(notDone);
   });
 
+  it("goes for the draft the page has open when the case has another one", async () => {
+    const other = draft({ ID: "of-a-deleted-screening", "External ID": "breast-imaging-gone", observations: { "PS Imaging form status": "Draft", "PS Imaging performed": "Ultrasound", "PS Ultrasound BI-RADS": "BI-RADS 5" } });
+    const avni = fakeAvni([other, draft()]);
+    const real = avni.patch.getMockImplementation()!;
+    avni.patch.mockImplementationOnce(async (...args) => {
+      await real(...args);
+      throw lostReply();
+    });
+    expect(await discard(avni)).toEqual({ ok: true });
+    expect(avni.held[1]["External ID"]).toBe("discarded-i");
+    expect(found(avni)).toBe(other);
+  });
+
   // 23 Dec 2026: the one who had submitted it was told "saved", and the one who discarded it heard nothing of a submit.
   it("says when somebody submitted the form in the same moment", async () => {
     const avni = fakeAvni([draft()]);

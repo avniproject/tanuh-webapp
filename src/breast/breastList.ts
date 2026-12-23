@@ -147,12 +147,14 @@ function reasonOf(obs: Record<string, unknown>): ReferralReason {
  * date loses nothing. Any other form goes by its date, from this screening up to her next referral, which starts
  * another case: one saved without a reference, or for a screening that was deleted since or no longer refers her. A
  * draft that was discarded (discard.ts) belongs to none. Forms save themselves as drafts, so that leaves some cases
- * with two of a kind: a finished form is never hidden by a draft, nor this screening's draft by another's.
+ * with two of a kind, and only one of them is seen: a finished form is never hidden by a draft, nor an imaging draft
+ * with results by one that has fewer. `open`: the draft a page works on stays the form, whatever is taken off it there.
  */
 export function formVisitFor(
   screening: EncounterApiResponse,
   visits: EncounterApiResponse[],
   screenings: readonly EncounterApiResponse[],
+  open?: string,
 ): EncounterApiResponse | null {
   const from = screening["Encounter date time"]!;
   const until = nextReferralAt(screening, screenings);
@@ -167,9 +169,21 @@ export function formVisitFor(
   };
   const own = visits.filter((v) => v["Subject ID"] === screening["Subject ID"] && done(v) && belongs(v));
   const finished = own.filter((v) => !isDraft(v));
+  if (finished.length) return finished.reduce(newer);
+  const worked = own.find((v) => v.ID === open);
+  if (worked) return worked;
+  const furthest = Math.max(...own.map(reached));
+  if (furthest > 0) return own.filter((v) => reached(v) === furthest).reduce(savedLater);
   const named = own.filter((v) => answersScreening(v["External ID"], screening.ID));
-  return (finished.length ? finished : named.length ? named : own).reduce<EncounterApiResponse | null>(newer, null);
+  return (named.length ? named : own).reduce<EncounterApiResponse | null>(newer, null);
 }
+
+/** How far an imaging draft has come: nothing yet, a result, a biopsy that is waited for, its result. Any other form reads as nothing yet. */
+const reached = ({ observations = {} }: EncounterApiResponse): number =>
+  biopsyResultIn(observations) ? 3 : biopsyWait(observations, {}) ? 2 : imagingResultIn(observations) ? 1 : 0;
+
+const savedLater = (a: EncounterApiResponse, b: EncounterApiResponse): EncounterApiResponse =>
+  (a.audit?.["Last modified at"] ?? "") > (b.audit?.["Last modified at"] ?? "") ? a : b;
 
 /** Each kind of form says under a name of its own whether it is a draft. */
 const isDraft = (v: EncounterApiResponse): boolean => Object.values(FORM_STATUS_OBS).some((name) => savedStatus(v, name) === "draft");

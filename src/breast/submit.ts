@@ -447,8 +447,8 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
     const leaving = leavingOf(input.form, input.view, input.saved, neverCleared(input));
     if (leaving) return { ok: false, message: "", leaving, ...(unsure && { unsure }) };
   }
-  const answering = (visits: EncounterApiResponse[]) => formVisitFor(screening, visits, screenings);
   const opened = input.existing?.["Encounter date time"] ? input.existing : null;
+  const answering = (visits: EncounterApiResponse[]) => formVisitFor(screening, visits, screenings, opened?.ID);
   let base = input;
   // All of this is in Avni already, or a submit is that this automatic save must not write over.
   let [inAvni, arrived] = [false, false];

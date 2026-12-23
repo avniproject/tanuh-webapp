@@ -69,10 +69,12 @@ export async function discardDraft(
   { formKey, screening, screenings, saved, me, unsure }: DiscardInput,
   { patch, visitsNow }: Pick<SubmitDeps, "patch" | "visitsNow">,
 ): Promise<DiscardResult> {
-  const now = async () => formVisitFor(screening, await visitsNow(formKey), screenings);
+  const now = async () => formVisitFor(screening, await visitsNow(formKey), screenings, saved?.ID);
+  let draft = saved?.ID;
   try {
     const current = await now();
     if (!current) return { ok: true };
+    draft = current.ID;
     const answers = current.observations ?? {};
     const submitted = savedStatus(current, FORM_STATUS_OBS[formKey]) === "submitted";
     const known = sameVersion(current, saved) || (!!unsure && sameObservations(answers, unsure.observations));
@@ -89,8 +91,8 @@ export async function discardDraft(
     if (savedStatus(gone, FORM_STATUS_OBS[formKey]) !== "submitted") return { ok: true };
     return { ok: true, warning: "Somebody submitted it in the same moment. If their answers are to stand, they have to submit the form again." };
   } catch (err) {
-    // It may have gone in all the same.
-    const gone = await now().then((visit) => visit === null, () => false);
+    // It may have gone in all the same. Another draft of the case may be its form then.
+    const gone = await now().then((visit) => !visit || (!!draft && visit.ID !== draft), () => false);
     return gone ? { ok: true } : { ok: false, message: whyNot(err) };
   }
 }

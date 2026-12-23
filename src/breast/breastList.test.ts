@@ -491,6 +491,49 @@ describe("formVisitFor: the form that answers a screening", () => {
       expect(formVisitFor(s, [mine, stray], [s])).toBe(mine);
       expect(formVisitFor(s, [stray, mine], [s])).toBe(mine);
     });
+
+    // 23 Dec 2026: that draft won however little was on it, and a BI-RADS 5 with a biopsy advised, filled in for a
+    // screening that was deleted since, was on no list and on no page.
+    describe("both of Imaging & reports", () => {
+      const imaging = (reference: string, answers: Record<string, unknown>, savedOn = "20") =>
+        form(reference === own ? 17 : 14, reference, {
+          observations: { ...answers, "PS Imaging form status": "Draft" },
+          audit: { "Last modified at": `2026-11-${savedOn}T09:00:00.000Z` },
+        });
+      const gone = "breast-imaging-gone";
+      const begun = { "PS Imaging performed": "Mammogram" };
+      const resultIn = { ...begun, "PS Mammogram BI-RADS": "BI-RADS 5", "PS Breast density": "C · heterogeneously dense" };
+      const advised = { ...resultIn, "PS Biopsy status": "Advised – not yet done" };
+      const biopsied = { ...resultIn, "PS Biopsy status": "Result available", "PS Biopsy result": "4B" };
+
+      it("takes the one that is further on, whichever screening they name", () => {
+        const steps = [begun, resultIn, advised, biopsied];
+        for (const [less, more] of steps.flatMap((step, i) => steps.slice(i + 1).map((later) => [step, later]))) {
+          for (const [a, b] of [[own, gone], [gone, own]]) {
+            const [behind, ahead] = [imaging(a, less, "22"), imaging(b, more, "20")];
+            expect(formVisitFor(s, [behind, ahead], [s])).toBe(ahead);
+            expect(formVisitFor(s, [ahead, behind], [s])).toBe(ahead);
+          }
+        }
+        expect(tileCount(build([s], [], [], none, [imaging(own, begun), imaging(gone, advised)]), "biopsy")).toBe(1);
+      });
+
+      it("takes the one saved last of two that are as far on, so that work on one does not bring up the other", () => {
+        for (const [a, b] of [[own, gone], [gone, own]]) {
+          const [before, last] = [imaging(a, resultIn, "20"), imaging(b, resultIn, "22")];
+          expect(formVisitFor(s, [before, last], [s])).toBe(last);
+          expect(formVisitFor(s, [last, before], [s])).toBe(last);
+        }
+      });
+
+      it("stays with the one a page has open, whatever is taken off it, while that is a draft of this case", () => {
+        const [open, other] = [imaging(own, begun), imaging(gone, advised)];
+        expect(formVisitFor(s, [open, other], [s], open.ID)).toBe(open);
+        const submitted = form(14, gone, saved("Submitted"));
+        expect(formVisitFor(s, [open, submitted], [s], open.ID)).toBe(submitted);
+        expect(formVisitFor(s, [{ ...open, "External ID": "discarded-1" }, other], [s], open.ID)).toBe(other);
+      });
+    });
   });
 
   it("takes a form with no such reference by its date, from this screening up to her next referral", () => {
