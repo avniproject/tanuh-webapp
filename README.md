@@ -34,6 +34,14 @@ npm run build
 # dist/ is a static bundle, serve at any path under the Avni origin
 ```
 
+## Test
+
+```bash
+npm run typecheck && npm run lint && npm test
+```
+
+A date in a test's comment is the day a fault was found while testing, on test cases.
+
 ## Configuration
 
 | Env var | Description |
