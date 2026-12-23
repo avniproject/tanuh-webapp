@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EncounterApiResponse } from "@/api/types";
-import { buildBreastCases } from "./breastList";
+import { buildBreastCases, formVisitFor } from "./breastList";
 import { BREAST_STORE_SCHEMA, trimBreastVisit } from "./breastStore";
 import { draftMark } from "./drafts";
 import { versionOf } from "./version";
@@ -88,12 +88,21 @@ describe("the breast visits this browser keeps", () => {
     expect(Object.keys(trimBreastVisit(imaging[0]).observations ?? {})).not.toContain("PS Mammogram report");
   });
 
+  // An answer the list does not read, a height say, makes a discarded draft her form again as well (breastList.ts, isEmptied).
+  it("tell a discarded draft that was filled in since from one that is as discarding left it", () => {
+    const left = { "Encounter ID": "P1BRA001", "PS Assessment form status": "Draft" };
+    const kept = (observations: Record<string, unknown>) => trimBreastVisit({ ...assessments[0], "External ID": "discarded-a1", observations });
+    const shown = (observations: Record<string, unknown>) => formVisitFor(screenings.find((s) => s["Subject ID"] === assessments[0]["Subject ID"])!, [kept(observations)], screenings);
+    expect(shown(left)).toBeNull();
+    expect(shown({ ...left, "PS Height cm": 158 })).toMatchObject({ ID: assessments[0].ID });
+  });
+
   // Without it a biopsy that only the final diagnosis advises would not count on the list, though the case page shows it.
   it("keep the final diagnosis, and are read again in a browser that stored them without it", () => {
     const kept = trimBreastVisit(clinician[0]).observations ?? {};
     expect(kept["PS Final diagnosis"]).toBe("Suspicious – biopsy advised");
     expect(kept).not.toHaveProperty("PS Clinician case notes");
-    // 1 is the copy in browsers since 21 Dec 2026; 2 and 3 were builds that reached no site.
-    expect(BREAST_STORE_SCHEMA).toBe(4);
+    // 1 is the copy in browsers since 21 Dec 2026; 2 to 4 were builds that reached no site.
+    expect(BREAST_STORE_SCHEMA).toBe(5);
   });
 });

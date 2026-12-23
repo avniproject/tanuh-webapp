@@ -443,8 +443,24 @@ describe("formVisitFor: the form that answers a screening", () => {
     expect(formVisitFor(next, [afterNext], [s, next])).toBeNull();
   });
 
-  it("is never a draft that was discarded, whatever its date (discard.ts)", () => {
-    expect(formVisitFor(s, [form(15, "discarded-imaging-1")], [s])).toBeNull();
+  describe("a draft that was discarded (discard.ts)", () => {
+    const discarded = (since: Record<string, unknown> = {}) =>
+      form(15, "discarded-imaging-1", { observations: { "Encounter ID": "P4001BIR001", "PS Imaging form status": "Draft", ...since } });
+
+    it("is no case's form, whatever its date", () => {
+      for (const v of [discarded(), discarded({ "PS Mammogram BI-RADS": null })]) expect(formVisitFor(s, [v], [s])).toBeNull();
+    });
+
+    // 23 Dec 2026: the phone, and a page of the release before, show it as an empty draft. Filled in there, it was saved
+    // and then shown nowhere: a BI-RADS 5 and its biopsy were out of sight.
+    it("is her form again once somebody has filled it in", () => {
+      const results = { "PS Imaging performed": "Mammogram", "PS Breast density": "B", "PS Mammogram BI-RADS": "BI-RADS 5", "PS Biopsy status": "Advised – not yet done" };
+      for (const [status, imaging] of [["Draft", "draft"], ["Submitted", "submitted"]]) {
+        const filled = discarded({ ...results, "PS Imaging form status": status });
+        expect(formVisitFor(s, [filled], [s])).toBe(filled);
+        expect(build([s], [], [], none, [filled])[0]).toMatchObject({ imaging, biopsyWait: "to_be_done" });
+      }
+    });
   });
 
   it("knows the longer reference of a visit that was booked first", () => {
@@ -562,7 +578,7 @@ describe("formVisitFor: the form that answers a screening", () => {
         const [before, since] = ["18", "22"].map((on) => imaging(gone, birads(2), on, "Submitted"));
         expect(formVisitFor(s, [open, before], [s], open.ID)).toBe(open);
         expect(formVisitFor(s, [open, since], [s], open.ID)).toBe(since);
-        expect(formVisitFor(s, [{ ...open, "External ID": "discarded-1" }, other], [s], open.ID)).toBe(other);
+        expect(formVisitFor(s, [{ ...open, "External ID": "discarded-1", observations: { "PS Imaging form status": "Draft" } }, other], [s], open.ID)).toBe(other);
         const updated = imaging(own, birads(2), "24", "Submitted");
         expect(formVisitFor(s, [updated, imaging(gone, birads(4), "22", "Submitted")], [s], updated.ID)).toBe(updated);
       });

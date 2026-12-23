@@ -812,7 +812,7 @@ describe("answers that somebody else's save kept out of Avni", () => {
     const area = [HOSPITAL, SECOND_HOSPITAL];
     const { saves, shown, type, reread } = open(avni, memoryStorage(), asRead(avni, area), area);
     type("assessment", picked);
-    avni.held[0] = { ...avni.held[0], "External ID": "discarded-a" };
+    avni.held[0] = { ...draftOf({}), "External ID": "discarded-a" };
     await saves.flush();
     reread();
     for (const typed of [height(158), weight(60)]) {

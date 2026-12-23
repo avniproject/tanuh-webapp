@@ -113,6 +113,28 @@ describe("discarding a draft that is in Avni", () => {
     });
     expect(await discard(avni)).toEqual({ ok: true, warning: "Somebody submitted it in the same moment. If their answers are to stand, they have to submit the form again." });
     expect(found(avni)).toBeNull();
+    expect(avni.held[0].observations).toEqual({ "Encounter ID": "P7BIR001", "PS Imaging form status": "Draft" });
+  });
+
+  // The one who gave it is told by the page the save went from (submit.ts). Left on the visit, it would bring the draft back.
+  it("takes off, too, an answer that somebody's automatic save put on it in the same moment", async () => {
+    const avni = fakeAvni([draft()]);
+    const real = avni.patch.getMockImplementation()!;
+    avni.patch.mockImplementationOnce((...args) => {
+      avni.held[0] = draft({ observations: { ...draft().observations, "PS Mammogram BI-RADS": "BI-RADS 4" } });
+      return real(...args);
+    });
+    expect(await discard(avni)).toEqual({ ok: true });
+    expect(found(avni)).toBeNull();
+    expect(avni.held[0].observations).toEqual({ "Encounter ID": "P7BIR001", "PS Imaging form status": "Draft" });
+  });
+
+  it("can be done again once somebody has filled in the draft that was discarded", async () => {
+    const filled = draft({ "External ID": "discarded-i" });
+    const avni = fakeAvni([filled]);
+    expect(found(avni)).toBe(filled);
+    expect(await discard(avni, filled)).toEqual({ ok: true });
+    expect(found(avni)).toBeNull();
   });
 
   it("says why Avni refused", async () => {

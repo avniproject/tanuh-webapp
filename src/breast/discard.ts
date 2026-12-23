@@ -1,16 +1,15 @@
 // Taking back what was entered on a form. Changes to a submitted form are only in this browser, so forgetting them there
 // is enough (caseSaves.ts), unless an update with them got no answer: that is looked for first. A draft is in Avni too,
 // where a clinician's account may not delete a visit: its answers are taken off, and its External ID says from then on
-// that it is no case's form (breastList.ts, formVisitFor). The empty visit stays on her record, marked as a draft, until
+// that it is no case's form (breastList.ts, isEmptied). The empty visit stays on her record, marked as a draft, until
 // somebody with that right deletes it.
 import type { EncounterApiResponse } from "@/api/types";
 import { SIGN_IN_ENDED, signInEnded } from "@/auth/signInEnded";
-import { ENCOUNTER_ID_CONCEPT } from "@/constants/tanuhConcepts";
 import { lastSaved, onDate } from "./audit";
-import { BREAST_VISITS, CLINICIAN_FORMS, FORM_STATUS_OBS, discardedReference, type ClinicianFormKey } from "./breastConcepts";
-import { formVisitFor, savedStatus } from "./breastList";
+import { CLINICIAN_FORMS, FORM_STATUS_OBS, type ClinicianFormKey } from "./breastConcepts";
+import { formVisitFor, isEmptied, savedStatus } from "./breastList";
 import { sameObservations } from "./lostReply";
-import { TURNED_AWAY, noAnswer, turnedAway, type SubmitDeps, type SubmitInput } from "./submit";
+import { TURNED_AWAY, emptyAgain, emptying, noAnswer, turnedAway, type SubmitDeps, type SubmitInput } from "./submit";
 import { sameVersion } from "./version";
 
 export interface DiscardInput extends Pick<SubmitInput, "formKey" | "screening" | "screenings" | "me" | "unsure"> {
@@ -86,13 +85,9 @@ export async function discardDraft(
       const how = `${submitted ? "submitted" : "saved"} ${byWhom(current, me)}`;
       return { ok: false, stale: true, message: `This form was ${how} after you opened this page, so the draft was not discarded. The page now shows what is saved.` };
     }
-    const appsOwn: string[] = [ENCOUNTER_ID_CONCEPT.name, FORM_STATUS_OBS[formKey]];
     left = true;
-    const gone = await patch(current.ID, {
-      "Encounter type": BREAST_VISITS[formKey].name,
-      "External ID": discardedReference(current.ID),
-      observations: Object.fromEntries(Object.keys(answers).filter((name) => !appsOwn.includes(name)).map((name) => [name, null])),
-    });
+    const gone = await patch(current.ID, emptying(formKey, current));
+    if (!isEmptied(gone)) await emptyAgain(formKey, gone, patch);
     if (savedStatus(gone, FORM_STATUS_OBS[formKey]) !== "submitted") return { ok: true };
     return { ok: true, warning: "Somebody submitted it in the same moment. If their answers are to stand, they have to submit the form again." };
   } catch (err) {

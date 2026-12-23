@@ -100,6 +100,12 @@ describe("buildSubmission", () => {
     });
   });
 
+  // Left as it is, the mark would say of every later save that somebody had just discarded the form.
+  it("gives a discarded draft that somebody filled in since a reference of its own again", () => {
+    const filled = enc({ ID: "f", "External ID": "discarded-f", "Encounter date time": "2026-11-22T00:00:00.000Z", observations: { "PS Clinician form status": "Draft", "PS Clinician case notes": "From the phone." } });
+    expect(buildSubmission(input({ existing: filled })).body["External ID"]).toBe("breast-clinician-scr-1-f");
+  });
+
   it("completes a visit that was booked as a partial update: its dates are left alone, it is numbered after earlier ones, and it names its screening", () => {
     const booked = enc({ ID: "booked", "Earliest scheduled date": "2026-11-22T00:00:00.000Z", "Max scheduled date": "2026-11-29T00:00:00.000Z" });
     const earlier = enc({ ID: "old", "Encounter date time": "2026-10-01T00:00:00.000Z", observations: { "Encounter ID": "P4001BCL001" } });
@@ -431,6 +437,26 @@ describe("drafts kept in Avni", () => {
       });
       expect(await submitClinicianForm(input({ existing: before, mode: "submit" }), d)).toMatchObject({ ok: false, stale: true, why: "This form was discarded or deleted", instead: null });
       expect(d.onSaved).not.toHaveBeenCalled();
+    }
+  });
+
+  // What is left on it would count as her form again, with only the answers this save named (breastList.ts, isEmptied).
+  it("takes its answers off a form again that was discarded while the save was on its way", async () => {
+    const before = enc({ ID: "f", "External ID": "breast-clinician-scr-1", "Encounter date time": "2026-11-22T00:00:00.000Z", observations: { "Encounter ID": "P4001BCL001", "PS Clinician form status": "Draft", "PS Final diagnosis": "Benign" } });
+    for (const [mode, fails] of [["submit", false], ["draft", false], ["submit", true]] as const) {
+      const { held, deps: d } = avni(before);
+      const patch = d.patch;
+      d.patch = vi
+        .fn()
+        .mockImplementationOnce((uuid, body) => {
+          held[0] = { ...held[0], "External ID": "discarded-f", observations: { "Encounter ID": "P4001BCL001", "PS Clinician form status": "Draft" } };
+          return patch(uuid, body);
+        })
+        .mockImplementation((uuid, body) => (fails ? Promise.reject(lost()) : patch(uuid, body)));
+      expect(await submitClinicianForm(input({ existing: before, mode }), d)).toMatchObject({ ok: false, stale: true, why: "This form was discarded or deleted", instead: null });
+      expect(d.patch).toHaveBeenCalledTimes(2);
+      if (!fails) expect(held[0]).toMatchObject({ "External ID": "discarded-f", observations: { "Encounter ID": "P4001BCL001", "PS Clinician form status": "Draft" } });
+      expect(Object.keys(held[0].observations ?? {}).includes(notes.concept.name)).toBe(fails);
     }
   });
 
@@ -1250,11 +1276,14 @@ describe("somebody else's save, written by Avni at the same moment", () => {
     }
   });
 
-  it("that discarded the form right after its submit is said", async () => {
-    const { result, d } = await overlapped({}, { "External ID": "discarded-f" });
-    expect(result).toMatchObject({ ok: false, stale: true, instead: null });
-    expect(result).toHaveProperty("message", "This form was discarded or deleted in the same moment, so your answers were not saved. The page now shows what is saved.");
-    expect(d.onSaved).not.toHaveBeenCalled();
+  it("that discarded the form right after its submit is said, also while some of the answers are still on it", async () => {
+    const none = { [mine]: null, "PS Clinician risk classification": null, "PS Clinician form status": "Draft" };
+    for (const observations of [{}, none]) {
+      const { result, d } = await overlapped({}, { "External ID": "discarded-f", observations });
+      expect(result).toMatchObject({ ok: false, stale: true, instead: null });
+      expect(result).toHaveProperty("message", "This form was discarded or deleted in the same moment, so your answers were not saved. The page now shows what is saved.");
+      expect(d.onSaved).not.toHaveBeenCalled();
+    }
   });
 
   it("books no clinician visit on an assessment that did not stay in", async () => {

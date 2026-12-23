@@ -147,7 +147,7 @@ function reasonOf(obs: Record<string, unknown>): ReferralReason {
  * External ID (submit.ts) and goes by that alone while that screening is one of her cases, so a corrected screening
  * date loses nothing. Any other form goes by its date, from this screening up to her next referral, which starts
  * another case: one saved without a reference, or for a screening that was deleted since or no longer refers her. A
- * draft that was discarded (discard.ts) belongs to none.
+ * draft that was discarded belongs to none (isEmptied).
  *
  * That leaves some cases with two forms of a kind, and only one of them is seen: the one that weighs more (weight), so
  * that a biopsy that is waited for and a high BI-RADS stay in sight. `open`: the form a page works on stays the form,
@@ -164,7 +164,7 @@ export function formVisitFor(
   const cases = referralsOf(screening["Subject ID"], screenings);
   const belongs = (v: EncounterApiResponse): boolean => {
     const reference = v["External ID"];
-    if (isDiscarded(reference)) return false;
+    if (isEmptied(v)) return false;
     if (answersScreening(reference, screening.ID)) return true;
     if (isFormReference(reference) && cases.some((s) => answersScreening(reference, s.ID))) return false;
     const at = v["Encounter date time"]!;
@@ -205,6 +205,19 @@ const savedLast = (a: EncounterApiResponse, b: EncounterApiResponse): EncounterA
 
 /** Each kind of form says under a name of its own whether it is a draft. */
 const isDraft = (v: EncounterApiResponse): boolean => Object.values(FORM_STATUS_OBS).some((name) => savedStatus(v, name) === "draft");
+
+const STATUS_NAMES: readonly string[] = Object.values(FORM_STATUS_OBS);
+
+/**
+ * Whether a visit is as discarding leaves it (discard.ts): marked, with nothing on it but its number and that it is a
+ * draft. The phone, and a page of the release before, show it as an empty draft: once somebody has filled it in there,
+ * what they entered has to be seen.
+ */
+export const isEmptied = (v: EncounterApiResponse): boolean =>
+  isDiscarded(v["External ID"]) &&
+  Object.entries(v.observations ?? {}).every(
+    ([name, value]) => value == null || name === BREAST_OBS.encounterId || (STATUS_NAMES.includes(name) && savedStatus(v, name) === "draft"),
+  );
 
 const newer = (a: EncounterApiResponse | null, b: EncounterApiResponse): EncounterApiResponse =>
   a && a["Encounter date time"]! >= b["Encounter date time"]! ? a : b;

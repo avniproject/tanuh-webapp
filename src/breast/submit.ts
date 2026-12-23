@@ -22,6 +22,7 @@ import {
   FORM_STATUS_OBS,
   FORM_SUBMITTED,
   answersScreening,
+  discardedReference,
   formReference,
   isDiscarded,
   isFormReference,
@@ -262,10 +263,11 @@ export function buildSubmission(input: SubmitInput): Submission {
   if (input.formKey === "clinician" && reviewReopens(before, { ...before, ...observations }, answersOf(input.imagingVisit))) {
     observations[CASE_OBS.status] = CASE_OPEN;
   }
-  // A visit booked first has no reference, and one saved for a screening that is gone since names that one: it is given
-  // one now, to say which of her screenings it answers. A reference the app did not write is left alone.
+  // A visit booked first has no reference, one saved for a screening that is gone since names that one, and a discarded
+  // draft that somebody filled in since is still marked as such: it is given one now, to say which of her screenings it
+  // answers. A reference the app did not write is left alone.
   const reference = existing["External ID"];
-  const named = !!reference && (!isFormReference(reference) || answersScreening(reference, input.screening.ID));
+  const named = !!reference && !isDiscarded(reference) && (!isFormReference(reference) || answersScreening(reference, input.screening.ID));
   // A review is dated when it is submitted: before that it is a clinician's own draft, and no visit has taken place.
   const reviewed = input.formKey === "clinician" && input.mode === "submit" && !wasSubmitted(input);
   return {
@@ -279,6 +281,27 @@ export function buildSubmission(input: SubmitInput): Submission {
     },
   };
 }
+
+/**
+ * Takes every answer off a form but its number and status, and marks it as no case's form any more (discard.ts).
+ * `status`: said only of one that may have been submitted meanwhile.
+ */
+export function emptying(formKey: ClinicianFormKey, visit: EncounterApiResponse, status?: typeof FORM_DRAFT): PatchEncounterBody {
+  const left: string[] = [ENCOUNTER_ID_CONCEPT.name, FORM_STATUS_OBS[formKey]];
+  const names = Object.keys(answersOf(visit)).filter((name) => !left.includes(name));
+  return {
+    "Encounter type": BREAST_VISITS[formKey].name,
+    "External ID": discardedReference(visit.ID),
+    observations: { ...Object.fromEntries(names.map((name) => [name, null])), ...(status && { [FORM_STATUS_OBS[formKey]]: status }) },
+  };
+}
+
+/**
+ * A form was saved in the moment it was discarded, and `visit` is what came of both. The rest of the answers would count
+ * as her form (breastList.ts, isEmptied), so they go too. If that fails, they stay in sight.
+ */
+export const emptyAgain = async (formKey: ClinicianFormKey, visit: EncounterApiResponse, patch: SubmitDeps["patch"]): Promise<void> =>
+  void (await patch(visit.ID, emptying(formKey, visit, FORM_DRAFT)).catch(() => null));
 
 const statusOf = (err: unknown): number | undefined => (err as { response?: { status?: number } } | null)?.response?.status;
 
@@ -542,12 +565,17 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
         lost = err;
       }
       // Somebody discarded or deleted the form in this same moment: the answers went to a visit that is no case's form now.
-      if (reply?.Voided || isDiscarded(reply?.["External ID"])) return changedByAnother(null, current, me, "both");
+      const discarded = (visit: EncounterApiResponse | null) => isDiscarded(visit?.["External ID"]) && !isDiscarded(current?.["External ID"]);
+      if (reply && !reply.Voided && discarded(reply)) await emptyAgain(formKey, reply, deps.patch);
+      if (reply?.Voided || discarded(reply)) return changedByAnother(null, current, me, "both");
       // Avni is asked what it holds then. With no answer the save may be in all the same; with one, a save written at the
       // same moment may have undone it. The next automatic save also has to build on the version this one got, which the
       // answer to it does not say.
       await deps.settled();
-      const readAgain = async () => answering(await deps.visitsNow(formKey));
+      const readAgain = async () => {
+        const again = answering(await deps.visitsNow(formKey));
+        return discarded(again) ? null : again; // also while some of its answers are still on it
+      };
       const said = submission.body.observations;
       if (lost || mode === "draft") {
         const end = await endOf(sent, { said, reply, lost, before: current, me, readAgain });
