@@ -63,17 +63,20 @@ function referral(c: BreastCase): string {
   return c.hospital ? `${c.hospital} · ${c.reason}` : c.reason;
 }
 
-function readListState(key: string): ListView {
-  const fresh: ListView = { tab: "open", tile: null, search: "", hospital: "" };
+type KeptView = ListView & { page: number };
+
+function readListState(key: string): KeptView {
+  const fresh: KeptView = { tab: "open", tile: null, search: "", hospital: "", page: 0 };
   try {
     const raw = window.sessionStorage.getItem(key);
-    const stored = raw ? (JSON.parse(raw) as Partial<ListView>) : {};
+    const stored = raw ? (JSON.parse(raw) as Partial<KeptView>) : {};
     const tab: CaseTab = stored.tab === "completed" ? "completed" : "open";
     return {
       tab,
       tile: TILES[tab].some((t) => t.key === stored.tile) ? (stored.tile as CaseTile) : null,
       search: typeof stored.search === "string" ? stored.search : "",
       hospital: typeof stored.hospital === "string" ? stored.hospital : "",
+      page: Number.isInteger(stored.page) && stored.page! > 0 ? stored.page! : 0,
     };
   } catch {
     return fresh;
@@ -107,8 +110,8 @@ export function BreastListPage() {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const user = state.status === "ready" ? state.user : null;
-  // As on the oral lists: the tab, tile, search and hospital are kept for the session, so they are
-  // still there when the user comes back from a case.
+  // The tab, tile, search, hospital and page are kept for the session, so they are still there when
+  // the user comes back from a case.
   const storeKey = breastListKey(user?.organisationId, user?.userUUID);
   const kept = useMemo(() => readListState(storeKey), [storeKey]);
   const [tab, setTab] = useState<CaseTab>(kept.tab);
@@ -116,14 +119,21 @@ export function BreastListPage() {
   const [tile, setTile] = useState<CaseTile | null>(kept.tile);
   const [search, setSearch] = useState(kept.search);
   const [hospital, setHospital] = useState(kept.hospital);
-  const [chosenPage, setPage] = useState(0);
+  const [chosenPage, setPage] = useState(kept.page);
+  // A narrower list starts again from its first page.
+  const narrowed = JSON.stringify([tab, tile, search, hospital]);
+  const [pageOf, setPageOf] = useState(narrowed);
+  if (pageOf !== narrowed) {
+    setPageOf(narrowed);
+    setPage(0);
+  }
   useEffect(() => {
     try {
-      window.sessionStorage.setItem(storeKey, JSON.stringify({ tab, tile, search, hospital }));
+      window.sessionStorage.setItem(storeKey, JSON.stringify({ tab, tile, search, hospital, page: chosenPage }));
     } catch {
       // Storage full or switched off: the list still works, it just starts afresh next time.
     }
-  }, [storeKey, tab, tile, search, hospital]);
+  }, [storeKey, tab, tile, search, hospital, chosenPage]);
   const { data, error, loading } = useAsync(
     () => loadBreastCases({ orgId: user?.organisationId, userUuid: user?.userUUID ?? "" }),
     [user?.userUUID],
@@ -140,8 +150,6 @@ export function BreastListPage() {
   // Tiles count the tab's cases at the chosen hospital, whatever tile is on.
   const inView = useMemo(() => atHospital(inTab(data ?? [], tab), hospital), [data, tab, hospital]);
   const rows = useMemo(() => filterCases(inView, tile, search, hospital), [inView, tile, search, hospital]);
-  // A narrower list starts again from its first page.
-  useEffect(() => setPage(0), [tab, tile, search, hospital]);
   const view: ListView = { tab, tile, hospital, search };
   const empty = data && data.length > 0 && rows.length === 0 ? emptyList(data, view) : null;
   const tiles: Array<{ key: CaseTile | null; label: string; count: number }> = [
