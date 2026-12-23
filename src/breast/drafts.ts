@@ -7,7 +7,7 @@
 import type { CachedEncounter } from "@/api/encounters";
 import type { EncounterApiResponse } from "@/api/types";
 import type { Answers } from "@/forms/engine/answers";
-import { isBlank } from "@/forms/engine/answers";
+import { isBlank, sameAnswer } from "@/forms/engine/answers";
 import type { ClinicianFormKey } from "./breastConcepts";
 import { sameObservations, type Sent } from "./lostReply";
 import { versionOf } from "./version";
@@ -38,13 +38,9 @@ export interface Draft {
 
 export type About = Pick<Draft, "caseId" | "update" | "changed">;
 
-const blankAnswer = (v: unknown): boolean => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
-
 /** The questions two sets of answers differ in: key order, and empty against missing, do not count. */
-export function changedAnswers(a: Answers, b: Answers): string[] {
-  const text = (v: unknown): string => JSON.stringify(blankAnswer(v) ? null : v);
-  return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((key) => text(a[key]) !== text(b[key]));
-}
+export const changedAnswers = (a: Answers, b: Answers): string[] =>
+  [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((key) => !sameAnswer(a[key], b[key]));
 
 export const sameAnswers = (a: Answers, b: Answers): boolean => changedAnswers(a, b).length === 0;
 

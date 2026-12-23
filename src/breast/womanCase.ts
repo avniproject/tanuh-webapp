@@ -12,7 +12,7 @@ import type { EarlierVisit, Subject } from "@/forms/engine/ruleRunner";
 import type { PlaceOption } from "@/forms/screen/fields";
 import { BREAST_OBS, BREAST_VISITS, CLINICIAN_FORM_KEYS, FORM_STATUS_OBS, type ClinicianFormKey } from "./breastConcepts";
 import { earlierCases, formVisitFor, mayOpenCase, nextReferralAt, pathInArea, placeName, referredInArea, savedStatus, type EarlierCase } from "./breastList";
-import { sameAnswers } from "./drafts";
+import { changedAnswers } from "./drafts";
 import { unsentResults } from "./leaving";
 import { placesFor, prefillPlaces, type AddressLevelType } from "./places";
 
@@ -259,12 +259,16 @@ function withPlaceNames(woman: WomanCase, form: ClinicianFormKey, answers: Answe
   return named;
 }
 
+/** The questions whose answers are others than the form was opened with. `of`: those that count, or all the screen holds. */
+export function changedOn(woman: WomanCase, form: ClinicianFormKey, view: FormView, of: "answers" | "kept"): string[] {
+  const [now, before] = [view, openedView(woman, form)].map((v) => withPlaceNames(woman, form, v[of]));
+  return changedAnswers(now, before);
+}
+
 /**
  * Whether a form as it stands holds nothing that is only on this page or in this browser: no answer differs from the
  * saved ones, and no result or file waits under a question that is hidden now. `sent`: its answers were just saved,
  * however Avni words them.
  */
-export function allInAvni(woman: WomanCase, form: ClinicianFormKey, view: FormView, sent = false): boolean {
-  const [now, saved] = [view, openedView(woman, form)].map((v) => withPlaceNames(woman, form, v.answers));
-  return (sent || sameAnswers(now, saved)) && !unsentResults(woman.forms[form], view, savedView(woman, form));
-}
+export const allInAvni = (woman: WomanCase, form: ClinicianFormKey, view: FormView, sent = false): boolean =>
+  (sent || !changedOn(woman, form, view, "answers").length) && !unsentResults(woman.forms[form], view, savedView(woman, form));

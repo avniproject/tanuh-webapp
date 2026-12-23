@@ -9,7 +9,7 @@ import { SignInEnded } from "@/auth/signInEnded";
 import type { ScheduleEncounterBody } from "@/api/scheduledVisit";
 import type { EncounterApiResponse, SubjectApiResponse } from "@/api/types";
 import { ENCOUNTER_ID_CONCEPT, PATIENT_ID_CONCEPT, readObs } from "@/constants/tanuhConcepts";
-import { buildObservations, type Answers, type ReadAnswers } from "@/forms/engine/answers";
+import { buildObservations, sameAnswer, type Answers, type ReadAnswers } from "@/forms/engine/answers";
 import type { ElementDef, FormDef } from "@/forms/engine/formDef";
 import { allElements } from "@/forms/engine/formDef";
 import type { FormView } from "@/forms/engine/formState";
@@ -127,19 +127,22 @@ export type Submission =
 
 const isLocation = (e: ElementDef): boolean => e.concept.dataType === "Location";
 
-const sameAs =
-  (a: Answers, b: Answers) =>
-  (e: ElementDef): boolean =>
-    JSON.stringify(a[e.concept.uuid] ?? null) === JSON.stringify(b[e.concept.uuid] ?? null);
+/** The questions that have the same answer on the screen as was read. A hospital goes by its name: the screen may hold the id it was picked by. */
+const unchangedFrom =
+  ({ view, places }: SubmitInput, read: Answers) =>
+  ({ concept: { uuid } }: ElementDef): boolean => {
+    const now = view.answers[uuid];
+    return sameAnswer(places.get(String(now)) ?? now, read[uuid]);
+  };
 
 /**
  * A question whose saved answer the app did not read in full (a record field or an option the form does not know, a
  * kind of value the app does not handle) is left exactly as Avni has it, unless the clinician changed it here.
  */
 const untouchable =
-  ({ view, loaded }: SubmitInput) =>
+  (input: SubmitInput) =>
   (e: ElementDef): boolean =>
-    loaded.unmapped.has(e.concept.uuid) && sameAs(view.answers, loaded.answers)(e);
+    input.loaded.unmapped.has(e.concept.uuid) && unchangedFrom(input, input.loaded.answers)(e);
 
 /** A question no save clears: such a one, a Location, and one whose rule failed. */
 const neverCleared =
@@ -180,7 +183,7 @@ function leftOut(input: SubmitInput): (e: ElementDef) => boolean {
   const { form, view, saved } = input;
   if (input.mode === "draft") {
     const results = hiddenResults(form, view);
-    const unchanged = sameAs(view.answers, (saved ?? input.loaded).answers);
+    const unchanged = unchangedFrom(input, (saved ?? input.loaded).answers);
     return (e) => unchanged(e) || results.includes(e);
   }
   const kept = input.leaving === "keep" ? closedQuestions(form, view, saved) : [];

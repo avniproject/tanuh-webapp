@@ -14,6 +14,19 @@ export type Answers = Record<string, AnswerValue | undefined>;
 export const isBlank = (v: unknown): boolean =>
   v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
 
+/** An answer in one spelling: none for an empty one, and a record's fields in a fixed order, as Avni gives them back in one of its own. */
+const spelled = (v: unknown): unknown => {
+  if (isBlank(v)) return null;
+  if (Array.isArray(v)) return v.map(spelled);
+  if (typeof v !== "object") return v;
+  return Object.entries(v as Row)
+    .filter(([, field]) => !isBlank(field))
+    .sort(([a], [b]) => (a < b ? -1 : 1));
+};
+
+/** Whether two answers to a question say the same. */
+export const sameAnswer = (a: unknown, b: unknown): boolean => JSON.stringify(spelled(a)) === JSON.stringify(spelled(b));
+
 /** Concepts of the forms on screen, by uuid and by name: the external API names answers, rules use uuids. */
 export class ConceptRegistry {
   private byUuid = new Map<string, ConceptDef>();

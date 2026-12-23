@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EncounterApiResponse } from "@/api/types";
-import type { Answers } from "@/forms/engine/answers";
+import type { Answers, Row } from "@/forms/engine/answers";
 import type { FormView } from "@/forms/engine/formState";
-import { answered, fakeAvni, lostReply } from "./__fixtures__/fakeAvni";
+import { answered, fakeAvni, HOSPITAL, lostReply, SECOND_HOSPITAL } from "./__fixtures__/fakeAvni";
 import { memoryStorage } from "./__fixtures__/memoryStorage";
 import { coded, given, made, womanWith } from "./__fixtures__/womanCase";
 import { asideNote } from "./aside";
 import { loadAside, type Aside } from "./asideStore";
 import { AUTOSAVE_DELAY_MS, AUTOSAVE_RETRY_MS } from "./autosave";
-import { BREAST_VISITS, CLINICIAN_FORM_KEYS, isDiscarded, type ClinicianFormKey } from "./breastConcepts";
+import { BREAST_OBS, BREAST_VISITS, CLINICIAN_FORM_KEYS, isDiscarded, type ClinicianFormKey } from "./breastConcepts";
 import { createCaseSaves } from "./caseSaves";
 import { deleteDraft, loadDraft, type DraftScope } from "./drafts";
 import { versionOf } from "./version";
@@ -21,18 +21,19 @@ const waist = (cm: number) => given("assessment", "PS Waist circumference cm", c
 const notes = (text: string) => given("clinician", "PS Clinician case notes", text);
 type Avni = ReturnType<typeof fakeAvni>;
 
-/** The case as the page reads it from Avni. */
-function asRead(avni: Avni): WomanCase {
+/** The case as the page reads it from Avni. She was referred to the first hospital of the user's `area`. */
+function asRead(avni: Avni, area = [HOSPITAL]): WomanCase {
   const saved: Partial<Record<ClinicianFormKey, EncounterApiResponse>> = {};
   for (const form of CLINICIAN_FORM_KEYS) {
     const visit = avni.held.find((v) => v["Encounter type"] === BREAST_VISITS[form].name && !isDiscarded(v["External ID"]));
     if (visit) saved[form] = visit;
   }
-  return womanWith({ "Encounter ID": "P7BCS001" }, saved);
+  const screening = { "Encounter ID": "P7BCS001", "PS Family cancer history": "Yes", [BREAST_OBS.facility]: { Facility: area[0].name } };
+  return { ...womanWith(screening, saved), placesOf: () => area };
 }
 
 /** The case page of dr.one, opened on what Avni holds (or held, when it was read earlier), in a browser that keeps `storage`. */
-function open(avni: Avni, storage = memoryStorage(), read = asRead(avni)) {
+function open(avni: Avni, storage = memoryStorage(), read = asRead(avni), area = [HOSPITAL]) {
   const line = { down: false };
   let losing = false;
   const through =
@@ -82,7 +83,7 @@ function open(avni: Avni, storage = memoryStorage(), read = asRead(avni)) {
   const reread = (putBack?: ClinicianFormKey) => {
     saves.closed(putBack);
     CLINICIAN_FORM_KEYS.forEach((form) => delete views[form]);
-    return saves.opened(asRead(avni));
+    return saves.opened(asRead(avni, area));
   };
   return { saves, shown, storage, line, copy, type, loseNext, reread, invalidate, schedule, settled, view: (form: ClinicianFormKey) => views[form]! };
 }
@@ -706,6 +707,42 @@ describe("answers that somebody else's save kept out of Avni", () => {
     avni.held[0] = byOther({ ...avni.held[0].observations, "PS Weight kg": 62 }, "2026-12-23T09:00:00.000Z");
     reread();
     expect(shown.asides.assessment?.answers).toEqual(waist(90));
+  });
+
+  // 23 Dec 2026: a relative's record and the hospital the form had filled in, both saved, were listed as not saved. The
+  // press that put back the one answer missing wrote them over a colleague's corrections.
+  it("are not those Avni has and words another way: a hospital by its name, a record with its fields in another order", async () => {
+    const relative = { ...coded("assessment", "PS Relative alive", "No"), ...given("assessment", "PS Relative age at death years", 61) } as Row;
+    const avni = fakeAvni();
+    const { saves, shown, type, reread } = open(avni);
+    type("assessment", { ...height(158), ...given("assessment", "PS Relatives vital status", [relative]) });
+    await saves.flush();
+    const theirs = { "PS Institution": { "Mammography Centre": "KMCH" }, "PS Relatives vital status": [{ "PS Relative age at death years": 61, "PS Relative alive": "No" }, { "PS Relative alive": "Yes" }] };
+    expect(avni.held[0].observations).toMatchObject({ "PS Institution": { "Mammography Centre": HOSPITAL.name }, "PS Relatives vital status": theirs["PS Relatives vital status"].slice(0, 1) });
+    avni.held[0] = { ...avni.held[0], observations: { ...avni.held[0].observations, ...theirs }, audit: byOther({}).audit };
+    type("assessment", waist(80));
+    await saves.flush();
+    reread();
+    expect(shown.asides.assessment).toMatchObject({ by: "dr.two" });
+    expect(shown.asides.assessment?.answers).toEqual(waist(80));
+  });
+
+  // 23 Dec 2026: at the second save after a discard, the hospital the new form had filled in passed for one the user had picked again.
+  it("stay listed beside the hospital that a form begun again has filled in", async () => {
+    const picked = given("assessment", "PS Institution", SECOND_HOSPITAL.uuid);
+    const avni = fakeAvni([draftOf({ "PS Institution": { "Mammography Centre": HOSPITAL.name } })]);
+    const area = [HOSPITAL, SECOND_HOSPITAL];
+    const { saves, shown, type, reread } = open(avni, memoryStorage(), asRead(avni, area), area);
+    type("assessment", picked);
+    avni.held[0] = { ...avni.held[0], "External ID": "discarded-a" };
+    await saves.flush();
+    reread();
+    for (const typed of [height(158), weight(60)]) {
+      type("assessment", typed);
+      await saves.flush();
+    }
+    expect(avni.held[1].observations).toMatchObject({ "PS Institution": { "Mammography Centre": HOSPITAL.name }, "PS Weight kg": 60 });
+    expect(shown.asides.assessment?.answers).toEqual(picked);
   });
 
   // 23 Dec 2026: the older answer took the place of the newer one, which was then nowhere.

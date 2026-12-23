@@ -17,7 +17,7 @@ import { changedAnswers, deleteDraft, loadDraft, markSent, sameAnswers, saveDraf
 import type { Sent } from "./lostReply";
 import { bookReview, submitClinicianForm, wasSubmitted, type SubmitDeps, type SubmitResult } from "./submit";
 import { versionOf } from "./version";
-import { allInAvni, openedView, registryOf, reviewUnbooked, savedView, viewOf, visitAnswers, withSaved, type WomanCase } from "./womanCase";
+import { allInAvni, changedOn, openedView, registryOf, reviewUnbooked, savedView, viewOf, visitAnswers, withSaved, type WomanCase } from "./womanCase";
 
 interface Options {
   storage: Storage;
@@ -80,7 +80,7 @@ const isSubmitted = (woman: WomanCase, form: ClinicianFormKey): boolean => wasSu
 const about = (woman: WomanCase, form: ClinicianFormKey, view: FormView): About => ({
   caseId: caseIdOf(woman.screening),
   update: isSubmitted(woman, form),
-  changed: changedAnswers(view.kept, openedView(woman, form).kept),
+  changed: changedOn(woman, form, view, "kept"),
 });
 
 /** The places the form's hospital questions offer: their names by uuid. */
@@ -268,7 +268,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     }
     if (stands() && result.ok && !result.arrived && asides[form]) {
       // Answered again here since, and saved: the older answer is not what they mean any more.
-      relist(from, form, stillApart(from, form, asides[form], me, changedAnswers(view.kept, openedView(from, form).kept)));
+      relist(from, form, stillApart(from, form, asides[form], me, changedOn(from, form, view, "kept")));
       show.asides(asides);
     }
     if (stands() && !result.ok && result.stale) {

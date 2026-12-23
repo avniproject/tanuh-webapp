@@ -4,10 +4,16 @@ import type { PatchEncounterBody, UpsertEncounterBody } from "@/api/encounters";
 import type { EncounterApiResponse } from "@/api/types";
 import { BREAST_VISITS, type ClinicianFormKey } from "../breastConcepts";
 
-/** The one hospital of the clinicians' area. */
+/** The one hospital of the clinicians' area, and one that a test may add to it. */
 export const HOSPITAL = { uuid: "h1", name: "Devanahalli MC", type: "Mammography Centre" };
-/** A place is sent as its uuid, and given back by its name and that of the place it lies in. */
-const inWords = (value: unknown) => (value === HOSPITAL.uuid ? { [HOSPITAL.type]: HOSPITAL.name, Taluk: "Devanahalli" } : value);
+export const SECOND_HOSPITAL = { uuid: "h2", name: "KMCH", type: "Mammography Centre" };
+/** A place is sent as its uuid, and given back by its name and that of the place it lies in. A record comes back with its fields in an order of Avni's own. */
+function inWords(value: unknown): unknown {
+  const place = [HOSPITAL, SECOND_HOSPITAL].find((h) => h.uuid === value);
+  if (place) return { [place.type]: place.name, Taluk: "Devanahalli" };
+  const records = Array.isArray(value) && value.every((v) => !!v && typeof v === "object");
+  return records ? value.map((record) => Object.fromEntries(Object.entries(record).reverse())) : value;
+}
 
 /**
  * Avni holding these visits. A create with a reference it has replaces that visit's answers, a partial update is merged

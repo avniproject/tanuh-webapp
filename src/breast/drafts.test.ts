@@ -219,6 +219,13 @@ describe("sameAnswers", () => {
     expect(sameAnswers({ a: "x", c: undefined, e: "", f: [] }, { a: "x" })).toBe(true);
   });
 
+  // Avni gives a record's fields back in an order of its own.
+  it("is true when only the order of a record's fields differs, or one of them is empty", () => {
+    expect(sameAnswers({ g: [{ who: "m", age: 61, note: "" }] }, { g: [{ age: 61, who: "m" }] })).toBe(true);
+    expect(sameAnswers({ g: [{ who: "m", age: 61 }] }, { g: [{ age: 62, who: "m" }] })).toBe(false);
+    expect(sameAnswers({ g: [{ who: "m" }, { who: "f" }] }, { g: [{ who: "f" }, { who: "m" }] })).toBe(false);
+  });
+
   it("is false when any answer differs", () => {
     expect(sameAnswers({ a: "x" }, { a: "y" })).toBe(false);
     expect(sameAnswers({ a: "x", b: "1" }, { a: "x" })).toBe(false);

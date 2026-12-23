@@ -340,6 +340,19 @@ describe("drafts kept in Avni", () => {
     const said = (picked: string) => buildSubmission(input(hospitalPick(picked))).body.observations;
     expect(said("kmch")).toEqual({ "PS Institution": "kmch" });
     expect(said("JSS Hospital")).toEqual({});
+    expect(said("jss")).toEqual({}); // a page that picked it goes on holding its id
+  });
+
+  it("does not name a record that was left alone, which Avni gave back with its fields in another order", () => {
+    const risk = parseForm(riskJson);
+    const field = (name: string) => allElements(risk).find((e) => e.concept.name === name)!.concept;
+    const [alive, age] = [field("PS Relative alive"), field("PS Relative age at death years")];
+    const no = alive.answers.find((a) => a.name === "No")!.uuid;
+    const relatives = (record: Record<string, string | number>) => viewOf({ [field("PS Relatives vital status").uuid]: [record] });
+    const read = relatives({ [age.uuid]: 61, [alive.uuid]: no });
+    const said = (record: Record<string, string | number>) => buildSubmission(input({ ...hospitalPick("jss"), loaded: { answers: read.answers, unmapped: new Set() }, saved: read, view: relatives(record) })).body.observations;
+    expect(said({ [alive.uuid]: no, [age.uuid]: 61 })).toEqual({});
+    expect(said({ [alive.uuid]: no, [age.uuid]: 62 })).toEqual({ "PS Relatives vital status": [{ "PS Relative alive": "No", "PS Relative age at death years": 62 }] });
   });
 
   it("clears at a submit only what Avni has: an answer a colleague gives in the same moment stays", () => {
