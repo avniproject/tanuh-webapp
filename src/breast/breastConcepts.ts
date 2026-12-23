@@ -1,6 +1,7 @@
 // What the breast module reads by name from Avni. Everything else on the forms comes from the
 // form definitions at run time; these are the few names the list and the header need, and the
 // visit types the module is built on. They mirror round uat49_breast_general_encounters.
+import type { EncounterApiResponse } from "@/api/types";
 
 export const BREAST_VISITS = {
   screening: {
@@ -57,6 +58,9 @@ export function answersScreening(externalId: Reference, screeningUuid: string): 
 /** What takes its place on a draft that was discarded: left as it is, that visit is no case's form any more (discard.ts). */
 export const discardedReference = (visitUuid: string): string => `discarded-${visitUuid}`;
 export const isDiscarded = (externalId: Reference): boolean => !!externalId?.startsWith("discarded-");
+/** Who began a form as it stands. One that was discarded and filled in since bears that mark until it is saved here: whoever saved it last has filled it in. */
+export const begunBy = (visit: Pick<EncounterApiResponse, "External ID" | "audit"> | null): string | undefined =>
+  visit?.audit?.[isDiscarded(visit["External ID"]) ? "Last modified by" : "Created by"] ?? undefined;
 
 export const BREAST_OBS = {
   refer: "PS Refer for breast care",

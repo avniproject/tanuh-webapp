@@ -2,7 +2,7 @@
 // them, which needs the form rules and their libraries: the list and the sign-out question read only what is here.
 import type { EncounterApiResponse } from "@/api/types";
 import { isBlank, type AnswerValue } from "@/forms/engine/answers";
-import type { ClinicianFormKey } from "./breastConcepts";
+import { begunBy, type ClinicianFormKey } from "./breastConcepts";
 import { draftMark, keysWith, scopedKey, type Draft, type DraftScope } from "./drafts";
 
 const PREFIX = "breast-aside|";
@@ -105,7 +105,7 @@ export function setAside(
     savedAt: copy.savedAt,
     caseId: copy.caseId,
     by: gone ? null : (instead.audit?.["Last modified by"] ?? ""),
-    anew: gone ? instead?.audit?.["Created by"] ?? (instead ? "" : undefined) : before?.anew,
+    anew: gone ? begunBy(instead) ?? (instead ? "" : undefined) : before?.anew,
   };
   saveAside(storage, scope, screeningUuid, form, aside);
   return aside;

@@ -8,7 +8,7 @@ import { allElements, isReadOnly, type ElementDef } from "@/forms/engine/formDef
 import { isVisible, statusKey, type Statuses } from "@/forms/engine/ruleRunner";
 import { answerText } from "@/forms/readonly/answered";
 import { restOf, type Aside } from "./asideStore";
-import { CLINICIAN_FORMS, type ClinicianFormKey } from "./breastConcepts";
+import { CLINICIAN_FORMS, begunBy, type ClinicianFormKey } from "./breastConcepts";
 import { openedView, viewOf, type WomanCase } from "./womanCase";
 
 export interface AsideRow {
@@ -72,7 +72,7 @@ export function onlyRows(aside: Aside, rows: AsideRow[]): Aside | null {
  */
 export function stillApart(woman: WomanCase, form: ClinicianFormKey, aside: Aside, me: string, again: string[] = []): Aside | null {
   const begun = woman.submitted[form];
-  const by = begun?.audit?.["Created by"] ?? "";
+  const by = begunBy(begun) ?? "";
   const now = { ...aside, anew: aside.rest && begun && (by !== me || aside.anew === me) ? by : undefined };
   return onlyRows(
     now,

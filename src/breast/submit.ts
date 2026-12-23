@@ -22,13 +22,14 @@ import {
   FORM_STATUS_OBS,
   FORM_SUBMITTED,
   answersScreening,
+  begunBy,
   discardedReference,
   formReference,
   isDiscarded,
   isFormReference,
   type ClinicianFormKey,
 } from "./breastConcepts";
-import { formVisitFor, nextReferralAt, savedStatus } from "./breastList";
+import { formVisitFor, isEmptied, nextReferralAt, savedStatus } from "./breastList";
 import { GROUND_TRUTH_INPUTS, IMAGING_OBS, followUpPending, groundTruth, imagingChanges, markedComplete, newlyAdvisesBiopsy, type Observations } from "./imaging";
 import { closedQuestions, hiddenResults, leavingOf, type Leaving } from "./leaving";
 import { asSaved, crossed, sameObservations, stillHolds, type Sent } from "./lostReply";
@@ -383,7 +384,7 @@ const OWN_LOGIN = "under your own login, in another window or on another compute
  * page saved, or it is another form. `undone`: the save went, and somebody else's at the same moment undid this much of it.
  */
 function changedByAnother(now: EncounterApiResponse | null, was: EncounterApiResponse | null, me: string, undone?: keyof typeof UNDONE): SubmitResult {
-  const [starter, by] = [now?.audit?.["Created by"], now?.audit?.["Last modified by"]];
+  const [starter, by] = [begunBy(now), now?.audit?.["Last modified by"]];
   const replaced = `replaced by another one, begun ${starter === me ? OWN_LOGIN : `by ${starter || "someone else"}`},`;
   const saved = by === me ? `saved ${OWN_LOGIN},` : `saved by ${by || "someone else"}`;
   const why = `This form was ${!now ? "discarded or deleted" : was && now.ID !== was.ID ? replaced : saved}`;
@@ -565,7 +566,12 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
         lost = err;
       }
       // Somebody discarded or deleted the form in this same moment: the answers went to a visit that is no case's form now.
-      const discarded = (visit: EncounterApiResponse | null) => isDiscarded(visit?.["External ID"]) && !isDiscarded(current?.["External ID"]);
+      // With anything on it that this save did not say, somebody has filled it in since: it is her form then, as it stands.
+      const said = submission.body.observations;
+      const ours = ([name, value]: [string, unknown]) => name in said && sameObservations({ [name]: value }, { [name]: sent.observations[name] });
+      const others = (visit: EncounterApiResponse) => Object.fromEntries(Object.entries(answersOf(visit)).filter((answer) => !ours(answer)));
+      const discarded = (visit: EncounterApiResponse | null) =>
+        !!visit && !isDiscarded(current?.["External ID"]) && isEmptied({ ...visit, observations: others(visit) });
       if (reply && !reply.Voided && discarded(reply)) await emptyAgain(formKey, reply, deps.patch);
       if (reply?.Voided || discarded(reply)) return changedByAnother(null, current, me, "both");
       // Avni is asked what it holds then. With no answer the save may be in all the same; with one, a save written at the
@@ -574,9 +580,10 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
       await deps.settled();
       const readAgain = async () => {
         const again = answering(await deps.visitsNow(formKey));
-        return discarded(again) ? null : again; // also while some of its answers are still on it
+        if (!again || !discarded(again)) return again;
+        await emptyAgain(formKey, again, deps.patch); // it was discarded after this save, or Avni's answer to that was lost
+        return null;
       };
-      const said = submission.body.observations;
       if (lost || mode === "draft") {
         const end = await endOf(sent, { said, reply, lost, before: current, me, readAgain });
         if ("failure" in end) return end.failure;

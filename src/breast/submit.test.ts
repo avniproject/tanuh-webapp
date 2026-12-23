@@ -460,6 +460,45 @@ describe("drafts kept in Avni", () => {
     }
   });
 
+  // 23 Dec 2026: the page said that nothing was saved, and what this save had said stood as her form.
+  it("takes them off as well when the answer to that save was lost", async () => {
+    const before = enc({ ID: "f", "External ID": "breast-clinician-scr-1", "Encounter date time": "2026-11-22T00:00:00.000Z", observations: { "Encounter ID": "P4001BCL001", "PS Clinician form status": "Draft", "PS Final diagnosis": "Benign" } });
+    for (const mode of ["submit", "draft"] as const) {
+      const { held, deps: d } = avni(before);
+      const emptied = { ...before, "External ID": "discarded-f", observations: { "Encounter ID": "P4001BCL001", "PS Clinician form status": "Draft" } };
+      const patch = d.patch;
+      d.patch = vi
+        .fn(patch)
+        .mockImplementationOnce(async (uuid, body) => {
+          held[0] = emptied;
+          await patch(uuid, body);
+          throw lost();
+        });
+      expect(await submitClinicianForm(input({ existing: before, mode }), d)).toMatchObject({ ok: false, stale: true, why: "This form was discarded or deleted", instead: null });
+      expect(held[0]).toMatchObject({ "External ID": "discarded-f", observations: emptied.observations });
+      expect(Object.keys(held[0].observations ?? {})).toHaveLength(2);
+    }
+  });
+
+  // 23 Dec 2026: a save that was held up on its way took a diagnosis off that somebody had submitted on the form since.
+  it("takes nothing off a discarded form that somebody has filled in since", async () => {
+    const before = enc({ ID: "f", "External ID": "breast-clinician-scr-1", "Encounter date time": "2026-11-22T00:00:00.000Z", observations: { "Encounter ID": "P4001BCL001", "PS Clinician form status": "Draft", "PS Final diagnosis": "Benign" } });
+    const theirs = { "Encounter ID": "P4001BCL001", "PS Clinician form status": "Submitted", "PS Final diagnosis": "Malignant" };
+    for (const cutOff of [false, true]) {
+      const { held, deps: d } = avni(before);
+      const patch = d.patch;
+      d.patch = vi.fn(async (uuid, body) => {
+        held[0] = { ...held[0], "External ID": "discarded-f", observations: theirs };
+        const reply = await patch(uuid, body);
+        if (cutOff) throw lost();
+        return reply;
+      });
+      expect(await submitClinicianForm(input({ existing: before, mode: "draft" }), d)).toMatchObject({ ok: false, stale: true, instead: { ID: "f" } });
+      expect(d.patch).toHaveBeenCalledTimes(1);
+      expect(held[0].observations).toMatchObject({ ...theirs, [notes.concept.name]: "Seen today." });
+    }
+  });
+
   it("refuses to save over a booked visit that a colleague saved after the page was opened", async () => {
     const booked = { ...enc({ ID: "booked", "Earliest scheduled date": "2026-11-21T00:00:00.000Z" }), audit: { "Last modified at": "2026-11-21T00:00:00.000Z" } };
     const since = {
@@ -1427,8 +1466,9 @@ describe("a form that was changed after the page was opened", () => {
 
   // 23 Dec 2026: a colleague discarded the draft and began it anew, and the page said that they had saved the form.
   it("says that another one has taken its place, and who began that one", async () => {
-    for (const [by, who] of [["dr.two", "by dr.two,"], ["dr.one", "under your own login, in another window or on another computer,"], [undefined, "by someone else,"]]) {
-      const other = { ...before, ID: "other", audit: { "Created by": by, "Last modified by": "dr.three", "Last modified at": "2026-11-23T07:00:00.000Z" } };
+    const filledIn = { "External ID": "discarded-other" }; // a draft that dr.two had thrown away, filled in since
+    for (const [by, who, over] of [["dr.two", "by dr.two,"], ["dr.one", "under your own login, in another window or on another computer,"], [undefined, "by someone else,"], ["dr.two", "by dr.three,", filledIn]] as const) {
+      const other = { ...before, ...over, ID: "other", audit: { "Created by": by, "Last modified by": "dr.three", "Last modified at": "2026-11-23T07:00:00.000Z" } };
       expect(await submitClinicianForm(input({ existing: before }), deps({}, other))).toEqual({
         ok: false,
         stale: true,

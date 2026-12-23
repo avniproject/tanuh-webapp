@@ -43,7 +43,10 @@ describe("answers that somebody else's save kept out of Avni", () => {
     const all = { answers: density, rest: { ...mammogram, ...birads4 }, by: null };
     expect(kept(null, form).aside).toEqual({ ...all, savedAt: at, caseId: "P7BCS001" });
     const other = savedBy("dr.three", "another");
-    expect(kept({ ...other, audit: { ...other.audit, "Created by": "dr.two" } }, form).aside).toMatchObject({ ...all, anew: "dr.two" });
+    const begun = { ...other, audit: { ...other.audit, "Created by": "dr.two" } };
+    expect(kept(begun, form).aside).toMatchObject({ ...all, anew: "dr.two" });
+    // A draft that dr.two had discarded, filled in since: whoever did that has begun it again.
+    expect(kept({ ...begun, "External ID": "discarded-another" }, form).aside).toMatchObject({ ...all, anew: "dr.three" });
     expect(keep(form).aside).toEqual({ answers: density, savedAt: at, caseId: "P7BCS001", by: "dr.two" });
     // Which visit a copy was of was not noted before.
     expect(kept(savedBy("dr.two", "another"), { ...form, visit: undefined }).aside).toEqual(keep(form).aside);
@@ -269,9 +272,9 @@ describe("what goes on waiting", () => {
   });
 
   it("is what else was on a discarded form, too, only to be read once a colleague has begun it anew", () => {
-    const begunBy = (who?: string) => {
+    const begunBy = (who?: string, over: Partial<ReturnType<typeof made>> = {}) => {
       const visit = made("imaging", "i", "2026-12-03T05:00:00.000Z", { "PS Imaging performed": "Mammogram" });
-      return womanWith({}, { imaging: { ...visit, audit: { ...visit.audit, "Created by": who } } });
+      return womanWith({}, { imaging: { ...visit, audit: { ...visit.audit, "Created by": who }, ...over } });
     };
     const all = aside(density, birads4);
     expect(stillApart(womanWith({}), "imaging", all, "dr.one")).toEqual(all);
@@ -286,6 +289,9 @@ describe("what goes on waiting", () => {
     expect(stillApart(womanWith({}), "imaging", { ...all, anew: "dr.two" }, "dr.one")).toEqual(all); // that one was discarded, too
     // Begun under the user's own login, but elsewhere: noted when the answers were set aside (asideStore.ts, setAside).
     expect(stillApart(begunBy("dr.one"), "imaging", { ...all, anew: "dr.one" }, "dr.one")).toEqual({ ...all, anew: "dr.one" });
+    // The user's own draft, discarded and filled in on the phone since.
+    const filledIn = { "External ID": "discarded-i", audit: { "Created by": "dr.one", "Last modified by": "bcs.phone" } };
+    expect(stillApart(begunBy("dr.one", filledIn), "imaging", all, "dr.one")).toEqual({ ...all, anew: "bcs.phone" });
   });
 });
 
