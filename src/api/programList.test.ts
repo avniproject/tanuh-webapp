@@ -88,7 +88,7 @@ describe("readSubjects", () => {
   });
 });
 
-// PE-412: programme reviews follow the server's rule for deleted patients.
+// PE-412: programme reviews of a deleted patient are left out, booked and completed alike.
 describe("getProgramEncountersWithLocation", () => {
   const TYPE = "Clinician Review Form";
   const booked = (id: string, subject: string) => ({
@@ -111,11 +111,11 @@ describe("getProgramEncountersWithLocation", () => {
     expect(unchecked.size).toBe(0);
   });
 
-  it("keeps a deleted patient's completed review and marks it", async () => {
+  it("leaves out the completed review of a deleted patient", async () => {
     sweep.mockResolvedValue([done("e1", "p1"), done("e2", "p2")]);
     patients({ p1: false, p2: true });
     const { rows } = await getProgramEncountersWithLocation({ encounterType: TYPE, status: "completed" });
-    expect(rows.map((r) => [r.encounterUuid, r.subject.voided])).toEqual([["e1", false], ["e2", true]]);
+    expect(rows.map((r) => r.encounterUuid)).toEqual(["e1"]);
   });
 
   it("keeps a review whose patient could not be read, unmarked", async () => {
