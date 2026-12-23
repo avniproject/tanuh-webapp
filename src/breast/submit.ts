@@ -570,20 +570,26 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
       const said = submission.body.observations;
       const ours = ([name, value]: [string, unknown]) => name in said && sameObservations({ [name]: value }, { [name]: sent.observations[name] });
       const others = (visit: EncounterApiResponse) => Object.fromEntries(Object.entries(answersOf(visit)).filter((answer) => !ours(answer)));
-      const discarded = (visit: EncounterApiResponse | null) =>
-        !!visit && !isDiscarded(current?.["External ID"]) && isEmptied({ ...visit, observations: others(visit) });
-      if (reply && !reply.Voided && discarded(reply)) await emptyAgain(formKey, reply, deps.patch);
-      if (reply?.Voided || discarded(reply)) return changedByAnother(null, current, me, "both");
+      const discarded = (visit: EncounterApiResponse) => !isDiscarded(current?.["External ID"]) && isEmptied({ ...visit, observations: others(visit) });
+      /** The form as it is now, null when it is a discarded one: what this save said is taken off that again. */
+      const stillAForm = async (now: EncounterApiResponse | null | undefined) => {
+        if (!now || !discarded(now)) return now ?? null;
+        await emptyAgain(formKey, now, deps.patch);
+        return null;
+      };
+      if (reply?.Voided) return changedByAnother(null, current, me, "both");
+      if (reply && discarded(reply)) {
+        // The answer can have been long on its way, so the form is looked at again. One that cannot be read is left as it is.
+        const { ID } = reply;
+        const now = await deps.visitsNow(formKey).then((all) => stillAForm(all.find((v) => v.ID === ID)), () => null);
+        if (!now) return changedByAnother(null, current, me, "both");
+      }
       // Avni is asked what it holds then. With no answer the save may be in all the same; with one, a save written at the
       // same moment may have undone it. The next automatic save also has to build on the version this one got, which the
       // answer to it does not say.
       await deps.settled();
-      const readAgain = async () => {
-        const again = answering(await deps.visitsNow(formKey));
-        if (!again || !discarded(again)) return again;
-        await emptyAgain(formKey, again, deps.patch); // it was discarded after this save, or Avni's answer to that was lost
-        return null;
-      };
+      // It can have been discarded after this save, or Avni's answer to that was lost.
+      const readAgain = async () => stillAForm(answering(await deps.visitsNow(formKey)));
       if (lost || mode === "draft") {
         const end = await endOf(sent, { said, reply, lost, before: current, me, readAgain });
         if ("failure" in end) return end.failure;

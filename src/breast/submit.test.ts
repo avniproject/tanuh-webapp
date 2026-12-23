@@ -499,6 +499,30 @@ describe("drafts kept in Avni", () => {
     }
   });
 
+  // 23 Dec 2026: Avni's answer to a save was long on its way, and a diagnosis that somebody had submitted by then was taken off.
+  it("goes by what is on a discarded form now, not by an answer that comes late", async () => {
+    const before = enc({ ID: "f", "External ID": "breast-clinician-scr-1", "Encounter date time": "2026-11-22T00:00:00.000Z", observations: { "Encounter ID": "P4001BCL001", "PS Clinician form status": "Draft", "PS Final diagnosis": "Benign" } });
+    const emptied = { "Encounter ID": "P4001BCL001", "PS Clinician form status": "Draft" };
+    const theirs = { "Encounter ID": "P4001BCL001", "PS Clinician form status": "Submitted", "PS Final diagnosis": "Malignant" };
+    for (const mode of ["submit", "draft"] as const) {
+      for (const cutOff of [false, true]) {
+        const { held, deps: d } = avni(before);
+        const patch = d.patch;
+        d.patch = vi.fn(async (uuid, body) => {
+          held[0] = { ...held[0], "External ID": "discarded-f", observations: emptied };
+          const reply = await patch(uuid, body);
+          if (cutOff) vi.mocked(d.visitsNow).mockRejectedValue(lost());
+          else held[0] = { ...held[0], observations: theirs, audit: { "Last modified at": "2026-11-23T08:00:00.000Z", "Last modified by": "bcs.phone" } };
+          return reply;
+        });
+        const result = await submitClinicianForm(input({ existing: before, mode }), d);
+        expect(result).toMatchObject({ ok: false, stale: true, why: cutOff ? "This form was discarded or deleted" : "This form was saved by bcs.phone", instead: cutOff ? null : { ID: "f" } });
+        expect(d.patch).toHaveBeenCalledTimes(1);
+        if (!cutOff) expect(held[0].observations).toEqual(theirs);
+      }
+    }
+  });
+
   it("refuses to save over a booked visit that a colleague saved after the page was opened", async () => {
     const booked = { ...enc({ ID: "booked", "Earliest scheduled date": "2026-11-21T00:00:00.000Z" }), audit: { "Last modified at": "2026-11-21T00:00:00.000Z" } };
     const since = {
