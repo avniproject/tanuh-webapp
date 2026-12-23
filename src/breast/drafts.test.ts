@@ -226,6 +226,13 @@ describe("sameAnswers", () => {
     expect(sameAnswers({ g: [{ who: "m" }, { who: "f" }] }, { g: [{ who: "f" }, { who: "m" }] })).toBe(false);
   });
 
+  // "Add a record" pressed and nothing filled in: put back over a colleague's record, that would have taken it off.
+  it("is true when one of them only has a record more with nothing in it, which is never sent", () => {
+    expect(sameAnswers({ g: [{}] }, {})).toBe(true);
+    expect(sameAnswers({ g: [{ who: "m" }, { who: undefined, note: "" }] }, { g: [{ who: "m" }] })).toBe(true);
+    expect(sameAnswers({ g: [{}] }, { g: [{ who: "m" }] })).toBe(false);
+  });
+
   it("is false when any answer differs", () => {
     expect(sameAnswers({ a: "x" }, { a: "y" })).toBe(false);
     expect(sameAnswers({ a: "x", b: "1" }, { a: "x" })).toBe(false);

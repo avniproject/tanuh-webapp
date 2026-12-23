@@ -14,10 +14,13 @@ export type Answers = Record<string, AnswerValue | undefined>;
 export const isBlank = (v: unknown): boolean =>
   v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
 
-/** An answer in one spelling: none for an empty one, and a record's fields in a fixed order, as Avni gives them back in one of its own. */
+/** An answer in one spelling: none for an empty one, no records with nothing in them, and a record's fields in a fixed order, as Avni gives them back in one of its own. */
 const spelled = (v: unknown): unknown => {
   if (isBlank(v)) return null;
-  if (Array.isArray(v)) return v.map(spelled);
+  if (Array.isArray(v)) {
+    const said = v.map(spelled).filter((x) => !isBlank(x));
+    return said.length ? said : null;
+  }
   if (typeof v !== "object") return v;
   return Object.entries(v as Row)
     .filter(([, field]) => !isBlank(field))
