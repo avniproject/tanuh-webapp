@@ -44,7 +44,6 @@ import {
   hospitalsIn,
   inTab,
   keptHospital,
-  listLine,
   nextText,
   tileCount,
   type BreastCase,
@@ -218,8 +217,7 @@ export function BreastListPage() {
           })}
         </Stack>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1, mb: 2 }}>
-          {/* The tiles count whatever the search leaves out, so a search that hides rows is named here. */}
-          {data ? listLine(view, rows.length, inView.length) : "Select a tile to filter the list."}
+          Select a tile to filter the list.
         </Typography>
         <Stack direction={{ xs: "column", md: "row" }} spacing={2} alignItems={{ md: "center" }}>
           {hospitals.length === 1 && (

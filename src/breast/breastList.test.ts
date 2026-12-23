@@ -14,7 +14,6 @@ import {
   inFacilities,
   inTab,
   keptHospital,
-  listLine,
   mayOpenCase,
   nextText,
   openCount,
@@ -884,28 +883,8 @@ describe("tabs, tiles, search and the facility limit", () => {
     expect(filterCases(cases, null, "bcs001")).toHaveLength(4);
   });
 
-  describe("the line under the tiles", () => {
-    const all = { tab: "open", tile: null, hospital: "", search: "" } as const;
-
-    it("asks for a tile while nothing narrows the list", () => {
-      expect(listLine(all, 30, 30)).toBe("Select a tile to filter the list.");
-      expect(listLine({ ...all, search: "  " }, 30, 30)).toBe("Select a tile to filter the list.");
-    });
-
-    it("says what the chosen tile counts", () => {
-      expect(listLine({ ...all, tile: "biopsy" }, 1, 30)).toBe(
-        "Showing 1 of 30 open cases · Biopsy pending: a biopsy is advised or done, and no result is recorded",
-      );
-    });
-
-    it("names the hospital and the search that narrow it", () => {
-      expect(listLine({ ...all, hospital: "KMCH", search: "p291 " }, 0, 12)).toBe("Showing 0 of 12 open cases at KMCH · Case ID contains “p291”");
-      expect(listLine({ tab: "completed", tile: "high", hospital: "", search: "" }, 2, 9)).toMatch(/^Showing 2 of 9 completed cases · High risk \(AI\): /);
-    });
-
-    it("has a meaning for every tile", () => {
-      for (const t of [...TILES.open, ...TILES.completed]) expect(t.means.length).toBeGreaterThan(10);
-    });
+  it("has a meaning for every tile, shown while the pointer rests on it", () => {
+    for (const t of [...TILES.open, ...TILES.completed]) expect(t.means.length).toBeGreaterThan(10);
   });
 
   describe("an empty list", () => {

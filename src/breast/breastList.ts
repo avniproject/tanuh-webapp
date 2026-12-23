@@ -527,19 +527,8 @@ export interface ListView {
   search: string;
 }
 
-const cases = (n: number, tab?: CaseTab): string => `${n}${tab ? ` ${tab}` : ""} case${n === 1 ? "" : "s"}`;
+const cases = (n: number): string => `${n} case${n === 1 ? "" : "s"}`;
 const tileOf = (tab: CaseTab, tile: CaseTile | null) => TILES[tab].find((t) => t.key === tile);
-
-/** The line under the tiles: what the rows shown are, out of how many of the tab's cases at the chosen hospital. */
-export function listLine({ tab, tile, hospital, search }: ListView, shown: number, of: number): string {
-  const q = search.trim();
-  const chosen = tileOf(tab, tile);
-  if (!chosen && !hospital && !q) return "Select a tile to filter the list.";
-  const parts = [`Showing ${shown} of ${cases(of, tab)}${hospital ? ` at ${hospital}` : ""}`];
-  if (chosen) parts.push(`${chosen.label}: ${chosen.means}`);
-  if (q) parts.push(`Case ID contains “${q}”`);
-  return parts.join(" · ");
-}
 
 /**
  * What an empty list says, given every case of the user's area: which filter leaves it empty, and for a search,
