@@ -94,7 +94,7 @@ export function UnsentPill() {
     <StatusBadge
       tone="caution"
       label="Unsent changes"
-      tooltip="This form was changed in this browser, and the changes are not in Avni. Open the case to send them."
+      tooltip="This form was changed in this browser, and not all of it is in Avni. Open the form, and submit or update it if it does not save by itself."
       testId="breast-form-unsent"
       state="unsent"
     />
