@@ -265,11 +265,13 @@ function withPlaceNames(woman: WomanCase, form: ClinicianFormKey, answers: Answe
   return named;
 }
 
+/** The questions that two sets of answers to a form answer in another way. */
+export const changedBetween = (woman: WomanCase, form: ClinicianFormKey, a: Answers, b: Answers): string[] =>
+  changedAnswers(withPlaceNames(woman, form, a), withPlaceNames(woman, form, b));
+
 /** The questions whose answers are others than the form was opened with. `of`: those that count, or all the screen holds. */
-export function changedOn(woman: WomanCase, form: ClinicianFormKey, view: FormView, of: "answers" | "kept"): string[] {
-  const [now, before] = [view, openedView(woman, form)].map((v) => withPlaceNames(woman, form, v[of]));
-  return changedAnswers(now, before);
-}
+export const changedOn = (woman: WomanCase, form: ClinicianFormKey, view: FormView, of: "answers" | "kept"): string[] =>
+  changedBetween(woman, form, view[of], openedView(woman, form)[of]);
 
 /**
  * Whether a form as it stands holds nothing that is only on this page or in this browser: no answer differs from the

@@ -65,8 +65,10 @@ export function createAutosave<F extends string, P extends { answers: Answers }>
   save: (form: F, payload: P) => Promise<SaveOutcome>;
   /** The form's state when it changes, null when nothing waits any more, and why the last save was not taken. */
   onState: (form: F, state: AutosaveState | null, reason?: string) => void;
+  /** Whether two sets of answers to a form say the same, where the same can be said in two ways. */
+  same?: (form: F, a: Answers, b: Answers) => boolean;
 }): Autosave<F, P> {
-  const { save, onState } = options;
+  const { save, onState, same = (_, a, b) => sameAnswers(a, b) } = options;
   let slots = new Map<F, Slot<P>>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let running: Promise<void> | null = null;
@@ -89,8 +91,8 @@ export function createAutosave<F extends string, P extends { answers: Answers }>
     slot.told = told;
     onState(form, state, slot.reason);
   };
-  const waits = (s: Slot<P>) => s.dirty && !s.conflict && !(s.refused && sameAnswers(s.latest.answers, s.refused));
-  const waiting = () => [...slots].filter(([, s]) => waits(s));
+  const waits = (form: F, s: Slot<P>) => s.dirty && !s.conflict && !(s.refused && same(form, s.latest.answers, s.refused));
+  const waiting = () => [...slots].filter(([form, s]) => waits(form, s));
 
   // One save at a time, each form once: a form changed again while it was being sent waits for the next round.
   const round = async () => {
@@ -104,7 +106,7 @@ export function createAutosave<F extends string, P extends { answers: Answers }>
       const outcome = await save(form, sent).catch((): SaveOutcome => ({ state: "retry" }));
       if (slots.get(form) !== slot) continue; // reset while it was being sent
       if (outcome.state === "saved") {
-        Object.assign(slot, { baseline: sent.answers, unsure: false, refused: null, reason: undefined, dirty: !sameAnswers(slot.latest.answers, sent.answers) });
+        Object.assign(slot, { baseline: sent.answers, unsure: false, refused: null, reason: undefined, dirty: !same(form, slot.latest.answers, sent.answers) });
         tell(form, slot, slot.dirty ? "waiting" : "saved");
       } else if (outcome.state === "retry") {
         failed = true;
@@ -141,12 +143,12 @@ export function createAutosave<F extends string, P extends { answers: Answers }>
       slot.latest = payload;
       slots.set(form, slot);
       if (slot.conflict) return;
-      const dirty = slot.unsure || !sameAnswers(payload.answers, slot.baseline);
+      const dirty = slot.unsure || !same(form, payload.answers, slot.baseline);
       if (!dirty && !slot.dirty) return; // redrawn, not changed
       slot.dirty = dirty;
       // While a send runs, its end decides whether this change still has to go.
-      if (!running) tell(form, slot, !dirty ? null : waits(slot) ? "waiting" : "refused");
-      if (waits(slot)) {
+      if (!running) tell(form, slot, !dirty ? null : waits(form, slot) ? "waiting" : "refused");
+      if (waits(form, slot)) {
         since ??= Date.now();
         arm(Math.min(AUTOSAVE_DELAY_MS, since + AUTOSAVE_MAX_WAIT_MS - Date.now()));
       } else if (!waiting().length) disarm();
@@ -163,7 +165,7 @@ export function createAutosave<F extends string, P extends { answers: Answers }>
     },
     holds: (form, answers) => {
       const slot = slots.get(form);
-      return !!slot && !slot.conflict && !slot.unsure && sameAnswers(answers, slot.baseline);
+      return !!slot && !slot.conflict && !slot.unsure && same(form, answers, slot.baseline);
     },
     latest: (form) => slots.get(form)?.latest ?? null,
     forget: (form) => {

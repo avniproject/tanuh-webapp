@@ -140,6 +140,28 @@ describe("a form in progress", () => {
     expect(copy("assessment")).toBeNull();
   });
 
+  // One that was left behind made signing out warn of a form that was in Avni.
+  it("leaves none either when the form is submitted after that", async () => {
+    const { saves, copy, type, view } = open(fakeAvni([draftOf({ "PS Height cm": 158 })]));
+    type("assessment", height(160));
+    type("assessment", height(158));
+    expect(await saves.submit("assessment", view("assessment"))).toMatchObject({ ok: true });
+    expect(copy("assessment")).toBeNull();
+  });
+
+  // It is an id here and a name in Avni. The update said nothing, and a colleague with the form open was refused over it.
+  it("sends nothing when another hospital is picked and then the saved one again", async () => {
+    const avni = fakeAvni([draftOf({ "PS Institution": { "Mammography Centre": HOSPITAL.name } })]);
+    const area = [HOSPITAL, SECOND_HOSPITAL];
+    const { copy, shown, type } = open(avni, memoryStorage(), asRead(avni, area), area);
+    const picked = (hospital: typeof HOSPITAL) => type("assessment", given("assessment", "PS Institution", hospital.uuid));
+    picked(SECOND_HOSPITAL);
+    expect(picked(HOSPITAL)).toEqual({ unsaved: false, kept: false });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(avni.patch).not.toHaveBeenCalled();
+    expect([copy("assessment"), last(shown.states)]).toEqual([null, "assessment:null"]);
+  });
+
   // Two windows of one user share a copy in this browser: the last change is in it.
   it("leaves the copy alone that another window of the same user has written since", async () => {
     const avni = fakeAvni([draftOf({ "PS Height cm": 158 })]);

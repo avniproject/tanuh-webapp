@@ -17,7 +17,7 @@ import { changedAnswers, deleteDraft, loadDraft, markSent, sameAnswers, saveDraf
 import type { Sent } from "./lostReply";
 import { bookReview, submitClinicianForm, wasSubmitted, type SubmitDeps, type SubmitResult } from "./submit";
 import { versionOf } from "./version";
-import { allInAvni, changedOn, openedView, registryOf, reviewUnbooked, savedView, viewOf, visitAnswers, withSaved, type WomanCase } from "./womanCase";
+import { allInAvni, changedBetween, changedOn, openedView, registryOf, reviewUnbooked, savedView, viewOf, visitAnswers, withSaved, type WomanCase } from "./womanCase";
 
 interface Options {
   storage: Storage;
@@ -175,6 +175,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
   const dropCopy = (of: WomanCase, form: ClinicianFormKey) => {
     const copy = loadDraft(storage, scope, of.screening.ID, form);
     if (copy && mine[form] && sameAnswers(copy.answers, mine[form])) deleteDraft(storage, scope, of.screening.ID, form);
+    delete mine[form];
   };
 
   /** This browser keeps a copy of a form for as long as it holds something Avni does not have. `sent`: these answers were just saved. */
@@ -306,7 +307,11 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     return { state: "saved" };
   };
 
-  const autosave = createAutosave<ClinicianFormKey, FormView>({ save, onState: show.state });
+  const autosave = createAutosave<ClinicianFormKey, FormView>({
+    save,
+    onState: show.state,
+    same: (form, a, b) => (woman ? !changedBetween(woman, form, a, b).length : sameAnswers(a, b)),
+  });
 
   const submit: CaseSaves["submit"] = async (form, view, leaving) => {
     const began = reading;
