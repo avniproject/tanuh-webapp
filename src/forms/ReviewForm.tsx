@@ -124,6 +124,10 @@ interface LoadedState {
   loadedAt: Date;
 }
 
+// How a submit ended. "unbooked": the review is saved, but not every visit after it is booked. Sign out names those
+// itself (followUps.ts).
+type Ended = "in" | "unbooked" | "failed";
+
 // The grey notice of a page the clinician cannot change.
 const READ_ONLY_ALERT_SX = {
   bgcolor: "grey.100",
@@ -429,8 +433,8 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
     }
   };
 
-  // Saves the review and books its follow-ups. Whether all of that went in; the page says what did not.
-  const send = async (): Promise<boolean> => {
+  // Saves the review and books its follow-ups. The page says what did not go in.
+  const send = async (): Promise<Ended> => {
     // tanuh-webapp#5: without a booked review the submit creates one. A program screening never gets here: its page
     // is either its booked review's or read-only.
     const review = loaded.review;
@@ -458,7 +462,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
           setSubmitError(
             "This review has already been completed by someone else. Go back and reopen it to see the recorded answers.",
           );
-          return false;
+          return "failed";
         }
         markers = decision.markers;
         encounterId =
@@ -474,7 +478,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
         const decision = decideCreate(existing, patientId, reviewsNow);
         if (decision.kind === "refuse") {
           setSubmitError("This case has already been reviewed.");
-          return false;
+          return "failed";
         }
         encounterId = decision.encounterId;
       }
@@ -571,23 +575,23 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
         if (outcome.problem) {
           setUnbooked(outcome.failed);
           setSubmitError(outcome.problem);
-          return false;
+          return "unbooked";
         }
       }
-      return true;
+      return "in";
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       setSubmitError(message);
-      return false;
+      return "failed";
     }
   };
 
   // Signing out reloads the page, so it waits for what is on its way: cut off, a High Risk patient has no referral visit.
-  const during = async (work: Promise<boolean>, next: boolean) => {
-    onItsWay(work);
+  const during = async (work: Promise<Ended>, next: boolean) => {
+    onItsWay(work.then((ended) => ended !== "failed"));
     setSubmitting(true);
     try {
-      if (await work) await leave(next);
+      if ((await work) === "in") await leave(next);
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -605,11 +609,11 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
   // After a saved review whose follow-ups failed. The message stays up while this runs.
   const bookFollowUpsAgain = async () => {
     if (!saved) return;
-    const book = async () => {
+    const book = async (): Promise<Ended> => {
       const outcome = await bookHighRiskFollowUps(saved, caseId, unbooked);
       setUnbooked(outcome.failed);
       setSubmitError(outcome.problem);
-      return !outcome.problem;
+      return outcome.problem ? "unbooked" : "in";
     };
     await during(book(), andNext);
   };

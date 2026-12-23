@@ -236,7 +236,7 @@ export function openCase(key: string, saver: Saver): { ready: Promise<void>; lea
 let errandsAsked = 0;
 /**
  * Something the user asked for outside the breast cases, an oral review with its follow-up visits say. Signing out waits
- * for it as it does for a submit there. `work` ends with whether all of it went in.
+ * for it as it does for a submit there. `work` ends with false when it did not go in.
  */
 export function onItsWay(work: Promise<boolean>): void {
   let errand: Promise<boolean> | null = null;

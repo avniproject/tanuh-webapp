@@ -21,7 +21,8 @@ const LAST = {
   going: { title: "Your last change is still being saved", text: "Give it a moment, then sign out again. Signing out now may stop it." },
   failed: { title: "Your last change may not be saved", text: "Go back and check the case, or sign out without it." },
 };
-const NOT_BOOKED = { title: "A follow-up visit is not booked", text: null };
+// Avni's answer to the booking may be all that is missing.
+const NOT_BOOKED = { title: "A follow-up visit may be missing", text: null };
 const words = { fontFamily: CR.font, fontSize: 14, color: CR.textSecondary };
 
 /** Asked on Sign out when this browser holds answers of the signed-in user that Avni does not have, or their last change has not gone in. */
@@ -33,8 +34,7 @@ export function SignOutDialog({ question, onSignOut, onClose }: { question: Sign
   // One form can be listed twice: with changes to send, and with answers a colleague's save kept out.
   const forms = new Set(asked?.left.map(({ path, title }) => `${path} ${title}`)).size;
   const going = asked?.last === "going";
-  // A booking that failed is the last change too, and is said in full.
-  const change = !going && asked?.visits.length ? NOT_BOOKED : asked?.last ? LAST[asked.last] : null;
+  const change = asked?.last ? LAST[asked.last] : asked?.visits.length ? NOT_BOOKED : null;
   return (
     <Dialog open={question !== null} onClose={onClose} aria-labelledby="signout-title" maxWidth="sm" fullWidth>
       <DialogTitle id="signout-title" sx={{ fontFamily: CR.font, fontWeight: 600 }}>
@@ -43,7 +43,7 @@ export function SignOutDialog({ question, onSignOut, onClose }: { question: Sign
       <DialogContent>
         {change?.text && <Typography sx={words}>{change.text}</Typography>}
         {asked?.visits.map((text) => (
-          <Typography key={text} sx={{ ...words, mt: going ? 1 : 0, mb: 1 }}>
+          <Typography key={text} sx={{ ...words, mt: change?.text ? 1 : 0, mb: 1 }}>
             {text}
           </Typography>
         ))}
