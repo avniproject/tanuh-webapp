@@ -38,8 +38,8 @@ export const withoutFile =
 export function uploadingNote(count: number): string | null {
   if (count <= 0) return null;
   return count === 1
-    ? "1 file is still uploading. Save, or leave this step, once it has finished; otherwise it is not kept."
-    : `${count} files are still uploading. Save, or leave this step, once they have finished; otherwise they are not kept.`;
+    ? "1 file is still uploading. Stay on this step until it has finished; otherwise it is not kept."
+    : `${count} files are still uploading. Stay on this step until they have finished; otherwise they are not kept.`;
 }
 
 /**

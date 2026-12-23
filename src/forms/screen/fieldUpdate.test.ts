@@ -31,8 +31,8 @@ describe("uploadingNote", () => {
   });
 
   it("asks the user to wait, and says what leaving now would cost", () => {
-    expect(uploadingNote(1)).toBe("1 file is still uploading. Save, or leave this step, once it has finished; otherwise it is not kept.");
-    expect(uploadingNote(3)).toBe("3 files are still uploading. Save, or leave this step, once they have finished; otherwise they are not kept.");
+    expect(uploadingNote(1)).toBe("1 file is still uploading. Stay on this step until it has finished; otherwise it is not kept.");
+    expect(uploadingNote(3)).toBe("3 files are still uploading. Stay on this step until they have finished; otherwise they are not kept.");
   });
 });
 
