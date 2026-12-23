@@ -1,7 +1,8 @@
 // Taking back what was entered on a form. Changes to a submitted form are only in this browser, so forgetting them there
-// is enough (caseSaves.ts). A draft is in Avni too, where a clinician's account may not delete a visit: its answers are
-// taken off, and its External ID says from then on that it is no case's form (breastList.ts, formVisitFor). The empty
-// visit stays on her record, marked as a draft, until somebody with that right deletes it.
+// is enough (caseSaves.ts), unless an update with them got no answer: that is looked for first. A draft is in Avni too,
+// where a clinician's account may not delete a visit: its answers are taken off, and its External ID says from then on
+// that it is no case's form (breastList.ts, formVisitFor). The empty visit stays on her record, marked as a draft, until
+// somebody with that right deletes it.
 import { format } from "date-fns";
 import type { EncounterApiResponse } from "@/api/types";
 import { SIGN_IN_ENDED, signInEnded } from "@/auth/signInEnded";
@@ -13,8 +14,8 @@ import type { SubmitDeps, SubmitInput } from "./submit";
 import { sameVersion } from "./version";
 
 export interface DiscardInput extends Pick<SubmitInput, "formKey" | "screening" | "screenings" | "me" | "unsure"> {
-  /** The draft in Avni as the page holds it; null when none is known of. */
-  draft: EncounterApiResponse | null;
+  /** The form in Avni as the page holds it; null when none is known of. */
+  saved: EncounterApiResponse | null;
 }
 
 /** `stale`: Avni holds something the page did not know of; the page should reload. */
@@ -28,8 +29,44 @@ function whyNot(err: unknown): string {
   return `The draft could not be discarded (error ${status}). Try again; if it fails again, report it.`;
 }
 
+const byWhom = (visit: EncounterApiResponse, me: string): string => {
+  const by = visit.audit?.["Last modified by"];
+  return by === me ? "under your own login" : `by ${by || "someone else"}`;
+};
+
+/**
+ * Whether the changes to a submitted form are only in this browser after an update that got no answer, so that they may
+ * be forgotten there. If not, the page has to say so, and show what is saved.
+ */
+export async function discardChanges(
+  { formKey, screening, screenings, saved, me, unsure }: DiscardInput,
+  { visitsNow }: Pick<SubmitDeps, "visitsNow">,
+): Promise<DiscardResult> {
+  let now: EncounterApiResponse | null;
+  try {
+    now = formVisitFor(screening, await visitsNow(formKey), screenings);
+  } catch (err) {
+    return {
+      ok: false,
+      message: signInEnded(err)
+        ? SIGN_IN_ENDED
+        : "Your changes were not discarded: your update may have been saved, and Avni could not be asked. Check your connection, then try again.",
+    };
+  }
+  if (sameVersion(now, saved)) return { ok: true };
+  if (now && unsure && sameObservations(now.observations ?? {}, unsure.observations)) {
+    return {
+      ok: false,
+      stale: true,
+      message: "Your update had been saved after all, so your changes are in Avni. The page now shows what is saved: to take an answer back, correct it and press Update.",
+    };
+  }
+  const how = now ? `saved ${byWhom(now, me)} after you opened this page, and your update may be in it` : "deleted after you opened this page";
+  return { ok: false, stale: true, message: `This form was ${how}. The page now shows what is saved.` };
+}
+
 export async function discardDraft(
-  { formKey, screening, screenings, draft, me, unsure }: DiscardInput,
+  { formKey, screening, screenings, saved, me, unsure }: DiscardInput,
   { patch, visitsNow }: Pick<SubmitDeps, "patch" | "visitsNow">,
 ): Promise<DiscardResult> {
   const now = async () => formVisitFor(screening, await visitsNow(formKey), screenings);
@@ -38,10 +75,9 @@ export async function discardDraft(
     if (!current) return { ok: true };
     const answers = current.observations ?? {};
     const submitted = savedStatus(current, FORM_STATUS_OBS[formKey]) === "submitted";
-    const known = sameVersion(current, draft) || (!!unsure && sameObservations(answers, unsure.observations));
+    const known = sameVersion(current, saved) || (!!unsure && sameObservations(answers, unsure.observations));
     if (submitted || !known) {
-      const by = current.audit?.["Last modified by"];
-      const how = `${submitted ? "submitted" : "saved"} ${by === me ? "under your own login" : `by ${by || "someone else"}`}`;
+      const how = `${submitted ? "submitted" : "saved"} ${byWhom(current, me)}`;
       return { ok: false, stale: true, message: `This form was ${how} after you opened this page, so the draft was not discarded. The page now shows what is saved.` };
     }
     const appsOwn: string[] = [ENCOUNTER_ID_CONCEPT.name, FORM_STATUS_OBS[formKey]];

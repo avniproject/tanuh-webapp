@@ -4,7 +4,7 @@ import { SIGN_IN_ENDED, SignInEnded } from "@/auth/signInEnded";
 import { answered, fakeAvni, lostReply } from "./__fixtures__/fakeAvni";
 import { made } from "./__fixtures__/womanCase";
 import { formVisitFor } from "./breastList";
-import { discardDraft, discardQuestion } from "./discard";
+import { discardChanges, discardDraft, discardQuestion } from "./discard";
 
 const screening = made("screening", "s", "2026-12-01T05:00:00.000Z", { "PS Refer for breast care": "Yes" });
 const on = "2026-12-02T05:00:00.000Z";
@@ -14,7 +14,7 @@ const draft = (more: Partial<EncounterApiResponse> = {}): EncounterApiResponse =
   ...more,
 });
 const discard = (avni: ReturnType<typeof fakeAvni>, opened: EncounterApiResponse | null = draft(), more = {}) =>
-  discardDraft({ formKey: "imaging", screening, screenings: [screening], draft: opened, me: "dr.one", ...more }, avni);
+  discardDraft({ formKey: "imaging", screening, screenings: [screening], saved: opened, me: "dr.one", ...more }, avni);
 const found = (avni: ReturnType<typeof fakeAvni>) => formVisitFor(screening, avni.held, [screening]);
 
 describe("discarding a draft that is in Avni", () => {
@@ -83,6 +83,48 @@ describe("discarding a draft that is in Avni", () => {
     expect(await saying(answered(403))).toBe("Your account is not allowed to change this form, so the draft was not discarded.");
     expect(await saying(answered(500))).toBe("The draft could not be discarded (error 500). Try again; if it fails again, report it.");
     expect(await saying(new SignInEnded())).toBe(SIGN_IN_ENDED);
+  });
+});
+
+// 23 Dec 2026: the page said the changes were discarded while Avni held them, or got them a moment later.
+describe("discarding changes to a submitted form after an update that got no answer", () => {
+  const submitted = (more: Record<string, unknown> = {}, audit = {}) =>
+    draft({ observations: { "PS Imaging form status": "Submitted", "PS Breast density": "B", ...more }, audit: { "Last modified at": "2026-12-22T08:00:00.000Z", "Last modified by": "dr.one", ...audit } });
+  const update = { answers: {}, observations: submitted({ "PS Breast density": "C" }).observations! };
+  const later = { "Last modified at": "2026-12-22T09:00:00.000Z" };
+  const undo = (avni: ReturnType<typeof fakeAvni>) => discardChanges({ formKey: "imaging", screening, screenings: [screening], saved: submitted(), me: "dr.one", unsure: update }, avni);
+
+  it("goes ahead when the update is not in Avni", async () => {
+    expect(await undo(fakeAvni([submitted()]))).toEqual({ ok: true });
+  });
+
+  it("says when it had gone in after all", async () => {
+    expect(await undo(fakeAvni([submitted({ "PS Breast density": "C" }, later)]))).toEqual({
+      ok: false,
+      stale: true,
+      message: "Your update had been saved after all, so your changes are in Avni. The page now shows what is saved: to take an answer back, correct it and press Update.",
+    });
+  });
+
+  it("says when somebody has saved the form since, or deleted it", async () => {
+    expect(await undo(fakeAvni([submitted({ "PS Breast density": "D" }, { ...later, "Last modified by": "dr.two" })]))).toEqual({
+      ok: false,
+      stale: true,
+      message: "This form was saved by dr.two after you opened this page, and your update may be in it. The page now shows what is saved.",
+    });
+    expect(await undo(fakeAvni([submitted({ "PS Breast density": "D" }, later)]))).toMatchObject({ message: expect.stringContaining("was saved under your own login after") });
+    expect(await undo(fakeAvni())).toMatchObject({ ok: false, stale: true, message: "This form was deleted after you opened this page. The page now shows what is saved." });
+  });
+
+  it("keeps them while Avni cannot be asked", async () => {
+    const offline = fakeAvni([submitted()]);
+    offline.visitsNow.mockRejectedValueOnce(lostReply());
+    expect(await undo(offline)).toEqual({
+      ok: false,
+      message: "Your changes were not discarded: your update may have been saved, and Avni could not be asked. Check your connection, then try again.",
+    });
+    offline.visitsNow.mockRejectedValueOnce(new SignInEnded());
+    expect(await undo(offline)).toEqual({ ok: false, message: SIGN_IN_ENDED });
   });
 });
 

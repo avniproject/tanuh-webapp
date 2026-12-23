@@ -12,7 +12,7 @@ import { createAutosave, type AutosaveState, type SaveOutcome, type Saver } from
 import { CLINICIAN_FORM_KEYS, type ClinicianFormKey } from "./breastConcepts";
 import { caseIdOf } from "./breastList";
 import { takeUpCopies } from "./copies";
-import { discardDraft, type DiscardResult } from "./discard";
+import { discardChanges, discardDraft, type DiscardResult } from "./discard";
 import { changedAnswers, deleteDraft, loadDraft, markSent, sameAnswers, saveDraft, settleSent, type About, type DraftScope } from "./drafts";
 import type { Sent } from "./lostReply";
 import { bookReview, submitClinicianForm, wasSubmitted, type SubmitDeps, type SubmitResult } from "./submit";
@@ -295,19 +295,28 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     await autosave.pause();
     if (!woman || reading !== began) return null;
     const { screening, visits, submitted, subject } = woman;
-    if (!isSubmitted(woman, form) && (submitted[form] || unsure[form])) {
-      const result = await discardDraft(
-        { formKey: form, screening, screenings: visits.screening, draft: submitted[form], me, unsure: unsure[form] },
+    const changesOnly = isSubmitted(woman, form);
+    let result: DiscardResult = { ok: true };
+    if (unsure[form] || (!changesOnly && submitted[form])) {
+      result = await (changesOnly ? discardChanges : discardDraft)(
+        { formKey: form, screening, screenings: visits.screening, saved: submitted[form], me, unsure: unsure[form] },
         { patch: api.patch, visitsNow: (of) => api.visitsOf(subject.ID, of) },
       );
-      if (!result.ok) {
-        autosave.resume();
-        return result;
-      }
-      api.invalidate();
+      if (result.ok || result.stale) api.invalidate();
     }
-    deleteDraft(storage, scope, screening.ID, form);
-    return { ok: true };
+    // Changes to a submitted form go also when their update, or a colleague's, turns out to be in: the form as it is saved is what was asked for.
+    if (result.ok || (changesOnly && result.stale)) deleteDraft(storage, scope, screening.ID, form);
+    if (!result.ok) {
+      autosave.resume();
+      return result;
+    }
+    // A colleague had discarded it too, and its answers were set aside when a save was refused: only what was listed before stays.
+    if (form in clashed) {
+      const listed = asides[form];
+      if (listed) saveAside(storage, scope, screening.ID, form, listed);
+      else dropAside(storage, scope, screening.ID, form);
+    }
+    return result;
   };
 
   const book: CaseSaves["bookReview"] = async () => {

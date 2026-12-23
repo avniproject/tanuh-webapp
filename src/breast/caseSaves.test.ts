@@ -715,6 +715,73 @@ describe("discarding", () => {
     expect([avni.create.mock.calls.length, avni.patch.mock.calls.length, avni.visitsNow.mock.calls.length]).toEqual([0, 0, 0]);
   });
 
+  describe("changes to a submitted form after an update that got no answer", () => {
+    const updated = async () => {
+      const avni = fakeAvni([draftOf({ "PS Assessment form status": "Submitted", "PS Height cm": 158 })]);
+      const page = open(avni);
+      page.type("assessment", height(170));
+      return { avni, ...page };
+    };
+
+    it("looks for it in Avni, and shows it when it had gone in", async () => {
+      const { avni, saves, shown, line, copy, type, view, loseNext, reread, invalidate } = await updated();
+      loseNext();
+      expect(await saves.submit("assessment", view("assessment"))).toMatchObject({ ok: false, unsure: true });
+      type("assessment", weight(60));
+      line.down = false;
+      invalidate.mockClear();
+      expect(await saves.discard("assessment")).toMatchObject({ ok: false, stale: true, message: expect.stringContaining("had been saved after all") });
+      expect(invalidate).toHaveBeenCalled();
+      expect(avni.held[0].observations).toMatchObject({ "PS Height cm": 170 });
+      reread();
+      expect([copy("assessment"), shown.asides]).toEqual([null, {}]);
+    });
+
+    it("keeps them while Avni cannot be asked", async () => {
+      const { saves, copy, view, loseNext } = await updated();
+      loseNext();
+      await saves.submit("assessment", view("assessment"));
+      expect(await saves.discard("assessment")).toEqual({ ok: false, message: expect.stringContaining("Avni could not be asked") });
+      expect(copy("assessment")).toMatchObject({ answers: height(170), sent: expect.anything() });
+    });
+
+    it("forgets them when it had not gone in", async () => {
+      const { avni, saves, copy, view } = await updated();
+      avni.patch.mockRejectedValueOnce(lostReply());
+      expect(await saves.submit("assessment", view("assessment"))).toMatchObject({ ok: false, unsure: true });
+      expect(await saves.discard("assessment")).toEqual({ ok: true });
+      expect(copy("assessment")).toBeNull();
+    });
+  });
+
+  // 23 Dec 2026: the answers had been set aside when the save was refused, and were listed as not saved after the discard.
+  it("a draft that a colleague had discarded leaves nothing set aside but what was listed before", async () => {
+    const avni = fakeAvni([draftOf({ "PS Height cm": 158, "PS Weight kg": 60 })]);
+    const { saves, shown, storage, type, reread } = open(avni);
+    const gone = { ...draftOf({}), "External ID": "discarded-a" };
+    avni.held[0] = gone;
+    type("assessment", height(160));
+    await saves.flush();
+    expect(last(shown.states)).toMatch(/^assessment:conflict/);
+    expect(await saves.discard("assessment")).toEqual({ ok: true });
+    reread();
+    expect([shown.asides, loadAside(storage, scope, "s", "assessment")]).toEqual([{}, null]);
+
+    avni.held.push(draftOf({ "PS Height cm": 170 }));
+    reread();
+    type("assessment", weight(70));
+    avni.held[1] = { ...draftOf({ "PS Height cm": 171 }), audit: { "Last modified at": "2026-12-22T11:00:00.000Z", "Last modified by": "dr.two" } };
+    await saves.flush();
+    reread();
+    expect(shown.asides.assessment?.answers).toEqual(weight(70));
+    avni.held[1] = gone;
+    type("assessment", height(172));
+    await saves.flush();
+    expect(await saves.discard("assessment")).toEqual({ ok: true });
+    reread();
+    expect(shown.asides.assessment?.answers).toEqual(weight(70));
+  });
+
   it("a draft waits for the save on its way, empties it in Avni, and the next answers start a form of their own", async () => {
     const avni = fakeAvni();
     const land = landing(avni);
