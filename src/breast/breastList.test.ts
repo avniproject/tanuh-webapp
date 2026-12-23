@@ -56,9 +56,10 @@ const referred = (extra: Record<string, unknown> = {}) => ({
 });
 const screening = (subject: string, daysAgo: number | null, obs: Record<string, unknown> = referred()) =>
   visit("Breast Cancer Screening", subject, daysAgo, obs);
-/** Copies of forms kept in this browser: each mark with the saved version it was begun from, or null for a form never saved. */
-const copies = (marks: Record<string, string | null>): Map<string, Draft> =>
-  new Map(Object.entries(marks).map(([mark, basedOn]) => [mark, { answers: { a: 1 }, savedAt: "2026-11-23T00:00:00.000Z", basedOn }]));
+const NOW = Date.UTC(2026, 10, 23);
+/** Copies of forms kept in this browser: each mark with the saved version it was begun from, or null for a form never saved. Last changed that many `minutes` ago. */
+const copies = (marks: Record<string, string | null>, minutes = 0): Map<string, Draft> =>
+  new Map(Object.entries(marks).map(([mark, basedOn]) => [mark, { answers: { a: 1 }, savedAt: new Date(NOW - minutes * 60_000).toISOString(), basedOn }]));
 const none = copies({});
 const build = (
   s: EncounterApiResponse[],
@@ -67,7 +68,7 @@ const build = (
   drafts = none,
   imaging: EncounterApiResponse[] = [],
   asides?: ReadonlySet<string>,
-) => buildBreastCases(s, r, c, drafts, imaging, asides);
+) => buildBreastCases(s, r, c, drafts, imaging, asides, NOW);
 
 describe("buildBreastCases", () => {
   it("lists a referred woman with her id, age, risk and both forms not started", () => {
@@ -206,6 +207,17 @@ describe("buildBreastCases", () => {
       const cases = build([s], [], [], copies({ [`${s.ID}|assessment`]: "t1" }));
       expect([cases[0].assessment, cases[0].unsent]).toEqual(["not_started", ["assessment"]]);
     });
+  });
+
+  // Found in a test on 23 Dec 2026: answers typed while the line was down were only in this browser from then on, since the
+  // case had been opened once more before it came back. The list showed the draft as ever.
+  it("marks the changes to a draft, too, once they have waited in this browser for longer than an automatic save takes", () => {
+    const s = screening("w1", 10);
+    const draft = visit("Breast Cancer Risk Assessment", "w1", 2, { "PS Assessment form status": "Draft" }, { audit: { "Last modified at": "t1" } });
+    const unsent = (saved: EncounterApiResponse[], marks: Record<string, string | null>, minutes: number) => build([s], saved, [], copies(marks, minutes))[0].unsent;
+    expect([1, 3].map((minutes) => unsent([draft], { [`${s.ID}|assessment`]: "t1" }, minutes))).toEqual([[], ["assessment"]]);
+    expect([1, 3].map((minutes) => unsent([], { [`${s.ID}|imaging`]: null }, minutes))).toEqual([[], ["imaging"]]);
+    expect(unsent([], { [`${s.ID}|clinician`]: null }, 3)).toEqual([]); // it goes to Avni only when it is submitted
   });
 
   it("names the reason: a symptom first, then the model, else the field worker's decision", () => {
