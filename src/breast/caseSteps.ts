@@ -228,7 +228,7 @@ export function formWarning({ form, status, auto, changed }: Saving): string | n
   if (auto?.state === "conflict") {
     // The reason says who saved it, that it was her own other window, or that it was discarded (submit.ts).
     const why = `${auto.reason ?? "This form was changed"} while you were working on it, so your answers are no longer being saved`;
-    return changed?.kept === false
+    return changed?.unsaved && !changed.kept
       ? `${why}, and this browser could not keep them. Note what you need before you open the form again.`
       : `${why}. Open the form again: your answers are then listed above it.`;
   }

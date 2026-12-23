@@ -390,6 +390,8 @@ describe("what a form warns of", () => {
     expect(conflict("This form was saved by dr.two", { unsaved: true, kept: false })).toBe(
       "This form was saved by dr.two while you were working on it, so your answers are no longer being saved, and this browser could not keep them. Note what you need before you open the form again.",
     );
+    // An answer set back to what is saved leaves nothing to keep: no reason to say that this browser could not.
+    expect(conflict("This form was saved by dr.two", { unsaved: false, kept: false })).toBe(`This form was saved by dr.two while you were working on it, so your answers are no longer being saved. ${again}`);
     // It said "Someone else saved this form" here as well, and she would look for a colleague who did nothing.
     expect(conflict("This form was saved under your own login, in another window or on another computer,")).toBe(
       `This form was saved under your own login, in another window or on another computer, while you were working on it, so your answers are no longer being saved. ${again}`,
