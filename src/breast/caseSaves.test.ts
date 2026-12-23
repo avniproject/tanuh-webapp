@@ -628,7 +628,7 @@ describe("answers that somebody else's save kept out of Avni", () => {
   // were kept out a second time while the page said they were back.
   it("are put back on the form as a colleague has saved it by then", async () => {
     const { avni, saves, shown, copy, type, reread } = await clash();
-    avni.held[0] = byOther({ "PS Height cm": 172, "PS Weight kg": 82 }, "2026-12-22T11:00:00.000Z");
+    avni.held[0] = byOther({ "PS Height cm": 172, "PS Weight kg": 80 }, "2026-12-22T11:00:00.000Z");
     expect(reread("assessment")).toMatchObject({ back: 1, left: 0 });
     expect(shown.asides).toEqual({});
     expect(copy("assessment")).toMatchObject({ answers: { ...height(172), ...weight(60) }, basedOn: versionOf(avni.held[0]) });
@@ -637,9 +637,41 @@ describe("answers that somebody else's save kept out of Avni", () => {
     expect(avni.held[0].observations).toMatchObject({ "PS Height cm": 172, "PS Weight kg": 60 });
   });
 
+  // Found in a test on 23 Dec 2026: a colleague had answered the question once more while the list stood there. That
+  // answer, the graver one, was replaced by one given before it, and nobody was told that it had been there.
+  it("wait for the user to see it when a colleague has answered the same question again since they were listed", async () => {
+    const { avni, saves, shown, storage, copy, type, reread } = await clash({ "PS Height cm": 170, "PS Weight kg": 80 }, { ...weight(60), ...waist(85) });
+    avni.held[0] = byOther({ "PS Height cm": 170, "PS Weight kg": 82 }, "2026-12-22T11:00:00.000Z");
+    expect(reread("assessment")).toEqual({ form: "assessment", update: false, back: 1, left: 0, newer: 0, since: 1 });
+    expect(shown.asides.assessment?.answers).toEqual(weight(60));
+    expect(waiting(storage)).toEqual(shown.asides.assessment);
+    expect(copy("assessment")?.answers).toMatchObject({ ...height(170), ...weight(82), ...waist(85) });
+    expect(reread("assessment")).toEqual({ form: "assessment", update: false, back: 1, left: 0, newer: 0 }); // seen by now
+    expect([shown.asides, waiting(storage)]).toEqual([{}, null]);
+    type("assessment", {});
+    await saves.flush();
+    expect(avni.held[0].observations).toMatchObject({ "PS Weight kg": 60, "PS Waist circumference cm": 85 });
+  });
+
+  it("wait as well when they were typed under the list, over what a colleague has answered by then", async () => {
+    const { avni, shown, copy, type, reread } = await clash();
+    type("assessment", waist(85));
+    avni.held[0] = byOther({ "PS Height cm": 170, "PS Weight kg": 80, "PS Waist circumference cm": 95 }, "2026-12-22T11:00:00.000Z");
+    expect(reread("assessment")).toMatchObject({ back: 1, left: 0, since: 1 });
+    expect(shown.asides.assessment?.answers).toEqual(waist(85));
+    expect(copy("assessment")?.answers).toMatchObject({ ...weight(60), ...waist(95) });
+  });
+
+  it("go back at once where a colleague has only taken the answer off since, as nothing is replaced then", async () => {
+    const { avni, shown, reread } = await clash();
+    avni.held[0] = byOther({ "PS Height cm": 170 }, "2026-12-22T11:00:00.000Z");
+    expect(reread("assessment")).toEqual({ form: "assessment", update: false, back: 1, left: 0, newer: 0 });
+    expect(shown.asides).toEqual({});
+  });
+
   it("are put back together with those a second save by a colleague has kept out since they were listed", async () => {
     const { avni, saves, shown, copy, type, reread } = await clash();
-    avni.held[0] = byOther({ "PS Height cm": 172, "PS Weight kg": 82 }, "2026-12-22T11:00:00.000Z");
+    avni.held[0] = byOther({ "PS Height cm": 170, "PS Weight kg": 80, "PS Waist circumference cm": 95 }, "2026-12-22T11:00:00.000Z");
     type("assessment", height(150));
     await saves.flush();
     expect(last(shown.states)).toMatch(/^assessment:conflict/);

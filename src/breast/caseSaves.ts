@@ -111,8 +111,11 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
    * last set aside. Nothing more goes there from here.
    */
   let clashed: Partial<Record<ClinicianFormKey, { instead: EncounterApiResponse | null; last?: Answers }>> = {};
-  /** What is to go back into a form once the case has been read. With the answers, as a full storage may not hold them. */
-  let toPutBack: { form: ClinicianFormKey; aside: Aside } | null = null;
+  /**
+   * What is to go back into a form once the case has been read. With the answers, as a full storage may not hold them, and
+   * the case as the page showed it beside them.
+   */
+  let toPutBack: { form: ClinicianFormKey; aside: Aside; seen: WomanCase } | null = null;
   // Counts the readings of the case, by this page and one that takes it over. A save begun on an earlier one says nothing of the case as it was read since.
   let reading = 0;
   let forgotten = false;
@@ -211,16 +214,16 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
   };
 
   /** Makes what is listed of a form changes to it, as far as the form asks for those answers now and has no newer ones. */
-  const putBackInto = (of: WomanCase, form: ClinicianFormKey): PutBack => {
+  const putBackInto = (of: WomanCase, { form, seen }: { form: ClinicianFormKey; seen: WomanCase }): PutBack => {
     const update = isSubmitted(of, form);
     const aside = asides[form];
     if (!aside) return { form, update, back: 0, left: 0, newer: 0 };
     const copy = loadDraft(storage, scope, of.screening.ID, form);
-    const { answers, back, left, newer, reading } = withAside(of, form, copy?.answers ?? openedView(of, form).kept, aside, copy?.changed);
+    const { answers, back, left, since, newer, reading } = withAside(of, form, copy?.answers ?? openedView(of, form).kept, aside, copy?.changed, seen);
     if (back.length && !keep(of, form, viewOf(of, form, answers), false).kept) return { form, update, back: 0, left: 0, newer: 0, refused: true };
-    relist(of, form, onlyRows(aside, [...left, ...reading]));
+    relist(of, form, onlyRows(aside, [...left, ...since, ...reading]));
     const others = reading.length ? { anew: aside.anew } : (aside.rest || aside.mixed) && { whole: true as const };
-    return { form, update, back: back.length, left: left.length, newer: newer.length, ...others };
+    return { form, update, back: back.length, left: left.length, newer: newer.length, ...(since.length > 0 && { since: since.length }), ...others };
   };
 
   const send = async (from: WomanCase, form: ClinicianFormKey, view: FormView, mode: "draft" | "submit", leaving?: "remove" | "keep") => {
@@ -391,7 +394,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
       found = new Set(CLINICIAN_FORM_KEYS.filter((form) => unsure[form]));
       if (toPutBack) asides = { [toPutBack.form]: toPutBack.aside, ...asides };
       settleAsides(read, began);
-      const became = toPutBack && putBackInto(read, toPutBack.form);
+      const became = toPutBack && putBackInto(read, toPutBack);
       toPutBack = null;
       mine = {};
       for (const form of CLINICIAN_FORM_KEYS) mine[form] = loadDraft(storage, scope, read.screening.ID, form)?.answers;
@@ -401,7 +404,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     },
     closed: (putBack) => {
       const aside = putBack && asides[putBack];
-      toPutBack = aside ? { form: putBack, aside } : null;
+      toPutBack = aside && woman ? { form: putBack, aside, seen: woman } : null;
       woman = null;
       clashed = {};
       reading++;

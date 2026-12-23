@@ -336,6 +336,21 @@ describe("putting them back into the form", () => {
     expect(withAside(woman, "imaging", { ...mammogram, ...birads4 }, { answers: birads4, savedAt: at } as Aside, Object.keys(birads4))).toMatchObject({ back: [{}], newer: [] });
   });
 
+  // Found in a test on 23 Dec 2026: BI-RADS 3 went over a BI-RADS 5 saved while the list still showed 4 as saved now.
+  it("leaves out an answer in whose place another one was saved since the page showed them, but not a file", () => {
+    const file = "PS Left CC mammogram DICOM";
+    const now = { "PS Imaging performed": "Mammogram", "PS Biopsy status": "Not advised", [file]: ["https://s3/a.dcm"] };
+    const seen = saved({ ...now, "PS Mammogram BI-RADS": "BI-RADS 2", [file]: undefined });
+    const woman = saved({ ...now, "PS Mammogram BI-RADS": "BI-RADS 5" });
+    const theirs = { ...mammogram, ...coded("imaging", "PS Mammogram BI-RADS", "BI-RADS 5"), ...coded("imaging", "PS Biopsy status", "Not advised"), ...given("imaging", file, ["https://s3/a.dcm"]) };
+    const aside = { answers: { ...birads4, [uuid("PS Biopsy status")]: null, [uuid(file)]: ["https://s3/b.dcm"] }, savedAt: at } as Aside;
+    const { answers, back, since } = withAside(woman, "imaging", theirs, aside, [], seen);
+    expect(answers).toEqual({ ...theirs, [uuid("PS Biopsy status")]: undefined, [uuid(file)]: ["https://s3/a.dcm", "https://s3/b.dcm"] });
+    expect(back.map((row) => row.element.concept.name).sort()).toEqual(["PS Biopsy status", file].sort());
+    expect(since).toMatchObject([{ mine: "BI-RADS 4", saved: "BI-RADS 5" }]);
+    expect(withAside(woman, "imaging", theirs, aside, [], woman).since).toEqual([]);
+  });
+
   it("fills in what else was on a discarded form where nothing has been entered since", () => {
     const birads2 = coded("imaging", "PS Mammogram BI-RADS", "BI-RADS 2");
     const { answers, back, newer } = withAside(womanWith({}), "imaging", { ...mammogram, ...birads2 }, { answers: {}, rest: { ...birads4, ...density }, savedAt: at } as Aside);
@@ -367,6 +382,16 @@ describe("putting them back into the form", () => {
     expect(said(1, 0, { newer: 1 }).text).toBe("Your answers are back in Imaging & reports. Where you had answered again since, the newer answer stays. Check them, then submit it.");
     expect(said(0, 0, { newer: 2 })).toEqual({ tone: "success", text: "You have answered these again since, so your newer answers stay in Imaging & reports." });
     expect(said(2, 0, { whole: true }).text).toBe("The answers are back in Imaging & reports. Check them, then submit it.");
+  });
+
+  it("is said to have waited where another answer was saved since the list came up", () => {
+    const said = (back: number, more: Partial<PutBack>) => putBackNote({ form: "clinician", update: true, back, left: 0, newer: 0, ...more });
+    const one = "Somebody has saved another answer to one question since the list came up, so that one stays listed above. Look at what is saved there now, then put yours back if it still holds.";
+    expect(said(0, { since: 1 })).toEqual({ tone: "warning", text: `Nothing was put back in Clinician review yet. ${one}` });
+    expect(said(2, { since: 1 })).toEqual({ tone: "warning", text: `Your answers are back in Clinician review. Check them, then press Update. ${one}` });
+    expect(said(1, { since: 2 }).text).toContain("another answer to 2 questions since the list came up, so those stay listed above. Look at what is saved there now, then put yours back if they still hold.");
+    const reading = "What else was on the old form was not put back, because dr.two has begun this one again: it stays listed above, for reading only.";
+    expect(said(0, { since: 1, anew: "dr.two" })).toEqual({ tone: "warning", text: `Nothing was put back in Clinician review yet. ${one} ${reading}` });
   });
 
   // 23 Dec 2026: one of thirty listed answers went back, as a colleague had begun the form again in the meantime, and the

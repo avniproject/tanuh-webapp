@@ -92,8 +92,9 @@ const takes =
  * A form's answers with those set aside put back. A file joins the ones there now; any other answer takes the place of the
  * one there now, unless that was given since (`newer`): `changed` are the questions the user has changed on this version
  * of the form. `left`: those that did not go back, as the form does not ask for them now or does not offer that choice.
- * In the form they would show nowhere, and the next save would take them off, with what is there now. `reading`: those
- * that are only there to be read.
+ * In the form they would show nowhere, and the next save would take them off, with what is there now. `since`: those that
+ * wait, as another answer to them was saved after the page had shown the case as `seen`: the user looks at that one
+ * first. `reading`: those that are only there to be read.
  */
 export function withAside(
   woman: WomanCase,
@@ -101,16 +102,20 @@ export function withAside(
   now: Answers,
   aside: Aside,
   changed: string[] = [],
-): { answers: Answers; back: AsideRow[]; left: AsideRow[]; newer: AsideRow[]; reading: AsideRow[] } {
+  seen: WomanCase = woman,
+): { answers: Answers; back: AsideRow[]; left: AsideRow[]; since: AsideRow[]; newer: AsideRow[]; reading: AsideRow[] } {
   const givenSince = ({ element, mine }: AsideRow): boolean => {
     const { uuid } = element.concept;
     if (isFile(element) || inWords(woman, form, element, now[uuid]) === mine) return false;
     return uuid in aside.answers ? changed.includes(uuid) : !isBlank(now[uuid]);
   };
+  const shown = openedView(seen, form).kept;
+  const savedSince = ({ element, saved }: AsideRow): boolean => !isFile(element) && !!saved && saved !== inWords(seen, form, element, shown[element.concept.uuid]);
   const all = asideRows(woman, form, aside);
   const [reading, rows] = [all.filter((row) => row.reading), all.filter((row) => !row.reading)];
   const newer = rows.filter(givenSince);
-  const older = rows.filter((row) => !newer.includes(row));
+  const since = rows.filter((row) => !newer.includes(row) && savedSince(row));
+  const older = rows.filter((row) => !newer.includes(row) && !since.includes(row));
   const put = (some: AsideRow[]): Answers => {
     const next = { ...now };
     for (const { element, value } of some) {
@@ -121,7 +126,7 @@ export function withAside(
   };
   const taken = takes(viewOf(woman, form, put(older)).statuses);
   const [back, left] = [older.filter(taken), older.filter((row) => !taken(row))];
-  return { answers: put(back), back, left, newer, reading };
+  return { answers: put(back), back, left, since, newer, reading };
 }
 
 /** What became of answers that were to go back into a form. */
@@ -133,6 +138,8 @@ export interface PutBack {
   back: number;
   /** How many stay set aside, because the form does not ask for them now or does not offer that choice. */
   left: number;
+  /** How many stay set aside, because another answer to them was saved after the page had listed them. */
+  since?: number;
   /** How many the user has answered again since: the newer answer stays, and the older one is not listed any more. */
   newer: number;
   /** They are not all the user's: what else was on a discarded form is among them, or a colleague's (asideStore.ts, Aside.mixed). */
@@ -144,18 +151,24 @@ export interface PutBack {
 }
 
 /** What the page says of it, under the ones that stay listed. */
-export function putBackNote({ anew, ...became }: PutBack): { text: string; tone: "success" | "warning" } {
+export function putBackNote({ anew, since, ...became }: PutBack): { text: string; tone: "success" | "warning" } {
   const { title } = CLINICIAN_FORMS[became.form];
-  if (anew === undefined) return ownPutBack(became, "Your answers");
+  const none = !became.back && !became.left && !became.newer;
+  if (!since && anew === undefined) return ownPutBack(became, "Your answers");
   const who = anew || "someone else";
-  if (!became.back && !became.left && !became.newer) {
+  if (!since && none) {
     return { tone: "warning", text: `Nothing was put back in ${title}, because ${who} has begun it again. What was on the old form stays listed above, for reading only.` };
   }
-  const stays = `What else was on the old form was not put back, because ${who} has begun this one again: it stays listed above, for reading only.`;
-  return { tone: "warning", text: `${ownPutBack(became, "Your last answers").text} ${stays}` };
+  const said = [since && none ? `Nothing was put back in ${title} yet.` : ownPutBack(became, anew === undefined ? "Your answers" : "Your last answers").text];
+  if (since) {
+    const [questions, stay, hold] = since === 1 ? ["one question", "that one stays", "it still holds"] : [`${since} questions`, "those stay", "they still hold"];
+    said.push(`Somebody has saved another answer to ${questions} since the list came up, so ${stay} listed above.`, `Look at what is saved there now, then put yours back if ${hold}.`);
+  }
+  if (anew !== undefined) said.push(`What else was on the old form was not put back, because ${who} has begun this one again: it stays listed above, for reading only.`);
+  return { tone: "warning", text: said.join(" ") };
 }
 
-function ownPutBack({ form, update, back, left, newer, whole, refused }: Omit<PutBack, "anew">, yours: string): { text: string; tone: "success" | "warning" } {
+function ownPutBack({ form, update, back, left, newer, whole, refused }: Omit<PutBack, "anew" | "since">, yours: string): { text: string; tone: "success" | "warning" } {
   const { title } = CLINICIAN_FORMS[form];
   const these = whole ? "The answers" : yours;
   const notAsked = "the form no longer asks for them or offers that choice";
