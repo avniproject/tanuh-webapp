@@ -326,16 +326,32 @@ function failed(err: unknown, unsure: boolean): SubmitResult {
   return { ok: false, message: failure(err), ...(retry && { retry }), ...(unsure && { unsure }) };
 }
 
+const SHOWN_NOW = "The page now shows what is saved.";
+/** What somebody else's save at the same moment undid of a submit, in words: some of its answers, that it was submitted, or both. */
+const UNDONE = {
+  answers: `not all of your answers were saved. ${SHOWN_NOW}`,
+  submit: "your submit did not stand and the form is a draft again. Check it, then submit it again.",
+  both: `not all of your answers were saved and the form is a draft again. ${SHOWN_NOW}`,
+};
+
+/** How much of what a submit said is not on the form any more, going by Avni's `answer` to it as stillHolds does; null for nothing. */
+function undoneOf(now: Observations, formKey: ClinicianFormKey, said: Observations, answer: Observations): keyof typeof UNDONE | null {
+  const { [FORM_STATUS_OBS[formKey]]: status, ...answers } = said;
+  const [submitted, all] = [{ [FORM_STATUS_OBS[formKey]]: status }, answers].map((part) => stillHolds(now, part, answer));
+  if (submitted) return all ? null : "answers";
+  return all ? "submit" : "both";
+}
+
 /**
  * Why a save is refused: the form in Avni is another version than the one this page works from, and not one this page
- * saved. `atOnce`: the save went, and somebody else's at the same moment undid it, or part of it.
+ * saved. `undone`: the save went, and somebody else's at the same moment undid this much of it.
  */
-function changedByAnother(now: EncounterApiResponse | null, me: string, atOnce = false): SubmitResult {
+function changedByAnother(now: EncounterApiResponse | null, me: string, undone?: keyof typeof UNDONE): SubmitResult {
   const by = now?.audit?.["Last modified by"];
   const what = !now ? "discarded or deleted" : by === me ? "saved under your own login, in another window or on another computer," : `saved by ${by || "someone else"}`;
   const why = `This form was ${what}`;
-  const lost = atOnce && now ? "not all of your answers were saved" : "your answers were not saved";
-  const message = `${why} ${atOnce ? "in the same moment" : "after you opened this page"}, so ${lost}. The page now shows what is saved.`;
+  const lost = undone && now ? UNDONE[undone] : `your answers were not saved. ${SHOWN_NOW}`;
+  const message = `${why} ${undone ? "in the same moment" : "after you opened this page"}, so ${lost}`;
   return { ok: false, stale: true, why, instead: now, message };
 }
 
@@ -441,6 +457,9 @@ export async function bookReview(
   }
 }
 
+/** What a submit reads beside its own form: a review is made on the imaging results, and a result can open a completed case again on its review. */
+const READ_WITH: Partial<Record<ClinicianFormKey, ClinicianFormKey>> = { clinician: "imaging", imaging: "clinician" };
+
 export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps): Promise<SubmitResult> {
   const { formKey, mode, screening, screenings, me } = input;
   // An earlier try got no answer, and it is not known yet whether it went in.
@@ -450,15 +469,18 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
     if (leaving) return { ok: false, message: "", leaving, ...(unsure && { unsure }) };
   }
   const opened = input.existing?.["Encounter date time"] ? input.existing : null;
-  const answering = (visits: EncounterApiResponse[]) => formVisitFor(screening, visits, screenings, opened?.ID);
+  const answering = (visits: EncounterApiResponse[], shown = opened) => formVisitFor(screening, visits, screenings, shown?.ID);
   let base = input;
   // All of this is in Avni already, or a submit is that this automatic save must not write over.
   let [inAvni, arrived] = [false, false];
   let draft: EncounterApiResponse | null = null;
   let closesUnseen = false;
   try {
+    const other = mode === "submit" ? READ_WITH[formKey] : undefined;
+    const beside = other ? answering(await deps.visitsNow(other), other === "imaging" ? input.imagingVisit : null) : null;
     // A save would replace what somebody else saved to this form after the page was opened (another tab, a colleague),
-    // so the form is read again first, and the save refused if it is another version, as the oral review does.
+    // so the form is read again first, and the save refused if it is another version, as the oral review does. That look
+    // comes last, right before the save: what a colleague saves between the two is written over unseen.
     const visits = await deps.visitsNow(formKey);
     const current = answering(visits);
     if (!sameVersion(current, opened)) {
@@ -475,27 +497,24 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
       // booked one open, and overdue in time. One that her other case has taken since, or that was cancelled, is not.
       const existing = current ?? bookedVisitFor(visits, nextReferralAt(screening, screenings));
       const submission = buildSubmission({ ...base, existing, siblings: visits });
-      // A review is made on the imaging results this page shows, so they are read again before it is submitted.
-      if (formKey === "clinician" && mode === "submit") {
-        const imagingNow = answering(await deps.visitsNow("imaging"));
-        const changes = imagingChanges(answersOf(input.imagingVisit), answersOf(imagingNow));
+      if (other === "imaging") {
+        const changes = imagingChanges(answersOf(input.imagingVisit), answersOf(beside));
         if (changes.length) {
-          const who = imagingNow?.audit?.["Last modified by"];
+          const who = beside?.audit?.["Last modified by"];
           return {
             ok: false,
-            imagingNow,
+            imagingNow: beside,
             message: `Imaging & reports was changed${who ? ` by ${who}` : ""} after you opened this page: ${changes.join("; ")}. Your review was not saved. Check it against these results, then submit it again.`,
             ...(unsure && { unsure }),
           };
         }
       }
-      if (formKey === "imaging" && mode === "submit") {
-        const review = answering(await deps.visitsNow("clinician"));
-        const after = { ...answersOf(current), ...submission.body.observations };
-        if (review && imagingReopens(answersOf(current), after, answersOf(review))) {
-          // With something still pending the case reads as open anyway (imaging.ts, caseComplete).
-          closesUnseen = !(await reopenCase(review, deps)) && !followUpPending(after, answersOf(review));
-        }
+      const after = { ...answersOf(current), ...submission.body.observations };
+      if (other === "clinician" && beside && imagingReopens(answersOf(current), after, answersOf(beside))) {
+        // With something still pending the case reads as open anyway (imaging.ts, caseComplete).
+        closesUnseen = !(await reopenCase(beside, deps)) && !followUpPending(after, answersOf(beside));
+        const still = answering(await deps.visitsNow(formKey));
+        if (!sameVersion(still, current)) return changedByAnother(still, me);
       }
       const sent: Sent = { answers: input.view.kept, observations: asSaved(existing, submission.body.observations, input.places) };
       if (deps.onSending?.(sent) === false) return NOT_SENT;
@@ -509,7 +528,7 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
         lost = err;
       }
       // Somebody discarded or deleted the form in this same moment: the answers went to a visit that is no case's form now.
-      if (reply?.Voided || isDiscarded(reply?.["External ID"])) return changedByAnother(null, me, true);
+      if (reply?.Voided || isDiscarded(reply?.["External ID"])) return changedByAnother(null, me, "both");
       // Avni is asked what it holds then. With no answer the save may be in all the same; with one, a save written at the
       // same moment may have undone it. The next automatic save also has to build on the version this one got, which the
       // answer to it does not say.
@@ -531,8 +550,9 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
         // A submit stands when all it said is on the form, that it was submitted among it, whatever else a colleague has
         // added. When Avni cannot be asked, or does not list a form that was not there before, its answer to the submit stands.
         const now = await readAgain().catch(() => undefined);
-        const undone = now ? !stillHolds(answersOf(now), said, answersOf(reply)) : now === null && !!current;
-        if (undone) return changedByAnother(now ?? null, me, true);
+        if (now === null && current) return changedByAnother(null, me, "both");
+        const undone = now && undoneOf(answersOf(now), formKey, said, answersOf(reply));
+        if (undone) return changedByAnother(now, me, undone);
       }
     }
   } catch (err) {

@@ -9,7 +9,7 @@ import imagingJson from "@/forms/engine/__fixtures__/breast-imaging-and-reports-
 import { allElements, parseForm, type FormDef } from "@/forms/engine/formDef";
 import { evaluate, type FormView } from "@/forms/engine/formState";
 import { answered, fakeAvni, lostReply as lost } from "./__fixtures__/fakeAvni";
-import type { ClinicianFormKey } from "./breastConcepts";
+import { BREAST_VISITS, type ClinicianFormKey } from "./breastConcepts";
 import { buildSubmission, completeFailure, submitClinicianForm, type SubmitDeps, type SubmitInput } from "./submit";
 
 const form = parseForm(clinicianJson);
@@ -706,6 +706,18 @@ describe("an update to a case marked complete", () => {
     expect(d.onSaved).not.toHaveBeenCalled();
   });
 
+  it("saves nothing more when somebody saved the form while the case was being opened", async () => {
+    let opened = false;
+    const { d, result } = await save(imagingUpdate(NOT_ADVISED, ADVISED, reviewVisit("Benign")), (d) => {
+      const { patch, visitsNow } = d;
+      const theirs = { audit: { "Last modified at": "2026-11-23T07:59:00.000Z", "Last modified by": "dr.two" } };
+      d.patch = vi.fn((uuid, body) => ((opened ||= uuid === "rev"), patch(uuid, body)));
+      d.visitsNow = vi.fn(async (of) => (await visitsNow(of)).map((v) => (opened && v.ID === "img" ? { ...v, ...theirs } : v)));
+    });
+    expect(result).toMatchObject({ ok: false, stale: true, why: "This form was saved by dr.two" });
+    expect(patched(d)).toEqual([["rev", "Open"]]);
+  });
+
   it("still saves the form for an account that may not edit the review, and says who has to look", async () => {
     const noRight = (d: SubmitDeps) => vi.mocked(d.patch).mockRejectedValueOnce(answered(403));
     const settling = await save(imagingUpdate(ADVISED, RESULT, reviewVisit("Benign")), noRight);
@@ -934,6 +946,14 @@ describe("a clinician review, and the imaging results it was made on", () => {
   it("is saved when only something else about that form changed, such as a file or the time it was saved", async () => {
     const { result } = await submitWith(results({ "PS Left CC mammogram DICOM": ["https://bucket/left.dcm"] }, "someone.else", "2026-11-23T07:59:00.000Z"));
     expect(result).toEqual({ ok: true, warning: null });
+  });
+
+  // 23 Dec 2026: a deleted screening had left two imaging drafts, and the review was refused over the one nobody had open.
+  it("goes by the imaging draft the page shows when the case has two", async () => {
+    const draft = (ID: string, over: Record<string, unknown>) => ({ ...results({ "PS Imaging form status": "Draft", ...over }), ID });
+    const [shown, other] = [draft("shown", { "PS Imaging performed": "Not performed" }), draft("other", { "PS Mammogram BI-RADS": "BI-RADS 4" })];
+    const { deps: d } = avni(shown, other);
+    expect(await submitClinicianForm(input({ imagingVisit: shown }), d)).toEqual({ ok: true, warning: null });
   });
 
   it("is not saved when the results could not be read again", async () => {
@@ -1176,7 +1196,10 @@ describe("somebody else's save, written by Avni at the same moment", () => {
       expect(result).toMatchObject({ ok: false, stale: true, why: "This form was saved by dr.two", instead: held[0] });
       expect(d.onSaved).not.toHaveBeenCalled();
       if (mode === "submit")
-        expect(result).toHaveProperty("message", "This form was saved by dr.two in the same moment, so not all of your answers were saved. The page now shows what is saved.");
+        expect(result).toHaveProperty(
+          "message",
+          "This form was saved by dr.two in the same moment, so not all of your answers were saved and the form is a draft again. The page now shows what is saved.",
+        );
     }
   });
 
@@ -1187,13 +1210,18 @@ describe("somebody else's save, written by Avni at the same moment", () => {
 
   it("that only made it a draft again is said, with every answer still there", async () => {
     const { result } = await overlapped({}, { observations: { "PS Clinician form status": "Draft" } });
-    expect(result).toMatchObject({ ok: false, stale: true, why: "This form was saved by dr.two" });
+    expect(result).toMatchObject({
+      ok: false,
+      stale: true,
+      why: "This form was saved by dr.two",
+      message: "This form was saved by dr.two in the same moment, so your submit did not stand and the form is a draft again. Check it, then submit it again.",
+    });
   });
 
   it("that gave one of the questions another answer is said, under the same login too", async () => {
     for (const [by, why] of [["dr.two", "This form was saved by dr.two"], ["dr.one", "This form was saved under your own login, in another window or on another computer,"]]) {
       const { result, d } = await overlapped({}, { observations: { [mine]: "Theirs" } }, { by });
-      expect(result, by).toMatchObject({ ok: false, stale: true, why });
+      expect(result, by).toMatchObject({ ok: false, stale: true, why, message: `${why} in the same moment, so not all of your answers were saved. The page now shows what is saved.` });
       expect(d.onSaved).not.toHaveBeenCalled();
     }
   });
@@ -1326,6 +1354,23 @@ describe("an automatic save", () => {
 
 describe("a form that was changed after the page was opened", () => {
   const before = enc({ ID: "f", "Encounter date time": "2026-11-22T00:00:00.000Z", observations: { "PS Clinician case notes": "Old" } });
+
+  // 23 Dec 2026: a submit looked at its form, then read the case's other form, and then wrote. On a slow line it wrote over
+  // what a colleague had saved in between, and both were told that they had saved.
+  it("is noticed also when that happened while the submit read the case's other form", async () => {
+    for (const [formKey, other] of [["clinician", "imaging"], ["imaging", "clinician"]] as const) {
+      const opened = { ...before, "Encounter type": BREAST_VISITS[formKey].name };
+      const { held, deps: d } = avni(opened);
+      const { visitsNow } = d;
+      d.visitsNow = vi.fn(async (of) => {
+        const visits = await visitsNow(of);
+        if (of === other) held[0] = { ...opened, observations: { "PS Clinician case notes": "New" }, audit: { "Last modified at": "2026-11-23T07:59:00.000Z", "Last modified by": "dr.two" } };
+        return visits;
+      });
+      expect(await submitClinicianForm(input({ formKey, existing: opened }), d), formKey).toMatchObject({ ok: false, stale: true, why: "This form was saved by dr.two" });
+      expect(d.patch).not.toHaveBeenCalled();
+    }
+  });
 
   it("says when it was changed under the same login, not that it was somebody else", async () => {
     const d = deps({}, { ...before, observations: { "PS Clinician case notes": "New" }, audit: { "Last modified at": "2026-11-23T07:00:00.000Z", "Last modified by": "dr.one" } });
