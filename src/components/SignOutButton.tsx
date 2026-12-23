@@ -1,6 +1,6 @@
 import { Button, type SxProps, type Theme } from "@mui/material";
-import { useState } from "react";
-import { uploadsGoing } from "@/api/uploadsGoing";
+import { useEffect, useState } from "react";
+import { uploadsGoing, whenUploadsChange } from "@/api/uploadsGoing";
 import { useAuth } from "@/auth/authContext";
 import { noSignInLeft } from "@/auth/signInEnded";
 import { unsentWork } from "@/auth/unsentWork";
@@ -16,7 +16,9 @@ export function SignOutButton({ sx }: { sx?: SxProps<Theme> }) {
   const { state, signOut } = useAuth();
   const [leaving, setLeaving] = useState(false);
   const [question, setQuestion] = useState<SignOutQuestion | null>(null);
+  /** How many files are asked about, 0 while the question is not up. It goes once they have ended: the form shows the file then, or why it failed. */
   const [uploading, setUploading] = useState(0);
+  useEffect(() => whenUploadsChange(() => setUploading((asked) => asked && uploadsGoing())), []);
   if (state.status !== "ready") return null;
   const { user, idp } = state;
   const during = async (work: () => Promise<void>) => {

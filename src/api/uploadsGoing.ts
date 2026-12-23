@@ -1,15 +1,27 @@
 // How many files are on their way to storage (mediaUpload.ts), for whoever is about to take the page away from under
 // them. Kept apart from the upload code, which is loaded only with the case page.
 let going = 0;
+const told = new Set<() => void>();
 
 export const uploadsGoing = (): number => going;
 
+/** Calls `then` each time one more is on its way, or one has ended. Returns how to stop that. */
+export function whenUploadsChange(then: () => void): () => void {
+  told.add(then);
+  return () => void told.delete(then);
+}
+
+function count(by: 1 | -1): void {
+  going += by;
+  told.forEach((then) => then());
+}
+
 export async function counted<T>(upload: () => Promise<T>): Promise<T> {
-  going++;
+  count(1);
   try {
     return await upload();
   } finally {
-    going--;
+    count(-1);
   }
 }
 

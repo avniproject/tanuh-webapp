@@ -10,7 +10,7 @@ import { clearCatchmentCache, clearUserNameCache } from "@/api/impl";
 import { clearCatchment } from "@/api/catchment";
 import { bindEncounterCacheScope, clearEncounterCacheScope } from "@/api/encounters";
 import { clearListStates } from "@/api/listState";
-import { uploadsGoing } from "@/api/uploadsGoing";
+import { uploadsGoing, whenUploadsChange } from "@/api/uploadsGoing";
 import { ownReviewDrafts } from "@/forms/reviewDrafts";
 import { forgetUnsentWork } from "./unsentWork";
 
@@ -28,11 +28,20 @@ function enter(user: MeResponse): void {
 /**
  * This tab's user signed out in another tab, or somebody else signed in there: this one starts afresh, at the sign-in
  * form or as theirs. What its user was filling in waits in the browser for them (drafts.ts), unless signing out deleted
- * it. A file on its way is let in first: the next request comes here again.
+ * it. A file on its way is let in first (lookAgain).
  */
 function passOn(): void {
   if (!uploadsGoing()) window.location.reload();
 }
+
+/**
+ * Once the last file on its way has ended, looks whose sign-in it is by now: on a submitted form nothing else would ask.
+ * A second later, as the form has the file then, and the browser its copy.
+ */
+const lookAgain = (client: IdpClient): (() => void) =>
+  whenUploadsChange(() => {
+    if (!uploadsGoing()) setTimeout(() => void client.getToken().catch(() => undefined), 1000);
+  });
 
 function isUnauthorized(err: unknown): boolean {
   return axios.isAxiosError(err) && err.response?.status === 401;
@@ -44,6 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
+    let stopLooking = () => {};
 
     (async () => {
       let client: IdpClient | null = null;
@@ -51,6 +61,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const details = await fetchIdpDetails<IdpDetails>();
         client = createIdpClient(details, passOn);
         bindIdp(client);
+        if (!cancelled) stopLooking = lookAgain(client);
       } catch (err) {
         if (cancelled) return;
         const message = err instanceof Error ? err.message : "Unknown auth error";
@@ -100,6 +111,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     return () => {
       cancelled = true;
+      stopLooking();
     };
   }, []);
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { counted, uploadsGoing, uploadsQuestion } from "./uploadsGoing";
+import { counted, uploadsGoing, uploadsQuestion, whenUploadsChange } from "./uploadsGoing";
 
 // SF032: the logo, the page trail, Sign out and the browser's Back button left a case during an upload without a word,
 // and the file ended up in storage with nothing pointing to it.
@@ -16,6 +16,22 @@ describe("files on their way to storage", () => {
     fail(new Error("refused"));
     await expect(second).rejects.toThrow("refused");
     expect(uploadsGoing()).toBe(0);
+  });
+
+  // Found in a test on 23 Dec 2026: the question at Sign out went on saying that a file was uploading after it was in.
+  it("tell whoever wants to know each time one more goes or has ended", async () => {
+    const heard: number[] = [];
+    const stop = whenUploadsChange(() => heard.push(uploadsGoing()));
+    let land: () => void = () => {};
+    const first = counted(() => new Promise<void>((done) => (land = done)));
+    await expect(counted(() => Promise.reject(new Error("refused")))).rejects.toThrow("refused");
+    expect(heard).toEqual([1, 2, 1]);
+    land();
+    await first;
+    expect(heard).toEqual([1, 2, 1, 0]);
+    stop();
+    await counted(() => Promise.resolve());
+    expect(heard).toHaveLength(4);
   });
 
   it("are asked about before the case is left or the user signs out", () => {
