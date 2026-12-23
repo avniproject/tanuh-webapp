@@ -245,12 +245,16 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
 
   useEffect(() => {
     let cancelled = false;
+    let began = "";
     setLoadError(null);
     handedOver.current
-      .then(() => loadWomanCase(screeningUuid))
+      .then(() => {
+        began = new Date().toISOString();
+        return loadWomanCase(screeningUuid);
+      })
       .then((w) => {
         if (cancelled) return;
-        const became = saves.opened(w);
+        const became = saves.opened(w, began);
         if (became) setNoticeState({ ...putBackNote(became), list: became.left || became.refused || became.anew !== undefined ? became.form : undefined });
         // A case opens where its work stands (caseSteps.ts, openingStep), once per case.
         if (openedOn.current === screeningUuid) return;

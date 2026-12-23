@@ -756,6 +756,27 @@ describe("answers that somebody else's save kept out of Avni", () => {
     }
   });
 
+  // 23 Dec 2026: the other window had read the case in the second between this one's save and the colleague's that undid it.
+  // It took the answer for saved, off the list they share, and no page and no copy had it any more.
+  it("stay when another window of the same user began to read the case while Avni held them", async () => {
+    const avni = fakeAvni([draftOf({ "PS Height cm": 158 })]);
+    const a = open(avni);
+    const b = open(avni, a.storage);
+    a.type("assessment", weight(60));
+    let reading = { of: asRead(avni), began: "" };
+    a.settled.mockImplementationOnce(async () => {
+      reading = { of: asRead(avni), began: new Date().toISOString() };
+      vi.advanceTimersByTime(1000);
+      avni.held[0] = byOther({ "PS Height cm": 158, "PS Waist circumference cm": 85 });
+    });
+    b.saves.closed();
+    expect(await a.saves.submit("assessment", a.view("assessment"))).toMatchObject({ ok: false, stale: true });
+    b.saves.opened(reading.of, reading.began);
+    expect(b.shown.asides).toEqual({}); // as that reading has it, nothing is missing
+    a.reread();
+    expect(a.shown.asides.assessment).toMatchObject({ answers: weight(60), by: "dr.two" });
+  });
+
   // 23 Dec 2026: a weight that had gone in came back as "not saved" once a colleague had corrected it.
   it("are not those that have gone in since, whatever a colleague makes of them later", async () => {
     const { avni, saves, shown, type, reread } = await clash({ "PS Height cm": 170, "PS Weight kg": 80 }, { ...weight(60), ...waist(90) });

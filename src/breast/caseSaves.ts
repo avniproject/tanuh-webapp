@@ -42,8 +42,11 @@ interface Options {
 export interface CaseSaves extends Saver {
   /** The case as Avni holds it, as far as this page knows; null while it is read. */
   woman: () => WomanCase | null;
-  /** The case was read from Avni. Returns what became of the answers that were to go back into a form, null when none were. */
-  opened: (read: WomanCase) => PutBack | null;
+  /**
+   * The case was read from Avni, a reading that `began` at this time by this computer's clock. Returns what became of the
+   * answers that were to go back into a form, null when none were.
+   */
+  opened: (read: WomanCase, began?: string) => PutBack | null;
   /**
    * The case is about to be read afresh: nothing known here applies any more. `putBack`: the answers set aside of this
    * form become changes to it again, on the version read then. On the one held here they could be out of date at once,
@@ -139,25 +142,40 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     setAside(storage, scope, of.screening.ID, form, copy, clash.instead, takenBack);
   };
 
-  /** What the page lists of a form becomes `to`, null for nothing. Here and in the browser, where more may wait by now. */
-  const relist = (of: WomanCase, form: ClinicianFormKey, to: Aside | null) => {
-    const from = asides[form];
-    if (!from) return;
-    updateAside(storage, scope, of.screening.ID, form, from, to);
+  /** What the page lists of a form becomes `to`, null for nothing. */
+  const list = (form: ClinicianFormKey, to: Aside | null) => {
     asides = { ...asides };
     if (to) asides[form] = to;
     else delete asides[form];
   };
 
-  /** Answers stay apart only while Avni does not hold them: typed again, say, they are in. */
-  const settleAsides = (of: WomanCase) => {
-    for (const form of CLINICIAN_FORM_KEYS) if (asides[form]) relist(of, form, stillApart(of, form, asides[form], me));
+  /** The same here and in the browser, where more may wait by now. */
+  const relist = (of: WomanCase, form: ClinicianFormKey, to: Aside | null) => {
+    const from = asides[form];
+    if (!from) return;
+    updateAside(storage, scope, of.screening.ID, form, from, to);
+    list(form, to);
   };
 
-  const update = (next: WomanCase) => {
+  /**
+   * Answers stay apart only while Avni does not hold them: typed again, say, they are in. Those set aside since the
+   * reading of the case `began`, by another window of the same user, wait on in the browser whatever that reading says:
+   * Avni may have held them just then, and a colleague's save undone that.
+   */
+  const settleAsides = (of: WomanCase, began?: string) => {
+    for (const form of CLINICIAN_FORM_KEYS) {
+      const aside = asides[form];
+      if (!aside) continue;
+      const still = stillApart(of, form, aside, me);
+      if (began && aside.savedAt >= began) list(form, still);
+      else relist(of, form, still);
+    }
+  };
+
+  const update = (next: WomanCase, began?: string) => {
     woman = next;
     show.woman(next);
-    settleAsides(next);
+    settleAsides(next, began);
     show.asides(asides);
   };
 
@@ -368,17 +386,17 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
 
   return {
     woman: () => woman,
-    opened: (read) => {
+    opened: (read, began) => {
       ({ unsure, asides } = takeUpCopies(storage, scope, read));
       found = new Set(CLINICIAN_FORM_KEYS.filter((form) => unsure[form]));
       if (toPutBack) asides = { [toPutBack.form]: toPutBack.aside, ...asides };
-      settleAsides(read);
+      settleAsides(read, began);
       const became = toPutBack && putBackInto(read, toPutBack.form);
       toPutBack = null;
       mine = {};
       for (const form of CLINICIAN_FORM_KEYS) mine[form] = loadDraft(storage, scope, read.screening.ID, form)?.answers;
       unsaved = new Set(CLINICIAN_FORM_KEYS.filter((form) => mine[form]));
-      update(read);
+      update(read, began);
       return became;
     },
     closed: (putBack) => {
