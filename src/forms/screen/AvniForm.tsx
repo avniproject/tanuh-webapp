@@ -488,8 +488,8 @@ export function AvniForm({
               />
             </Box>
             <Typography sx={{ mt: 0.75, fontFamily: CR.font, fontSize: 13, color: CR.textSecondary }}>
-              {progress.done} of {progress.total} required answered
-              {savedNote ? ` · ${savedNote}` : ""}
+              {/* One piece of text: with the page translated by the browser, one that comes and goes beside others breaks it. */}
+              {`${progress.done} of ${progress.total} required answered${savedNote ? ` · ${savedNote}` : ""}`}
             </Typography>
           </Box>
           {!readOnly && discard && (

@@ -1083,16 +1083,10 @@ export function EncounterList({ mode }: Props) {
 
       {views.length === 0 ? (
         <Typography color="text.secondary" sx={{ p: 4, textAlign: "center" }}>
-          {search.trim() ? (
-            <>No {mode === "pending" ? "pending" : "completed"} reviews match Case ID “{search.trim()}”.</>
-          ) : (
-            <>
-              No {riskOnly ? "High Risk " : ""}
-              {mode === "pending" ? "pending" : "completed"} reviews
-              {conclusionFilter ? ` with the conclusion ${conclusionFilter}` : ""}
-              {referralUuid ? " for the selected referral facility." : "."}
-            </>
-          )}
+          {/* One piece of text: with the page translated by the browser, one that comes and goes beside others breaks it. */}
+          {search.trim()
+            ? `No ${mode} reviews match Case ID “${search.trim()}”.`
+            : `No ${riskOnly ? "High Risk " : ""}${mode} reviews${conclusionFilter ? ` with the conclusion ${conclusionFilter}` : ""}${referralUuid ? " for the selected referral facility" : ""}.`}
         </Typography>
       ) : (
         <>
