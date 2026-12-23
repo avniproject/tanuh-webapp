@@ -342,14 +342,17 @@ function undoneOf(now: Observations, formKey: ClinicianFormKey, said: Observatio
   return all ? "submit" : "both";
 }
 
+const OWN_LOGIN = "under your own login, in another window or on another computer";
+
 /**
- * Why a save is refused: the form in Avni is another version than the one this page works from, and not one this page
- * saved. `undone`: the save went, and somebody else's at the same moment undid this much of it.
+ * Why a save is refused: the form in Avni is another version than the one this page works from, `was`, and not one this
+ * page saved, or it is another form. `undone`: the save went, and somebody else's at the same moment undid this much of it.
  */
-function changedByAnother(now: EncounterApiResponse | null, me: string, undone?: keyof typeof UNDONE): SubmitResult {
-  const by = now?.audit?.["Last modified by"];
-  const what = !now ? "discarded or deleted" : by === me ? "saved under your own login, in another window or on another computer," : `saved by ${by || "someone else"}`;
-  const why = `This form was ${what}`;
+function changedByAnother(now: EncounterApiResponse | null, was: EncounterApiResponse | null, me: string, undone?: keyof typeof UNDONE): SubmitResult {
+  const [starter, by] = [now?.audit?.["Created by"], now?.audit?.["Last modified by"]];
+  const replaced = `replaced by another one, begun ${starter === me ? OWN_LOGIN : `by ${starter || "someone else"}`},`;
+  const saved = by === me ? `saved ${OWN_LOGIN},` : `saved by ${by || "someone else"}`;
+  const why = `This form was ${!now ? "discarded or deleted" : was && now.ID !== was.ID ? replaced : saved}`;
   const lost = undone && now ? UNDONE[undone] : `your answers were not saved. ${SHOWN_NOW}`;
   const message = `${why} ${undone ? "in the same moment" : "after you opened this page"}, so ${lost}`;
   return { ok: false, stale: true, why, instead: now, message };
@@ -421,7 +424,7 @@ async function endOf(sent: Sent, { said, reply, lost, before, me, readAgain }: E
   if (lost && sameVersion(now, before)) return { failure: { ok: false, retry: true, unsure: true, message: failure(lost) } };
   // With no answer to go by, the whole form has to be as expected. Otherwise `crossed` looks at the rest of it.
   const mine = reply ? stillHolds(answersOf(now), said, answersOf(reply)) : sameObservations(answersOf(now), sent.observations);
-  return now && mine ? { saved: now } : { failure: changedByAnother(now, me) };
+  return now && mine ? { saved: now } : { failure: changedByAnother(now, before, me) };
 }
 
 /** How long that is waited for. Avni writes a visit in well under a second. */
@@ -484,7 +487,7 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
     const visits = await deps.visitsNow(formKey);
     const current = answering(visits);
     if (!sameVersion(current, opened)) {
-      if (!current || !input.unsure || !sameObservations(answersOf(current), input.unsure.observations)) return changedByAnother(current, me);
+      if (!current || !input.unsure || !sameObservations(answersOf(current), input.unsure.observations)) return changedByAnother(current, opened, me);
       // The earlier try got there; only its answer was lost. What was typed since is built on it.
       inAvni = sameObservations(asSaved(input.existing, buildSubmission(input).body.observations, input.places), input.unsure.observations);
       arrived = mode === "draft" && savedStatus(current, FORM_STATUS_OBS[formKey]) === "submitted";
@@ -514,7 +517,7 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
         // With something still pending the case reads as open anyway (imaging.ts, caseComplete).
         closesUnseen = !(await reopenCase(beside, deps)) && !followUpPending(after, answersOf(beside));
         const still = answering(await deps.visitsNow(formKey));
-        if (!sameVersion(still, current)) return changedByAnother(still, me);
+        if (!sameVersion(still, current)) return changedByAnother(still, current, me);
       }
       const sent: Sent = { answers: input.view.kept, observations: asSaved(existing, submission.body.observations, input.places) };
       if (deps.onSending?.(sent) === false) return NOT_SENT;
@@ -528,7 +531,7 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
         lost = err;
       }
       // Somebody discarded or deleted the form in this same moment: the answers went to a visit that is no case's form now.
-      if (reply?.Voided || isDiscarded(reply?.["External ID"])) return changedByAnother(null, me, "both");
+      if (reply?.Voided || isDiscarded(reply?.["External ID"])) return changedByAnother(null, current, me, "both");
       // Avni is asked what it holds then. With no answer the save may be in all the same; with one, a save written at the
       // same moment may have undone it. The next automatic save also has to build on the version this one got, which the
       // answer to it does not say.
@@ -543,16 +546,16 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
           deps.onSaved();
           // Most often this save was the later one, and nothing says whose the other was.
           const last = end.saved.audit?.["Last modified by"];
-          return changedByAnother(last === me ? { ...end.saved, audit: undefined } : end.saved, me);
+          return changedByAnother(last === me ? { ...end.saved, audit: undefined } : end.saved, current, me);
         }
         draft = end.saved;
       } else {
         // A submit stands when all it said is on the form, that it was submitted among it, whatever else a colleague has
         // added. When Avni cannot be asked, or does not list a form that was not there before, its answer to the submit stands.
         const now = await readAgain().catch(() => undefined);
-        if (now === null && current) return changedByAnother(null, me, "both");
+        if (now === null && current) return changedByAnother(null, current, me, "both");
         const undone = now && undoneOf(answersOf(now), formKey, said, answersOf(reply));
-        if (undone) return changedByAnother(now, me, undone);
+        if (undone) return changedByAnother(now, current, me, undone);
       }
     }
   } catch (err) {

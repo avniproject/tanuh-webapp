@@ -230,7 +230,7 @@ export function formWarning({ form, status, auto, changed }: Saving): string | n
     const why = `${auto.reason ?? "This form was changed"} while you were working on it, so your answers are no longer being saved`;
     return changed?.kept === false
       ? `${why}, and this browser could not keep them. Note what you need before you open the form again.`
-      : `${why}. Open the form again: your answers are then listed above it, and you can put them back.`;
+      : `${why}. Open the form again: your answers are then listed above it.`;
   }
   if (auto?.state === "refused") return auto.reason ?? null;
   const goesByItself = status !== "submitted" && form !== "clinician";

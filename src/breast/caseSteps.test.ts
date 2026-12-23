@@ -385,7 +385,7 @@ describe("what a form warns of", () => {
       "Your account is not allowed to save this form.",
     );
     const conflict = (reason: string | undefined, changed = typed) => formWarning({ form: "imaging", status: "draft", auto: { state: "conflict", at, reason }, changed });
-    const again = "Open the form again: your answers are then listed above it, and you can put them back.";
+    const again = "Open the form again: your answers are then listed above it.";
     expect(conflict("This form was saved by dr.two")).toBe(`This form was saved by dr.two while you were working on it, so your answers are no longer being saved. ${again}`);
     expect(conflict("This form was saved by dr.two", { unsaved: true, kept: false })).toBe(
       "This form was saved by dr.two while you were working on it, so your answers are no longer being saved, and this browser could not keep them. Note what you need before you open the form again.",

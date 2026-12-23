@@ -194,7 +194,7 @@ describe("a copy of a form that was sent without an answer", () => {
     const mine = avniHolds({ "PS Biopsy status": "Not advised" });
     expect(restorableDraft(copy(s), mine)).toBeNull();
     settleSent(s, me, "scr-1", "imaging", mine);
-    expect(restorableDraft(copy(s), mine)).toMatchObject({ answers: { c1: "a1", c2: "typed since" }, basedOn: versionOf(mine) });
+    expect(restorableDraft(copy(s), mine)).toMatchObject({ answers: { c1: "a1", c2: "typed since" }, basedOn: versionOf(mine), visit: mine.ID });
     expect(copy(s)).not.toHaveProperty("sent");
   });
 

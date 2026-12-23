@@ -1378,6 +1378,20 @@ describe("a form that was changed after the page was opened", () => {
     }
   });
 
+  // 23 Dec 2026: a colleague discarded the draft and began it anew, and the page said that they had saved the form.
+  it("says that another one has taken its place, and who began that one", async () => {
+    for (const [by, who] of [["dr.two", "by dr.two,"], ["dr.one", "under your own login, in another window or on another computer,"], [undefined, "by someone else,"]]) {
+      const other = { ...before, ID: "other", audit: { "Created by": by, "Last modified by": "dr.three", "Last modified at": "2026-11-23T07:00:00.000Z" } };
+      expect(await submitClinicianForm(input({ existing: before }), deps({}, other))).toEqual({
+        ok: false,
+        stale: true,
+        why: `This form was replaced by another one, begun ${who}`,
+        instead: other,
+        message: `This form was replaced by another one, begun ${who} after you opened this page, so your answers were not saved. The page now shows what is saved.`,
+      });
+    }
+  });
+
   it("says when it was changed under the same login, not that it was somebody else", async () => {
     const d = deps({}, { ...before, observations: { "PS Clinician case notes": "New" }, audit: { "Last modified at": "2026-11-23T07:00:00.000Z", "Last modified by": "dr.one" } });
     expect(await submitClinicianForm(input({ existing: before }), d)).toEqual({

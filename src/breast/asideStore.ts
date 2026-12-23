@@ -11,10 +11,16 @@ export interface Aside {
   /** By question, null for an answer that was cleared. */
   answers: Record<string, AnswerValue | null>;
   /**
-   * What else was on the form when it was discarded or deleted: answers Avni had, whoever gave them, so none of this is
-   * called the user's. Never empty.
+   * What else was on the form when it was discarded or deleted, or another one had taken its place: answers Avni had,
+   * whoever gave them, so none of this is called the user's. Never empty.
    */
   rest?: Record<string, AnswerValue>;
+  /**
+   * Who has begun the form again since, "" when Avni does not say. The rest is there to be read only then: they may have
+   * thrown it away. Not set while the form is gone, or when the user has begun it again after these were set aside. The
+   * user's own login here is another window's, or another person's.
+   */
+  anew?: string;
   /** When the user last changed them. */
   savedAt: string;
   /** Which case it is, so that signing out can name it. */
@@ -59,24 +65,27 @@ export function isApart(copy: Draft, aside: Aside | undefined): boolean {
 
 /**
  * Sets aside what a copy changed, over anything set aside before it, and returns all of it. `instead`: the form as Avni
- * holds it now, null when it is gone. Then what else the copy had is only here too, and is kept apart from what was
- * changed: most of it may be a colleague's. `takenBack`: the questions whose answer was set aside before and is no more.
+ * holds it now, null when there is none. When the copy's own is gone, what else the copy had is only here too, and is
+ * kept apart from what was changed: most of it may be a colleague's. `takenBack`: the questions whose answer was set
+ * aside before and is no more.
  */
 export function setAside(...[storage, scope, screeningUuid, form, copy, instead, takenBack = []]: [...At, copy: Draft, instead: EncounterApiResponse | null, takenBack?: string[]]): Aside {
   const before = loadAside(storage, scope, screeningUuid, form);
   const changed = changesIn(copy);
+  const gone = !instead || (!!copy.visit && instead.ID !== copy.visit);
   // Set aside already, when the save was refused: who had saved the form was known then, and may not be Avni's last word now.
-  if (before && instead && !takenBack.length && Object.entries(changed).every(([q, value]) => holds(before.answers, q, value))) return before;
+  if (before && !gone && !takenBack.length && Object.entries(changed).every(([q, value]) => holds(before.answers, q, value))) return before;
   const answers = { ...before?.answers };
   takenBack.forEach((q) => delete answers[q]);
   Object.assign(answers, changed);
-  const rest = Object.entries({ ...before?.rest, ...(instead ? {} : valuesOf(copy, given(copy))) }).filter(([q]) => !(q in answers));
+  const rest = Object.entries({ ...before?.rest, ...(gone && valuesOf(copy, given(copy))) }).filter(([q]) => !(q in answers));
   const aside: Aside = {
     answers,
     rest: restOf(Object.fromEntries(rest)),
     savedAt: copy.savedAt,
     caseId: copy.caseId,
-    by: instead && (instead.audit?.["Last modified by"] ?? ""),
+    by: gone ? null : (instead.audit?.["Last modified by"] ?? ""),
+    anew: gone ? instead?.audit?.["Created by"] ?? (instead ? "" : undefined) : before?.anew,
   };
   saveAside(storage, scope, screeningUuid, form, aside);
   return aside;
@@ -94,7 +103,7 @@ export function updateAside(...[storage, scope, screeningUuid, form, from, to]: 
     const isListed = (q: string) => q in had && holds(listed, q, had[q]);
     return Object.fromEntries([...Object.entries(had).filter(([q]) => !isListed(q)), ...Object.entries(left).filter(([q]) => isListed(q))]);
   };
-  saveAside(storage, scope, screeningUuid, form, { ...stored, answers: now("answers"), rest: restOf(now("rest")) });
+  saveAside(storage, scope, screeningUuid, form, { ...stored, answers: now("answers"), rest: restOf(now("rest")), anew: to?.anew });
 }
 
 export function saveAside(...[storage, scope, screeningUuid, form, aside]: [...At, aside: Aside]): void {
@@ -114,14 +123,15 @@ export function dropAside(...[storage, scope, screeningUuid, form]: At): void {
   }
 }
 
-/** What this user has set aside here, by mark (drafts.ts, draftMark). */
+/** What waits here for this user, by mark (drafts.ts, draftMark). A list that is only there to be read is not among it. */
 export function asideMarks(storage: Storage, scope: DraftScope): Map<string, Aside> {
   const prefix = scopedKey(PREFIX, scope);
   try {
     return new Map(
       keysWith(storage, prefix).flatMap((key) => {
         const aside = read(storage, key);
-        return aside ? [[key.slice(prefix.length), aside] as const] : [];
+        const waits = aside && (aside.anew === undefined || Object.keys(aside.answers).length > 0);
+        return waits ? [[key.slice(prefix.length), aside] as const] : [];
       }),
     );
   } catch {

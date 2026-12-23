@@ -246,7 +246,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
       .then((w) => {
         if (cancelled) return;
         const became = saves.opened(w);
-        if (became) setNoticeState({ ...putBackNote(became), list: became.left || became.refused ? became.form : undefined });
+        if (became) setNoticeState({ ...putBackNote(became), list: became.left || became.refused || became.anew !== undefined ? became.form : undefined });
         // A case opens where its work stands (caseSteps.ts, openingStep), once per case.
         if (openedOn.current === screeningUuid) return;
         openedOn.current = screeningUuid;
@@ -734,7 +734,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
               key={formKey}
               title={CLINICIAN_FORMS[formKey].title}
               note={asideNote(formKey, aside, user?.username ?? "")}
-              whole={!!aside.rest}
+              whole={!!aside.rest && aside.anew === undefined}
               rows={asideRows(woman, formKey, aside)}
               disabled={held}
               onPutBack={() => putBack(formKey)}

@@ -78,6 +78,7 @@ export interface CaseSaves extends Saver {
 const isSubmitted = (woman: WomanCase, form: ClinicianFormKey): boolean => wasSubmitted({ formKey: form, existing: woman.submitted[form] });
 
 const about = (woman: WomanCase, form: ClinicianFormKey, view: FormView): About => ({
+  visit: woman.submitted[form]?.ID,
   caseId: caseIdOf(woman.screening),
   update: isSubmitted(woman, form),
   changed: changedOn(woman, form, view, "kept"),
@@ -196,10 +197,11 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     const aside = asides[form];
     if (!aside) return { form, update, back: 0, left: 0, newer: 0 };
     const copy = loadDraft(storage, scope, of.screening.ID, form);
-    const { answers, back, left, newer } = withAside(of, form, copy?.answers ?? openedView(of, form).kept, aside, copy?.changed);
+    const { answers, back, left, newer, reading } = withAside(of, form, copy?.answers ?? openedView(of, form).kept, aside, copy?.changed);
     if (back.length && !keep(of, form, viewOf(of, form, answers), false).kept) return { form, update, back: 0, left: 0, newer: 0, refused: true };
-    relist(of, form, onlyRows(aside, left));
-    return { form, update, back: back.length, left: left.length, newer: newer.length, ...(aside.rest && { whole: true }) };
+    relist(of, form, onlyRows(aside, [...left, ...reading]));
+    const others = reading.length ? { anew: aside.anew } : aside.rest && { whole: true as const };
+    return { form, update, back: back.length, left: left.length, newer: newer.length, ...others };
   };
 
   const send = async (from: WomanCase, form: ClinicianFormKey, view: FormView, mode: "draft" | "submit", leaving?: "remove" | "keep") => {

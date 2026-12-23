@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { Answers } from "@/forms/engine/answers";
-import { coded, el, given, made, womanWith } from "./__fixtures__/womanCase";
+import { coded, el, forms, given, made, womanWith } from "./__fixtures__/womanCase";
 import { memoryStorage } from "./__fixtures__/memoryStorage";
 import { asideNote, asideRows, putBackNote, stillApart, withAside, type PutBack } from "./aside";
-import { asideMarks, clearAsides, dropAside, loadAside, setAside, updateAside, type Aside } from "./asideStore";
+import { asideMarks, clearAsides, dropAside, loadAside, saveAside, setAside, updateAside, type Aside } from "./asideStore";
 import type { Draft, DraftScope } from "./drafts";
 
 const me: DraftScope = { orgId: 1071, userUuid: "dr-a" };
 const at = "2026-12-22T08:20:00.000Z";
 const uuid = (name: string) => el("imaging", name).concept.uuid;
-const copy = (answers: Answers, changed?: string[]): Draft => ({ answers, savedAt: at, basedOn: "v1", caseId: "P7BCS001", update: true, changed });
+const copy = (answers: Answers, changed?: string[]): Draft => ({ answers, savedAt: at, basedOn: "v1", visit: "i", caseId: "P7BCS001", update: true, changed });
 const birads4 = coded("imaging", "PS Mammogram BI-RADS", "BI-RADS 4");
 const density = coded("imaging", "PS Breast density", "C · heterogeneously dense");
 const mammogram = coded("imaging", "PS Imaging performed", "Mammogram");
@@ -34,11 +34,25 @@ describe("answers that somebody else's save kept out of Avni", () => {
 
   // 23 Dec 2026: a colleague discarded a draft while its writer had it open, and only the writer's last answer was kept
   // for them. Then everything on it was, as theirs: the answers a colleague had thrown away went over those begun anew.
-  it("come with what else was on the form, kept apart from them, when the form is gone, and alone when another stands there", () => {
-    const [all, last] = [{ ...mammogram, ...birads4, ...density }, [uuid("PS Breast density")]];
-    expect(kept(null, copy(all, last)).aside).toMatchObject({ answers: density, rest: { ...mammogram, ...birads4 }, by: null });
-    const { answers, rest } = kept(savedBy("dr.two", "another"), copy(all, last)).aside;
-    expect({ answers, rest }).toEqual({ answers: density, rest: undefined });
+  // And when it was begun anew before the save, again only the last one was, and nothing on the page named the others.
+  it("come with what else was on the form, kept apart from them, when it is gone, also when another has taken its place", () => {
+    const form = copy({ ...mammogram, ...birads4, ...density }, [uuid("PS Breast density")]);
+    const all = { answers: density, rest: { ...mammogram, ...birads4 }, by: null };
+    expect(kept(null, form).aside).toEqual({ ...all, savedAt: at, caseId: "P7BCS001" });
+    const other = savedBy("dr.three", "another");
+    expect(kept({ ...other, audit: { ...other.audit, "Created by": "dr.two" } }, form).aside).toMatchObject({ ...all, anew: "dr.two" });
+    expect(keep(form).aside).toEqual({ answers: density, savedAt: at, caseId: "P7BCS001", by: "dr.two" });
+    // Which visit a copy was of was not noted before.
+    expect(kept(savedBy("dr.two", "another"), { ...form, visit: undefined }).aside).toEqual(keep(form).aside);
+  });
+
+  it("come with it also when another takes the form's place after the save was refused, and once only", () => {
+    const s = memoryStorage();
+    const form = copy({ ...mammogram, ...density }, [uuid("PS Breast density")]);
+    setAside(s, me, "s", "imaging", form, savedBy("dr.two"));
+    const opened = setAside(s, me, "s", "imaging", form, savedBy("dr.two", "another"));
+    expect(opened).toMatchObject({ answers: density, rest: mammogram, by: null, anew: "" });
+    expect(setAside(s, me, "s", "imaging", form, savedBy("dr.three", "another"))).toEqual(opened);
   });
 
   it("are all answers given, in a copy kept before the changed ones were noted", () => {
@@ -95,6 +109,22 @@ describe("answers that somebody else's save kept out of Avni", () => {
     expect(asideMarks(s, me).size).toBe(0);
     updateAside(s, me, "s", "imaging", listed, listed); // dismissed in another window: it stays dismissed
     expect(asideMarks(s, me).size).toBe(0);
+  });
+
+  it("are what signing out and the list speak of, and not what is only there to be read", () => {
+    const s = memoryStorage();
+    const listed = setAside(s, me, "s", "imaging", copy({ ...mammogram, ...density }, [uuid("PS Breast density")]), null);
+    const marks = (to: Aside) => {
+      saveAside(s, me, "s", "imaging", listed);
+      updateAside(s, me, "s", "imaging", listed, to);
+      return asideMarks(s, me).size;
+    };
+    expect(marks({ ...listed, answers: {} })).toBe(1); // the form is gone, and it may all go back
+    expect(marks({ ...listed, anew: "dr.two" })).toBe(1);
+    expect(marks({ ...listed, answers: {}, anew: "" })).toBe(0);
+    expect(loadAside(s, me, "s", "imaging")).toMatchObject({ answers: {}, rest: mammogram, anew: "" });
+    clearAsides(s, me);
+    expect(loadAside(s, me, "s", "imaging")).toBeNull();
   });
 
   it("belong to one user, one case and one form, and go with that user's sign-out", () => {
@@ -160,6 +190,20 @@ describe("what is shown of them", () => {
     ]);
   });
 
+  // 23 Dec 2026: a colleague discarded the draft and began it anew, and what else its writer had saved on it was named nowhere.
+  it("is, of what else was on a form that somebody else has begun again, all that differs, to be read only", () => {
+    const woman = saved({ "PS Imaging performed": "Mammogram", "PS Mammogram BI-RADS": "BI-RADS 2" });
+    const rest = { ...mammogram, ...birads4, ...coded("imaging", "PS Biopsy status", "Not advised") } as Aside["rest"];
+    expect(asideRows(woman, "imaging", { ...aside(density), rest, anew: "dr.two" }).map((r) => [r.element.concept.name, r.mine, r.saved, r.reading])).toEqual([
+      ["PS Mammogram BI-RADS", "BI-RADS 4", "BI-RADS 2", true],
+      ["PS Breast density", "C · heterogeneously dense", "", undefined],
+      ["PS Biopsy status", "Not advised", "", true],
+    ]);
+    // It goes nowhere, so a hospital the form cannot take is named too.
+    const elsewhere = given("assessment", "PS Institution", "A hospital elsewhere") as Aside["rest"];
+    expect(asideRows(womanWith({}), "assessment", { ...aside({}), rest: elsewhere, anew: "" })).toMatchObject([{ mine: "A hospital elsewhere", reading: true }]);
+  });
+
   it("is, of files, those that are not on the form", () => {
     const file = "PS Left CC mammogram DICOM";
     const [a, b, c] = ["https://s3/a.dcm", "https://s3/b.dcm", "https://s3/c.dcm"];
@@ -196,18 +240,24 @@ describe("what goes on waiting", () => {
     expect(stillApart(woman, "imaging", all, "dr.one", [uuid("PS Mammogram BI-RADS"), uuid(file)])?.answers).toEqual({ ...density, [uuid(file)]: ["https://s3/b.dcm"] });
   });
 
-  it("is what else was on a discarded form for as long as no colleague has begun it anew", () => {
+  it("is what else was on a discarded form, too, only to be read once a colleague has begun it anew", () => {
     const begunBy = (who?: string) => {
       const visit = made("imaging", "i", "2026-12-03T05:00:00.000Z", { "PS Imaging performed": "Mammogram" });
       return womanWith({}, { imaging: { ...visit, audit: { ...visit.audit, "Created by": who } } });
     };
     const all = aside(density, birads4);
-    expect(stillApart(womanWith({}), "imaging", all, "dr.one")).toMatchObject({ answers: density, rest: birads4 });
-    expect(stillApart(begunBy("dr.one"), "imaging", all, "dr.one")).toMatchObject({ answers: density, rest: birads4 });
-    for (const other of ["dr.two", undefined]) {
-      expect(stillApart(begunBy(other), "imaging", all, "dr.one")).toMatchObject({ answers: density, rest: undefined });
-      expect(stillApart(begunBy(other), "imaging", aside({}, birads4), "dr.one")).toBeNull();
+    expect(stillApart(womanWith({}), "imaging", all, "dr.one")).toEqual(all);
+    expect(stillApart(begunBy("dr.one"), "imaging", all, "dr.one")).toEqual(all);
+    for (const [other, anew] of [["dr.two", "dr.two"], [undefined, ""]]) {
+      expect(stillApart(begunBy(other), "imaging", all, "dr.one")).toEqual({ ...all, anew });
+      expect(stillApart(begunBy(other), "imaging", aside({}, birads4), "dr.one")).toEqual({ ...aside({}, birads4), anew });
+      expect(stillApart(begunBy(other), "imaging", aside(density), "dr.one")).toEqual(aside(density));
+      // Answered again on the new form, it is not looked for any more.
+      expect(stillApart(begunBy(other), "imaging", all, "dr.one", [uuid("PS Mammogram BI-RADS")])?.rest).toBeUndefined();
     }
+    expect(stillApart(womanWith({}), "imaging", { ...all, anew: "dr.two" }, "dr.one")).toEqual(all); // that one was discarded, too
+    // Begun under the user's own login, but elsewhere: noted when the answers were set aside (asideStore.ts, setAside).
+    expect(stillApart(begunBy("dr.one"), "imaging", { ...all, anew: "dr.one" }, "dr.one")).toEqual({ ...all, anew: "dr.one" });
   });
 });
 
@@ -238,6 +288,34 @@ describe("putting them back into the form", () => {
     expect([names(hidden.back), names(hidden.left)]).toEqual([["PS Mammogram BI-RADS"], ["PS Biopsy result"]]);
     const available = coded("imaging", "PS Biopsy status", "Result available");
     expect(withAside(woman, "imaging", now, { answers: { ...available, ...malignant }, savedAt: at } as Aside)).toMatchObject({ answers: { ...mammogram, ...available, ...malignant }, left: [] });
+  });
+
+  // 23 Dec 2026: an ethnicity sub-category that is not offered under the ethnicity a colleague had corrected took theirs
+  // off the form and went in nowhere, and the page said "Your answers are back".
+  it("leaves out a choice the form does not offer now, and what is there stays", () => {
+    const [ethnicity, state] = [el("assessment", "PS Ethnicity"), el("assessment", "PS State lived most of life")];
+    const [aryans, delhi] = [coded("assessment", "PS Ethnicity", "Aryans"), coded("assessment", "PS State lived most of life", "Delhi")];
+    const now = { ...coded("assessment", "PS Ethnicity", "Dravidian"), ...coded("assessment", "PS State lived most of life", "Tripura") };
+    // As the sub-category's rule goes on UAT.
+    const rule = `({params, imports}) => {
+      const offered = params.entity.getObservationValue("${ethnicity.concept.uuid}") === "${Object.values(aryans)[0]}";
+      const skipped = offered ? [] : [params.formElement.getAnswerWithConceptUuid("${Object.values(delhi)[0]}")];
+      return new imports.rulesConfig.FormElementStatus(params.formElement.uuid, true, null, skipped, []);
+    }`;
+    const pages = forms.assessment.pages.map((p) => ({ ...p, elements: p.elements.map((e) => (e.uuid === state.uuid ? { ...e, rule } : e)) }));
+    const saved = made("assessment", "a", "2026-12-03T05:00:00.000Z", { "PS Ethnicity": "Dravidian", "PS State lived most of life": "Tripura" });
+    const woman = { ...womanWith({}, { assessment: saved }), forms: { ...forms, assessment: { ...forms.assessment, pages } } };
+    const putBack = (answers: Answers) => withAside(woman, "assessment", now, { answers, savedAt: at } as Aside);
+    expect(putBack(delhi)).toMatchObject({ answers: now, back: [], left: [{ mine: "Delhi", saved: "Tripura" }] });
+    expect(putBack({ ...aryans, ...delhi })).toMatchObject({ answers: { ...aryans, ...delhi }, back: [{}, {}], left: [] });
+  });
+
+  it("leaves out what is only there to be read, and hands it back", () => {
+    const woman = saved({ "PS Imaging performed": "Mammogram" });
+    const { answers, back, left, newer, reading } = withAside(woman, "imaging", mammogram, { answers: density, rest: birads4, anew: "dr.two", savedAt: at } as Aside);
+    expect(answers).toEqual({ ...mammogram, ...density });
+    expect([back.length, left.length, newer.length]).toEqual([1, 0, 0]);
+    expect(reading).toMatchObject([{ mine: "BI-RADS 4", reading: true }]);
   });
 
   // 23 Dec 2026: an older BI-RADS took the place of one picked by hand since, and the newer one was nowhere.
@@ -274,17 +352,31 @@ describe("putting them back into the form", () => {
     expect(said(2, 0, { update: true }).text).toBe("Your answers are back in Imaging & reports. Check them, then press Update.");
     expect(said(2, 1)).toEqual({
       tone: "warning",
-      text: "Your answers are back in Imaging & reports, except those still listed above: the form does not ask for them now, because of another answer on it or a corrected screening. Check the form, then submit it.",
+      text: "Your answers are back in Imaging & reports, except those still listed above: the form no longer asks for them or offers that choice, because of another answer on it or a corrected screening. Check the form, then submit it.",
     });
     expect(said(0, 1)).toEqual({
       tone: "warning",
-      text: "Your answers are not back in Imaging & reports: the form does not ask for them now. If another answer on it hides them, correct that one first, then put yours back. If the screening was corrected, they no longer apply.",
+      text: "Your answers are not back in Imaging & reports: the form no longer asks for them or offers that choice. If that comes from another answer on it, correct that one first, then put yours back. If the screening was corrected, they no longer apply.",
     });
     expect(said(0, 0)).toEqual({ tone: "success", text: "Imaging & reports has the same answers as yours now, so nothing had to be put back." });
     expect(said(0, 0, { refused: true })).toEqual({ tone: "warning", text: "This browser could not take your answers back into the form. Type them in again." });
     expect(said(1, 0, { newer: 1 }).text).toBe("Your answers are back in Imaging & reports. Where you had answered again since, the newer answer stays. Check them, then submit it.");
     expect(said(0, 0, { newer: 2 })).toEqual({ tone: "success", text: "You have answered these again since, so your newer answers stay in Imaging & reports." });
     expect(said(2, 0, { whole: true }).text).toBe("The answers are back in Imaging & reports. Check them, then submit it.");
+  });
+
+  // 23 Dec 2026: one of thirty listed answers went back, as a colleague had begun the form again in the meantime, and the
+  // page said "Your answers are back".
+  it("is said to have left out what else was on the old form, when somebody else has begun it again", () => {
+    const said = (back: number, more: Partial<PutBack> = {}) => putBackNote({ form: "imaging", update: false, back, left: 0, newer: 0, anew: "dr.two", ...more });
+    const stays = "What else was on the old form was not put back, because dr.two has begun this one again: it stays listed above, for reading only.";
+    expect(said(1)).toEqual({ tone: "warning", text: `Your last answers are back in Imaging & reports. Check them, then submit it. ${stays}` });
+    expect(said(0, { newer: 1 })).toEqual({ tone: "warning", text: `You have answered these again since, so your newer answers stay in Imaging & reports. ${stays}` });
+    expect(said(0)).toEqual({
+      tone: "warning",
+      text: "Nothing was put back in Imaging & reports, because dr.two has begun it again. What was on the old form stays listed above, for reading only.",
+    });
+    expect(said(0, { anew: "" }).text).toContain("because someone else has begun it again.");
   });
 });
 
@@ -305,5 +397,15 @@ describe("the line above them", () => {
     expect(asideNote("imaging", { ...by(null), rest: birads4 } as Aside, "dr.one")).toBe(
       "Imaging & reports was discarded or deleted before your last answers (22 Dec 2026, 08:20) were sent. This is what was on it, whoever entered it, with your last answers:",
     );
+  });
+
+  it("says that somebody else has begun the form again, and that the rest is there to be read only", () => {
+    const note = (answers: Answers, anew = "dr.two") => asideNote("imaging", { ...by(null), answers, rest: birads4, anew } as Aside, "dr.one");
+    expect(note(density)).toBe(
+      "The Imaging & reports you were filling in was replaced by another one, begun by dr.two, so your last answers (22 Dec 2026, 08:20) were not saved. What else was on the old form is listed below them, for reading only:",
+    );
+    expect(note({})).toBe("The Imaging & reports you were filling in was replaced by another one, begun by dr.two. This was on the old form, whoever entered it, for reading only:");
+    expect(note({}, "")).toContain("replaced by another one, begun by someone else.");
+    expect(note(density, "dr.one")).toContain("replaced by another one, begun under your own login, in another window or on another computer, so your last answers");
   });
 });
