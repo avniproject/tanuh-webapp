@@ -129,6 +129,24 @@ describe("discarding a draft that is in Avni", () => {
     expect(avni.held[0].observations).toEqual({ "Encounter ID": "P7BIR001", "PS Imaging form status": "Draft" });
   });
 
+  // 23 Dec 2026: Avni's answer can come late. By then somebody had filled the form in again and submitted it, and all of it was taken off.
+  it("leaves the form alone when somebody has filled it in since, or when it cannot be looked at again", async () => {
+    const since = { "Encounter ID": "P7BIR001", "PS Imaging form status": "Submitted", "PS Mammogram BI-RADS": "BI-RADS 5" };
+    for (const [then, left] of [["filled in", since], ["offline", { "Encounter ID": "P7BIR001", "PS Imaging form status": "Draft", "PS Mammogram BI-RADS": "BI-RADS 4" }]] as const) {
+      const avni = fakeAvni([draft()]);
+      const real = avni.patch.getMockImplementation()!;
+      avni.patch.mockImplementationOnce(async (...args) => {
+        avni.held[0] = draft({ observations: { ...draft().observations, "PS Mammogram BI-RADS": "BI-RADS 4" } });
+        const answer = await real(...args);
+        if (then === "offline") avni.visitsNow.mockRejectedValue(lostReply());
+        else avni.held[0] = { ...answer, observations: since };
+        return answer;
+      });
+      expect(await discard(avni)).toEqual({ ok: true });
+      expect(avni.held[0].observations).toEqual(left);
+    }
+  });
+
   it("can be done again once somebody has filled in the draft that was discarded", async () => {
     const filled = draft({ "External ID": "discarded-i" });
     const avni = fakeAvni([filled]);

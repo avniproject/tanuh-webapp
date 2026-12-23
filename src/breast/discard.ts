@@ -87,7 +87,11 @@ export async function discardDraft(
     }
     left = true;
     const gone = await patch(current.ID, emptying(formKey, current));
-    if (!isEmptied(gone)) await emptyAgain(formKey, gone, patch);
+    if (!isEmptied(gone)) {
+      // Somebody's save came in between. The answer can have been long on its way, so that goes only while the form still reads like it.
+      const still = await visitsNow(formKey).then((visits) => visits.find((v) => v.ID === gone.ID), () => null);
+      if (still && sameObservations(still.observations ?? {}, gone.observations ?? {})) await emptyAgain(formKey, still, patch);
+    }
     if (savedStatus(gone, FORM_STATUS_OBS[formKey]) !== "submitted") return { ok: true };
     return { ok: true, warning: "Somebody submitted it in the same moment. If their answers are to stand, they have to submit the form again." };
   } catch (err) {
