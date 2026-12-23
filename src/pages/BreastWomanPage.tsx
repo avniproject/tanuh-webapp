@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link as RouterLink, useBlocker, useNavigate, useParams } from "react-router-dom";
 import { patchEncounter, scheduleEncounter, submitEncounter } from "@/api/encounters";
 import { useAuth } from "@/auth/authContext";
+import { serverNow } from "@/auth/serverClock";
 import { BackButton } from "@/components/BackButton";
 import { UploadingDialog } from "@/components/UploadingDialog";
 import { BREAST_HOME, breastSubjectPath } from "@/auth/programmes";
@@ -467,7 +468,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
         observations: {
           [CASE_OBS.status]: CASE_COMPLETED,
           [CASE_OBS.completedBy]: user?.name || user?.username || "",
-          [CASE_OBS.completedOn]: new Date().toISOString(),
+          [CASE_OBS.completedOn]: serverNow().toISOString(),
         },
       });
       casesChanged();
@@ -897,7 +898,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
         biopsyResult={codedAnswerName(imagingObs[IMAGING_OBS.biopsyResult]) ?? null}
         closing={closingNote({ newest: woman.nextReferralAt === null, earlierOpen: woman.earlier.length > 0 })}
         onClose={() => setAskComplete(null)}
-        onComplete={() => void saves.during(markComplete)}
+        onComplete={() => askComplete && void saves.during(markComplete)}
       />
     </Box>
   );
