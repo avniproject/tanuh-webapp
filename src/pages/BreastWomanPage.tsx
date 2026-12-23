@@ -156,7 +156,11 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
   const openedOn = useRef<string | null>(null);
   // What the page is doing with the case, one thing at a time.
   const [busy, setBusy] = useState<"saving" | "checking" | "discarding" | "booking" | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // `form`: the one whose submit or discard it is about. `stale`: that was refused, as Avni held something else by then.
+  const [error, setErrorState] = useState<{ text: string; form?: ClinicianFormKey; stale?: true } | null>(null);
+  const setError = (text: string | null, about: { form?: ClinicianFormKey; stale?: true } = {}) => setErrorState(text ? { text, ...about } : null);
+  /** Such a refusal is old news once the form is saved again, or what it kept out is off the list; `any` failure is once the form is held back anew. */
+  const clearError = (form: ClinicianFormKey, any = false) => setErrorState((e) => (e?.form === form && (any || e.stale) ? null : e));
   // `list`: the form whose answers listed above it speaks of. It goes with that list.
   const [notice, setNoticeState] = useState<{ text: string; tone: "success" | "warning"; list?: ClinicianFormKey } | null>(null);
   const setNotice = (text: string | null, tone: "success" | "warning" = "success") => setNoticeState(text ? { text, tone } : null);
@@ -213,6 +217,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
         state: (formKey, state, reason) => {
           setAutosaved((a) => ({ ...a, [formKey]: state ? { state, at: new Date(), reason } : undefined }));
           if (state === "conflict") setNotice(null); // "Your answers are back" would stand beside those that are not
+          if (state === "conflict" || state === "saved") clearError(formKey, state === "conflict");
         },
         arrived: (formKey) => arrived.current(formKey),
         asides: (listed) => {
@@ -400,7 +405,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
     setBusy(null);
     setToDiscard(null);
     if (!result) return;
-    if (!result.ok) setError(result.message);
+    if (!result.ok) setError(result.message, { form: formKey, stale: result.stale });
     else if (changesOnly) setNotice(`Your changes to ${title} were discarded.`);
     else setNotice(["The draft of", title, "was discarded.", result.warning].filter(Boolean).join(" "), result.warning ? "warning" : "success");
     if (result.ok || result.stale) reloadCase();
@@ -511,7 +516,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
         setAsking({ formKey, view, leaving: result.leaving });
         return;
       }
-      setError(result.message);
+      setError(result.message, { form: formKey, stale: result.stale });
       const { imagingNow } = result;
       // With the imaging form gone altogether the case is read afresh; a review typed so far comes back from this browser.
       if (result.stale || imagingNow === null) reloadCase();
@@ -614,12 +619,12 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
         readOnly={false}
         submitting={busy === "saving"}
         held={busy === "booking"}
-        error={error ?? formWarning(saving)}
+        error={error?.text ?? formWarning(saving)}
         errorAction={
-          error
-            ? asides[formKey] && { label: "See your answers", onClick: () => window.scrollTo({ top: 0, behavior: "smooth" }), disabled: false }
-            : saving.auto?.state === "conflict"
-              ? { label: "Open the form again", onClick: () => reloadCase(), disabled: held }
+          saving.auto?.state === "conflict"
+            ? { label: "Open the form again", onClick: () => reloadCase(), disabled: held }
+            : error && asides[formKey]
+              ? { label: "See your answers", onClick: () => window.scrollTo({ top: 0, behavior: "smooth" }), disabled: false }
               : null
         }
         onChange={(view) => noteChange(formKey, view)}
@@ -738,7 +743,10 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
               rows={asideRows(woman, formKey, aside)}
               disabled={held}
               onPutBack={() => putBack(formKey)}
-              onDismiss={() => saves.dismiss(formKey)}
+              onDismiss={() => {
+                saves.dismiss(formKey);
+                clearError(formKey);
+              }}
             />
           )
         );
@@ -752,7 +760,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
       {/* On a form step, the form shows its own errors; Mark case complete's show here. */}
       {error && step === "responses" && (
         <Alert severity="error" sx={{ mb: 2 }}>
-          {error}
+          {error.text}
         </Alert>
       )}
 
