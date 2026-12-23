@@ -28,7 +28,8 @@ describe("what signing out would delete", () => {
     saveDraft(local, me, "s3", "clinician", { q: 1 }, null, { caseId: "P3BCS001", update: false });
     saveDraft(local, { orgId: 1071, userUuid: "dr-b" }, "s4", "imaging", { q: 1 }, null, { caseId: "P4BCS001", update: false });
     expect(unsentWork(local, memoryStorage(), both)).toEqual([
-      { title: "Case P1BCS001 · Imaging & reports", how: "is saved as a draft once it is open and Avni can be reached", path: subject("s1") },
+      // Most are saved by themselves once they are open. One that Avni refused, or that has a result under a question no longer asked, is not.
+      { title: "Case P1BCS001 · Imaging & reports", how: "is not all in Avni: open it, and submit it if it does not save by itself", path: subject("s1") },
       { title: "Case P2BCS001 · Detailed assessment", how: "needs Update", path: subject("s2") },
       // Submit is held until then, so "needs its submit" alone sent her to a button she could not press. Whether they are in is not known here.
       { title: "Case P3BCS001 · Clinician review", how: "needs its submit (imaging results have to be in first)", path: subject("s3") },
