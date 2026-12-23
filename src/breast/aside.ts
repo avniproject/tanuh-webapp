@@ -32,8 +32,8 @@ const inWords = (woman: WomanCase, form: ClinicianFormKey, e: ElementDef, value:
 
 /**
  * The questions where these answers differ from the form as Avni holds it now, or a new form as it opens. What else was on
- * a discarded form counts only where there is no answer now, unless it is there to be read. A hospital that is to go back
- * counts only when the form offers it.
+ * a discarded form counts only where there is no answer now, unless it is a file or there to be read. A hospital that is
+ * to go back counts only when the form offers it.
  */
 export function asideRows(woman: WomanCase, form: ClinicianFormKey, { answers, rest = {}, anew }: Aside): AsideRow[] {
   const opened = openedView(woman, form).kept;
@@ -44,7 +44,7 @@ export function asideRows(woman: WomanCase, form: ClinicianFormKey, { answers, r
       const { uuid } = element.concept;
       const now = opened[uuid];
       const reading = uuid in rest && anew !== undefined;
-      if (!(uuid in answers) && !(uuid in rest && (reading || isBlank(now)))) return [];
+      if (!(uuid in answers) && !(uuid in rest && (reading || isFile(element) || isBlank(now)))) return [];
       const mine = uuid in answers ? answers[uuid] : rest[uuid];
       const only = reading ? { reading } : {};
       if (isFile(element)) {

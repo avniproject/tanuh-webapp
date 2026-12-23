@@ -138,12 +138,13 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     const { changed = [], ...rest } = about(of, form, view, sent);
     // Set back to what the form had, an answer is no change to it any more, but still the last one given. Where the form
     // had none, it was taken back. Only the one just given counts: a form drawn again without its answers lacks others too.
-    const given = changedAnswers(view.kept, clash.last ?? view.kept);
-    const setBack = given.length === 1 && !changed.includes(given[0]) ? given : [];
-    const [takenBack, still] = [true, false].map((blank) => setBack.filter((q) => isBlank(view.kept[q]) === blank));
+    const { last = view.kept } = clash;
+    const given = changedAnswers(view.kept, last);
+    const just = given.length === 1 ? { question: given[0], before: last[given[0]] } : undefined;
+    const still = just && !isBlank(view.kept[just.question]) ? [just.question] : [];
     clash.last = view.kept;
     const copy = { ...rest, answers: view.kept, savedAt: new Date().toISOString(), basedOn: versionOf(of.submitted[form]), changed: [...changed, ...still] };
-    setAside(storage, scope, of.screening.ID, form, copy, clash.instead, takenBack);
+    setAside(storage, scope, of.screening.ID, form, copy, clash.instead, just);
   };
 
   /** What the page lists of a form becomes `to`, null for nothing. */

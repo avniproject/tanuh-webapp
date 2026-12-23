@@ -3,7 +3,7 @@ import type { Answers } from "@/forms/engine/answers";
 import { coded, el, forms, given, made, womanWith } from "./__fixtures__/womanCase";
 import { memoryStorage } from "./__fixtures__/memoryStorage";
 import { asideNote, asideRows, putBackNote, stillApart, withAside, type PutBack } from "./aside";
-import { asideMarks, clearAsides, dropAside, loadAside, saveAside, setAside, updateAside, type Aside } from "./asideStore";
+import { asideMarks, clearAsides, dropAside, isApart, loadAside, saveAside, setAside, updateAside, type Aside } from "./asideStore";
 import type { Draft, DraftScope } from "./drafts";
 
 const me: DraftScope = { orgId: 1071, userUuid: "dr-a" };
@@ -13,6 +13,8 @@ const copy = (answers: Answers, changed?: string[]): Draft => ({ answers, savedA
 const birads4 = coded("imaging", "PS Mammogram BI-RADS", "BI-RADS 4");
 const density = coded("imaging", "PS Breast density", "C · heterogeneously dense");
 const mammogram = coded("imaging", "PS Imaging performed", "Mammogram");
+const REPORT = "PS Mammogram report";
+const reports = (...names: string[]) => given("imaging", REPORT, names.map((name) => `https://s3/${name}.pdf`));
 /** The form as a colleague saved it. */
 const saved = (observations: Record<string, unknown>) => womanWith({}, { imaging: made("imaging", "i", "2026-12-03T05:00:00.000Z", { "PS Imaging form status": "Submitted", ...observations }) });
 const texts = (woman: ReturnType<typeof saved>, aside: Aside) => asideRows(woman, "imaging", aside).map((r) => [r.element.concept.name, r.mine, r.saved]);
@@ -26,6 +28,7 @@ describe("answers that somebody else's save kept out of Avni", () => {
     return { s, aside: loadAside(s, me, "s", "imaging")! };
   };
   const keep = (...copies: Draft[]) => kept(savedBy("dr.two"), ...copies);
+  const added = (...names: string[]) => copy(reports(...names), [uuid(REPORT)]);
 
   it("are those that were changed, a cleared one among them, and not the rest of the form", () => {
     const { aside } = keep(copy({ ...mammogram, ...birads4 }, [uuid("PS Mammogram BI-RADS"), uuid("PS Breast density")]));
@@ -69,6 +72,22 @@ describe("answers that somebody else's save kept out of Avni", () => {
       answers: { ...coded("imaging", "PS Mammogram BI-RADS", "BI-RADS 2"), ...density },
       savedAt: "2026-12-22T09:00:00.000Z",
     });
+  });
+
+  // Found in a test on 23 Dec 2026: a form was refused, and refused again with one more report on it. The second report
+  // took the place of the first in the list, and the first was neither there nor on the form.
+  it("keep the files among them when more are set aside to the same question", () => {
+    expect(keep(added("saved", "a"), added("saved", "b")).aside.answers).toEqual(reports("saved", "a", "b"));
+    expect(keep(added("a"), copy({}, [uuid(REPORT)])).aside.answers).toEqual(reports("a")); // the last one on the form was taken off
+    const { s } = kept(null, copy({ ...reports("old"), ...density }, [uuid("PS Breast density")]));
+    const { answers, rest } = setAside(s, me, "s", "imaging", added("b"), savedBy("dr.two"));
+    expect({ answers, rest }).toEqual({ answers: { ...density, ...reports("old", "b") }, rest: undefined }); // what was on a form that is gone may still go back
+  });
+
+  it("are all that the copy of a refused form has, also when there are files among them from before", () => {
+    const { aside } = keep(added("a"), added("b"));
+    expect([added("b"), added("b", "c"), copy({}, [uuid(REPORT)])].map((c) => isApart(c, aside))).toEqual([true, false, true]);
+    expect(isApart(copy(birads4, Object.keys(birads4)), keep(copy(density, Object.keys(density))).aside)).toBe(false);
   });
 
   // 23 Dec 2026: what a form had from Avni took the place of an answer set aside earlier, once that form was discarded.
@@ -214,6 +233,11 @@ describe("what is shown of them", () => {
     const woman = saved({ "PS Imaging performed": "Mammogram", [file]: [a, c] });
     expect(texts(woman, aside(given("imaging", file, [a, b])))).toEqual([[file, "1 file not attached", "2 files"]]);
     expect(texts(woman, aside(given("imaging", file, [a])))).toEqual([]);
+  });
+
+  it("is each file of a discarded form that is not on the new one, whatever was added there since", () => {
+    const woman = saved({ "PS Imaging performed": "Mammogram", [REPORT]: ["https://s3/new.pdf"] });
+    expect(texts(woman, { ...aside({}), rest: reports("old", "new") as Aside["rest"] })).toEqual([[REPORT, "1 file not attached", "1 file"]]);
   });
 
   it("says nothing of a value the form works out itself", () => {

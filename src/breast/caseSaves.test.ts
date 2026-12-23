@@ -1161,6 +1161,46 @@ describe("answers that somebody else's save kept out of Avni", () => {
     });
   });
 
+  // Found in a test on 23 Dec 2026: the second report took the place of the first in the list, and the first was lost.
+  describe("are, when the form is refused twice with a file added each time", () => {
+    const reports = (...names: string[]) => given("imaging", "PS Mammogram report", names.length ? names.map((name) => `https://s3/${name}.pdf`) : undefined);
+    const colleague = (birads: string, on: string) =>
+      ({ ...made("imaging", "i", "2026-12-02T05:00:00.000Z", { "PS Imaging form status": "Draft", "PS Imaging performed": "Mammogram", "PS Mammogram BI-RADS": birads }), audit: { "Last modified at": on, "Last modified by": "dr.two" } }) as EncounterApiResponse;
+    const refusedTwice = async () => {
+      const avni = fakeAvni([colleague("BI-RADS 1", "2026-12-22T08:00:00.000Z")]);
+      const page = open(avni);
+      avni.held[0] = colleague("BI-RADS 2", "2026-12-22T09:00:00.000Z");
+      page.type("imaging", reports("first"));
+      await page.saves.flush();
+      page.reread();
+      avni.held[0] = colleague("BI-RADS 3", "2026-12-22T10:00:00.000Z");
+      page.type("imaging", reports("second"));
+      await page.saves.flush();
+      return { avni, ...page };
+    };
+
+    it("both files, and both go back", async () => {
+      const { avni, saves, shown, type, reread } = await refusedTwice();
+      reread();
+      expect(shown.asides.imaging?.answers).toEqual(reports("first", "second"));
+      expect(reread("imaging")).toMatchObject({ back: 1, left: 0 });
+      type("imaging", {});
+      await saves.flush();
+      expect(avni.held[0].observations).toMatchObject({ "PS Mammogram BI-RADS": "BI-RADS 3", "PS Mammogram report": ["https://s3/first.pdf", "https://s3/second.pdf"] });
+    });
+
+    it("less each one that is taken off that form again", async () => {
+      const { storage, type } = await refusedTwice();
+      const listed = () => loadAside(storage, scope, "s", "imaging")?.answers;
+      type("imaging", reports("second", "third"));
+      expect(listed()).toEqual(reports("first", "second", "third"));
+      type("imaging", reports("third"));
+      expect(listed()).toEqual(reports("first", "third"));
+      type("imaging", reports());
+      expect(listed()).toEqual(reports("first"));
+    });
+  });
+
   it("are also those given while the refused save was on its way", async () => {
     const avni = fakeAvni([draftOf({ "PS Height cm": 158 })]);
     const { saves, shown, storage, type, reread } = open(avni);

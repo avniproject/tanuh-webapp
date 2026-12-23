@@ -51,8 +51,15 @@ function read(storage: Storage, key: string): Aside | null {
 
 export const loadAside = (...[storage, scope, screeningUuid, form]: At): Aside | null => read(storage, keyOf(scope, screeningUuid, form));
 
-const holds = (some: Aside["answers"], question: string, value: AnswerValue | null): boolean =>
-  question in some && JSON.stringify(some[question]) === JSON.stringify(value);
+/** The files of an answer, by their links: only an answer of files has any. */
+const links = (value: AnswerValue | null | undefined): string[] =>
+  Array.isArray(value) && (value as unknown[]).every((v) => typeof v === "string" && /^https?:/.test(v)) ? (value as string[]) : [];
+
+/** Of files, that all of them are there: more can be (setAside). */
+const holds = (some: Aside["answers"], question: string, value: AnswerValue | null): boolean => {
+  const files = links(some[question]);
+  return files.length ? links(value).every((link) => files.includes(link)) : question in some && JSON.stringify(some[question]) === JSON.stringify(value);
+};
 
 const given = (copy: Draft): string[] => Object.keys(copy.answers).filter((q) => !isBlank(copy.answers[q]));
 const valuesOf = (copy: Draft, questions: string[]): Aside["answers"] => Object.fromEntries(questions.map((q) => [q, copy.answers[q] ?? null]));
@@ -66,20 +73,30 @@ export function isApart(copy: Draft, aside: Aside | undefined): boolean {
 }
 
 /**
- * Sets aside what a copy changed, over anything set aside before it, and returns all of it. `instead`: the form as Avni
- * holds it now, null when there is none. When the copy's own is gone, what else the copy had is only here too, and is
- * kept apart from what was changed: most of it may be a colleague's. `takenBack`: the questions whose answer was set
- * aside before and is no more.
+ * Sets aside what a copy changed, over anything set aside before it, and returns all of it: an answer takes the place of
+ * the earlier one, files join those there. `instead`: the form as Avni holds it now, null when there is none. When the
+ * copy's own is gone, what else the copy had is only here too, and is kept apart from what was changed: most of it may be
+ * a colleague's. `just`: the one question that was answered again since these were last set aside, and its answer then.
+ * One that the copy does not change any more was taken back, and of files those that are not in it now were.
  */
-export function setAside(...[storage, scope, screeningUuid, form, copy, instead, takenBack = []]: [...At, copy: Draft, instead: EncounterApiResponse | null, takenBack?: string[]]): Aside {
+export function setAside(
+  ...[storage, scope, screeningUuid, form, copy, instead, just]: [...At, copy: Draft, instead: EncounterApiResponse | null, just?: { question: string; before: AnswerValue | undefined }]
+): Aside {
   const before = loadAside(storage, scope, screeningUuid, form);
   const changed = changesIn(copy);
   const gone = !instead || (!!copy.visit && instead.ID !== copy.visit);
   // Set aside already, when the save was refused: who had saved the form was known then, and may not be Avni's last word now.
-  if (before && !gone && !takenBack.length && Object.entries(changed).every(([q, value]) => holds(before.answers, q, value))) return before;
+  if (before && !gone && !just && Object.entries(changed).every(([q, value]) => holds(before.answers, q, value))) return before;
   const answers = { ...before?.answers };
-  takenBack.forEach((q) => delete answers[q]);
-  Object.assign(answers, changed);
+  const offered = before?.anew === undefined ? before?.rest : undefined; // files of a form that is gone, which may go back too
+  for (const q of new Set([...Object.keys(changed), ...(just ? [just.question] : [])])) {
+    const takenOff = q === just?.question ? links(just.before).filter((link) => !links(copy.answers[q]).includes(link)) : [];
+    const files = new Set([...links(answers[q] ?? offered?.[q]), ...links(changed[q])]);
+    takenOff.forEach((link) => files.delete(link));
+    if (files.size) answers[q] = [...files];
+    else if (q in changed) answers[q] = changed[q];
+    else delete answers[q];
+  }
   const rest = Object.entries({ ...before?.rest, ...(gone && valuesOf(copy, given(copy))) }).filter(([q]) => !(q in answers));
   const aside: Aside = {
     answers,
