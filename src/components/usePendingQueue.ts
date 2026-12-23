@@ -11,6 +11,7 @@ import {
 import {
   findInLocation,
   getAllEncountersWithLocation,
+  isPatientDeleted,
   type EncounterListParams,
   type EncounterWithLocation,
 } from "@/api/impl";
@@ -174,8 +175,10 @@ export async function readReviewsByPlace(
   const placed = new Set<string>();
   let standaloneTotal = 0;
   for (const { standalone, program } of reads) {
-    standaloneTotal += standalone.totalElements;
-    for (const e of standalone.content) byUuid.set(e.encounterUuid, e);
+    // A review whose patient the server marks deleted is left out, and off the total (PE-412).
+    const kept = standalone.content.filter((e) => !isPatientDeleted(e));
+    standaloneTotal += standalone.totalElements - (standalone.content.length - kept.length);
+    for (const e of kept) byUuid.set(e.encounterUuid, e);
     for (const e of program.rows) {
       programme.set(e.encounterUuid, e);
       if (!program.unchecked.has(e.encounterUuid)) placed.add(e.encounterUuid);

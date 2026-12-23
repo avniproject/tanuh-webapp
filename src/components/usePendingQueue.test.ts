@@ -818,6 +818,17 @@ describe("readReviewsByPlace", () => {
     expect(forgot).toBeLessThan(m.getProgram.mock.invocationCallOrder[0]);
   });
 
+  // PE-412: a review whose patient the server marks deleted is left out of the list and its total, completed ones too.
+  it("leaves out the reviews of a patient the server marks deleted, and takes them off the total", async () => {
+    const gone = { ...review("b"), subject: { ...review("b").subject, voided: true } };
+    // The server counts 3 reviews; it sent two of them, one of a deleted patient.
+    m.getAll.mockResolvedValue({ content: [review("a"), gone], totalElements: 3 });
+    m.getProgram.mockResolvedValue(program([]));
+    const read = await readReviewsByPlace(["d1"], { encounterType: "Clinician Review Form", status: "completed" });
+    expect(read.content.map((e) => e.encounterUuid)).toEqual(["a"]);
+    expect(read.totalElements).toBe(2);
+  });
+
   it("reads nothing for no places", async () => {
     const read = await readReviewsByPlace([], { encounterType: "Clinician Review Form", status: "scheduled" });
     expect(read.content).toEqual([]);
