@@ -3,7 +3,7 @@ import type { EncounterApiResponse } from "@/api/types";
 import type { Answers } from "@/forms/engine/answers";
 import { isVisible } from "@/forms/engine/ruleRunner";
 import { el, given, made, womanWith } from "./__fixtures__/womanCase";
-import { allInAvni, bookedVisitFor, changedSince, formBehind, openedView, reviewUnbooked, rulesDate, viewOf, withFresh, withSaved, type WomanCase } from "./womanCase";
+import { allInAvni, bookedVisitFor, changedSince, formBehind, openedView, reviewUnbooked, rulesDate, viewOf, withFresh, withHospital, withSaved, type WomanCase } from "./womanCase";
 
 // Mark case complete reads the case again first: it must not complete a case a colleague has changed
 // since this page was opened (a biopsy marked as advised keeps the case open).
@@ -160,6 +160,13 @@ describe("openedView", () => {
 
   it("starts a form never saved with the only hospital of the area filled in", () => {
     expect(openedView(womanWith({}), "assessment").answers[institution.concept.uuid]).toBe("h1");
+  });
+
+  it("leaves the hospital open on a form saved without one, also when it is drawn from this browser's copy", () => {
+    const woman = womanWith({}, { assessment });
+    const copy = { ...openedView(woman, "assessment").kept, ...given("assessment", "PS Height cm", 160) };
+    expect(withHospital(woman, "assessment", copy)).toEqual(copy);
+    expect(withHospital(womanWith({}), "assessment", copy)[institution.concept.uuid]).toBe("h1"); // never saved
   });
 
   it("is worked out once for each reading of the case, and again after a save", () => {

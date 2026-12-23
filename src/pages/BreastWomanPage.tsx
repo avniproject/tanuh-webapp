@@ -565,7 +565,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
         form={woman.forms[formKey]}
         subject={subject}
         draft={visit}
-        // A draft kept from before her institution was filled in for her gets it now.
+        // A new form kept from before her institution was filled in for her gets it now.
         initialAnswers={kept ? withHospital(woman, formKey, kept.answers) : opened.kept}
         // Answers a form in progress was left with, never sent: opening it sends them, with no further change needed.
         startsChanged={!!kept && status !== "submitted" && formKey !== "clinician"}

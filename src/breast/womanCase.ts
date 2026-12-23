@@ -224,9 +224,14 @@ export function visitAnswers(visit: EncounterApiResponse | null, registry: Conce
   return visit ? answersFromApi(visit.observations ?? {}, registry) : { answers: {}, unmapped: new Set() };
 }
 
-/** Answers with the form's hospital question filled in where her area or the referral settles it (places.ts). */
+/**
+ * Answers with the form's hospital question filled in where her area or the referral settles it (places.ts), while the
+ * form was never saved. On a saved one the question stays open: what the page filled in would pass for the user's change.
+ */
 export const withHospital = (woman: WomanCase, form: ClinicianFormKey, answers: Answers): Answers =>
-  prefillPlaces(allElements(woman.forms[form]), woman.placesOf, answers, placeName(woman.screening.observations?.[BREAST_OBS.facility]));
+  woman.submitted[form]
+    ? answers
+    : prefillPlaces(allElements(woman.forms[form]), woman.placesOf, answers, placeName(woman.screening.observations?.[BREAST_OBS.facility]));
 
 const opened = new WeakMap<WomanCase, Partial<Record<ClinicianFormKey, FormView>>>();
 

@@ -12,7 +12,7 @@ import { BREAST_OBS, BREAST_VISITS, CLINICIAN_FORM_KEYS, isDiscarded, type Clini
 import { createCaseSaves } from "./caseSaves";
 import { deleteDraft, loadDraft, type DraftScope } from "./drafts";
 import { versionOf } from "./version";
-import { openedView, viewOf, withSaved, type WomanCase } from "./womanCase";
+import { openedView, viewOf, withHospital, withSaved, type WomanCase } from "./womanCase";
 
 const scope: DraftScope = { orgId: 1071, userUuid: "dr-a" };
 const height = (cm: number) => given("assessment", "PS Height cm", cm);
@@ -74,9 +74,12 @@ function open(avni: Avni, storage = memoryStorage(), read = asRead(avni), area =
   /** The form starts from the saved answers, or from a copy, and is changed like this. */
   const type = (form: ClinicianFormKey, more: Answers) => {
     const woman = saves.woman()!;
-    const before = views[form]?.kept ?? copy(form)?.answers ?? openedView(woman, form).kept;
+    const kept = copy(form);
+    const before = views[form]?.kept ?? (kept ? withHospital(woman, form, kept.answers) : openedView(woman, form).kept);
     return saves.changed(form, (views[form] = viewOf(woman, form, { ...before, ...more })));
   };
+  /** The user goes to another step: the form is drawn again when they come back to it. */
+  const leave = (form: ClinicianFormKey) => void delete views[form];
   /** Avni takes the next save in, and neither its answer nor anything after it comes through until `line.down` is false. */
   const loseNext = () => void (losing = true);
   /** The page reads the case afresh, to put the answers set aside of a form back into it say, and its forms are drawn again. */
@@ -85,7 +88,7 @@ function open(avni: Avni, storage = memoryStorage(), read = asRead(avni), area =
     CLINICIAN_FORM_KEYS.forEach((form) => delete views[form]);
     return saves.opened(asRead(avni, area));
   };
-  return { saves, shown, storage, line, copy, type, loseNext, reread, invalidate, schedule, settled, view: (form: ClinicianFormKey) => views[form]! };
+  return { saves, shown, storage, line, copy, type, leave, loseNext, reread, invalidate, schedule, settled, view: (form: ClinicianFormKey) => views[form]! };
 }
 /** The next new visit is on its way until told to land. */
 function landing(avni: Avni) {
@@ -797,6 +800,24 @@ describe("answers that somebody else's save kept out of Avni", () => {
     }
     expect(avni.held[1].observations).toMatchObject({ "PS Institution": { "Mammography Centre": HOSPITAL.name }, "PS Weight kg": 60 });
     expect(shown.asides.assessment?.answers).toEqual(picked);
+  });
+
+  // 23 Dec 2026: the page filled in the hospital she was referred to when it drew the form again, and took that for the user's newer answer.
+  it("go back also when the form was drawn again since: a hospital that was picked goes by nothing the page fills in", async () => {
+    const picked = given("assessment", "PS Institution", SECOND_HOSPITAL.uuid);
+    const submitted = { "PS Assessment form status": "Submitted" };
+    const avni = fakeAvni([draftOf({ ...submitted, "PS Height cm": 158 })]);
+    const area = [HOSPITAL, SECOND_HOSPITAL];
+    const { saves, copy, type, leave, reread, view } = open(avni, memoryStorage(), asRead(avni, area), area);
+    type("assessment", picked);
+    avni.held[0] = byOther({ ...submitted, "PS Height cm": 170 });
+    expect(await saves.submit("assessment", view("assessment"))).toMatchObject({ ok: false, stale: true });
+    reread();
+    type("assessment", weight(60));
+    leave("assessment");
+    type("assessment", waist(80));
+    expect(reread("assessment")).toEqual({ form: "assessment", update: true, back: 1, left: 0, newer: 0 });
+    expect(copy("assessment")?.answers).toMatchObject({ ...picked, ...weight(60), ...waist(80) });
   });
 
   // 23 Dec 2026: the older answer took the place of the newer one, which was then nowhere.
