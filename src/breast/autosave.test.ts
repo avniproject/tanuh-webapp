@@ -122,6 +122,24 @@ describe("autosave", () => {
     expect(states[states.length - 1]).toBe("imaging:saved");
   });
 
+  // The line under the form went on saying "Draft saved to Avni at 10:30" with a newer answer above it.
+  it("says that a form has something waiting also while another form is being sent", async () => {
+    const { save, auto, states } = setup();
+    auto.changed("assessment", p({ a: 1 }), {});
+    await auto.flush();
+    const imaging = held();
+    save.mockReturnValueOnce(imaging.promise);
+    auto.changed("imaging", p({ b: 1 }), {});
+    const sent = auto.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    auto.changed("assessment", p({ a: 2 }), {});
+    auto.changed("imaging", p({ b: 2 }), {}); // this is the one on its way: what it is, the end of its save says
+    expect(states.slice(3)).toEqual(["imaging:waiting", "imaging:saving", "assessment:waiting"]);
+    imaging.end();
+    await sent;
+    expect(states.slice(6)).toEqual(["imaging:waiting"]);
+  });
+
   it("sends a change taken back during the save, since Avni now holds it", async () => {
     const { save, auto } = setup();
     const first = held();

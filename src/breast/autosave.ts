@@ -72,6 +72,7 @@ export function createAutosave<F extends string, P extends { answers: Answers }>
   let slots = new Map<F, Slot<P>>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let running: Promise<void> | null = null;
+  let sending: F | null = null;
   let paused = false;
   let stopped = false;
   // When the oldest change was made that no save has been tried for.
@@ -102,8 +103,10 @@ export function createAutosave<F extends string, P extends { answers: Answers }>
       if (paused) break;
       if (slots.get(form) !== slot) continue; // reset while an earlier form was being sent
       const sent = slot.latest;
+      sending = form;
       tell(form, slot, "saving");
       const outcome = await save(form, sent).catch((): SaveOutcome => ({ state: "retry" }));
+      sending = null;
       if (slots.get(form) !== slot) continue; // reset while it was being sent
       if (outcome.state === "saved") {
         Object.assign(slot, { baseline: sent.answers, unsure: false, refused: null, reason: undefined, dirty: !same(form, slot.latest.answers, sent.answers) });
@@ -146,8 +149,8 @@ export function createAutosave<F extends string, P extends { answers: Answers }>
       const dirty = slot.unsure || !same(form, payload.answers, slot.baseline);
       if (!dirty && !slot.dirty) return; // redrawn, not changed
       slot.dirty = dirty;
-      // While a send runs, its end decides whether this change still has to go.
-      if (!running) tell(form, slot, !dirty ? null : waits(form, slot) ? "waiting" : "refused");
+      // While this form is being sent, the end of that decides whether the change still has to go.
+      if (sending !== form) tell(form, slot, !dirty ? null : waits(form, slot) ? "waiting" : "refused");
       if (waits(form, slot)) {
         since ??= Date.now();
         arm(Math.min(AUTOSAVE_DELAY_MS, since + AUTOSAVE_MAX_WAIT_MS - Date.now()));
