@@ -14,8 +14,11 @@ export function reviewDraftKey(page: { encounterUuid?: string; screeningUuid?: s
   return page.screeningUuid ? `${CASE_PREFIX}${page.screeningUuid}` : `${PREFIX}${page.encounterUuid}`;
 }
 
-/** The answers as they are kept: with the case they are about beside them, so that signing out can name it. */
-type Kept = FormState & { caseId?: string | null };
+/**
+ * The answers as they are kept: with the case they are about beside them, so that signing out can name it. `givenBack`:
+ * the case went back to the queue, and cannot be submitted before its writer takes it again.
+ */
+type Kept = FormState & { caseId?: string | null; givenBack?: true };
 
 export function keepReviewDraft(storage: Pick<Storage, "setItem">, key: string, form: FormState, caseId: string | null | undefined): void {
   try {
@@ -39,7 +42,19 @@ export function loadReviewDraft(storage: Pick<Storage, "getItem">, key: string):
   const kept = read(storage, key);
   if (!kept) return null;
   delete kept.caseId;
+  delete kept.givenBack;
   return kept;
+}
+
+/** The case was released: signing out does not ask about its answers until they are kept anew. They stay for whoever wrote them. */
+export function reviewGivenBack(storage: Pick<Storage, "getItem" | "setItem">, key: string): void {
+  const kept = read(storage, key);
+  if (!kept) return;
+  try {
+    storage.setItem(key, JSON.stringify({ ...kept, givenBack: true } satisfies Kept));
+  } catch {
+    // Storage full: signing out asks about it, as it did before.
+  }
 }
 
 function keysOf(storage: Pick<Storage, "key" | "length">): string[] {
@@ -57,11 +72,11 @@ const started = (form: FormState): boolean =>
   !!form.provisionalDiagnosis ||
   !!form.notes?.trim();
 
-/** The reviews begun in this tab and not submitted: the page of each, and its case. */
+/** The reviews begun in this tab that can still be submitted: the page of each, and its case. */
 export function unsentReviews(storage: Pick<Storage, "key" | "length" | "getItem">): Array<{ path: string; caseId: string | null }> {
   return keysOf(storage).flatMap((key) => {
     const kept = read(storage, key);
-    if (!kept || !started(kept)) return [];
+    if (!kept || kept.givenBack || !started(kept)) return [];
     const path = key.startsWith(CASE_PREFIX) ? oralCasePath(key.slice(CASE_PREFIX.length)) : oralReviewPath(key.slice(PREFIX.length));
     return [{ path, caseId: kept.caseId ?? null }];
   });

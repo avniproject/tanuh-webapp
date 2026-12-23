@@ -74,7 +74,7 @@ import { computeAgreement } from "./agreement";
 import { caseNoticeText, decideCaseAccess, decideSubmit, formToShow, noticeWaitingFor, showsReviewForm } from "./caseAccess";
 import { caseHeading } from "./caseHeading";
 import { bookHighRiskFollowUps, type FollowUp } from "./followUps";
-import { keepReviewDraft, loadReviewDraft, reviewDraftKey } from "./reviewDrafts";
+import { keepReviewDraft, loadReviewDraft, reviewDraftKey, reviewGivenBack } from "./reviewDrafts";
 import {
   collectPhotos,
   deriveClassification,
@@ -212,6 +212,9 @@ async function loadCase(screeningUuid: string): Promise<CasePage> {
   };
 }
 
+// PE-249: with the review queue on, only the clinician holding the case can complete it.
+const accessTo = (page: LoadedState, viewer: string) => decideCaseAccess(page.queueOn, page, viewer, page.loadedAt);
+
 export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
   const { data: page, error: loadError } = useAsync(
     () => (screeningUuid ? loadCase(screeningUuid) : loadReview(encounterUuid ?? "")),
@@ -234,9 +237,11 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
   const caseId = loaded
     ? readObs<string>(loaded.screening.observations as Record<string, unknown>, ENCOUNTER_ID_CONCEPT) || loaded.subject["External ID"]
     : undefined;
+  // On a case they do not have, their earlier answers are kept as they are: given back, perhaps.
+  const theirs = !!loaded && !accessTo(loaded, viewer).locked;
   useEffect(() => {
-    if (form !== null && loaded) keepReviewDraft(window.sessionStorage, storageKey, form, caseId);
-  }, [form, loaded, storageKey, caseId]);
+    if (form !== null && theirs) keepReviewDraft(window.sessionStorage, storageKey, form, caseId);
+  }, [form, theirs, storageKey, caseId]);
 
   const [submitting, setSubmitting] = useState(false);
   // PE-249: the review was sent with Complete and review next case, so the next case opens once it is saved.
@@ -323,9 +328,10 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
     presentPhotos.length,
   );
   const completed = !!loaded.review && isCompleted(loaded.review);
-  // PE-249: with the review queue on, only the clinician holding the case can complete it.
-  const access = decideCaseAccess(loaded.queueOn, loaded, viewer, loaded.loadedAt);
+  const access = accessTo(loaded, viewer);
   const readOnly = completed || isLegacy || saved !== null || !!loaded.unavailable || access.locked;
+  // What was typed while the review is on its way would stay on the page and never reach Avni.
+  const locked = readOnly || submitting;
   // Once saved, the hold is over: the review is completed.
   const notice = saved === null ? access.notice : null;
   // PE-305: a case the viewer does not hold shows the patient, the signals and the photos, without the review form.
@@ -615,6 +621,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
     setReleaseError(null);
     try {
       await releaseCase(loaded.review.ID, viewer);
+      reviewGivenBack(window.sessionStorage, storageKey);
       if (mounted.current) navigate(oralListPath("pending"));
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -760,7 +767,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
               isHighestRisk={isHighestRisk}
               highestRiskDisabled={highestRiskDisabled}
               highestRiskMissing={!readOnly && highestRiskMissing}
-              readOnly={readOnly}
+              readOnly={locked}
               controls={!caseOnly}
               missing={!readOnly && assessable && !effectiveForm.photoVerdicts[photo.slot]}
               onHighestRiskChange={(checked) =>
@@ -851,7 +858,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
                   select
                   label="Provisional diagnosis"
                   value={effectiveForm.provisionalDiagnosis}
-                  disabled={readOnly}
+                  disabled={locked}
                   required
                   error={diagnosisMissing}
                   helperText={diagnosisMissing ? "Select a provisional diagnosis." : ""}
@@ -884,7 +891,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
                   select
                   label="Provisional diagnosis sub-type"
                   value={effectiveForm.provisionalSubType}
-                  disabled={readOnly}
+                  disabled={locked}
                   required
                   error={subTypeMissing}
                   helperText={subTypeMissing ? "Select a sub-type." : ""}
@@ -935,7 +942,7 @@ export function ReviewForm({ encounterUuid, screeningUuid, onBack }: Props) {
                 multiline
                 minRows={3}
                 value={effectiveForm.notes}
-                disabled={readOnly}
+                disabled={locked}
                 onChange={(e) => updateForm({ ...effectiveForm, notes: e.target.value })}
               />
             </Stack>

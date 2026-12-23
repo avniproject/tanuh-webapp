@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clearReviewDrafts, keepReviewDraft, loadReviewDraft, ownReviewDrafts, reviewDraftKey } from "./reviewDrafts";
+import { clearReviewDrafts, keepReviewDraft, loadReviewDraft, ownReviewDrafts, reviewDraftKey, reviewGivenBack, unsentReviews } from "./reviewDrafts";
 import { emptyForm } from "./reviewPhotos";
 
 function fakeStorage(entries: Record<string, string>) {
@@ -32,6 +32,23 @@ describe("review drafts", () => {
     expect(loadReviewDraft(s, "review-form:r2")).toEqual(form);
     s.setItem("review-form:r3", "{not json");
     expect([loadReviewDraft(s, "review-form:r3"), loadReviewDraft(s, "review-form:r4")]).toEqual([null, null]);
+  });
+
+  // 23 Dec 2026: signing out asked to submit a case that had been released, and its link opened a page that says "Waiting".
+  it("are not asked about once their case went back to the queue, until it is taken again: they are still there then", () => {
+    const s = fakeStorage({});
+    const form = { ...emptyForm, notes: "Ulcer." };
+    keepReviewDraft(s, "review-form:r1", form, "P1OCS001");
+    const asked = [{ path: "/oral-cancer-screening/review/r1", caseId: "P1OCS001" }];
+    expect(unsentReviews(s)).toEqual(asked);
+    reviewGivenBack(s, "review-form:r1");
+    expect(unsentReviews(s)).toEqual([]);
+    expect(loadReviewDraft(s, "review-form:r1")).toEqual(form);
+    keepReviewDraft(s, "review-form:r1", form, "P1OCS001");
+    expect(unsentReviews(s)).toEqual(asked);
+    reviewGivenBack(s, "review-form:r2"); // nothing was filled in there
+    expect([...s.m.keys()]).toEqual(["review-form:r1"]);
+    expect(() => reviewGivenBack({ ...s, setItem: () => { throw new Error("QuotaExceededError"); } }, "review-form:r1")).not.toThrow();
   });
 
   it("are all cleared on sign-out, and nothing else is", () => {
