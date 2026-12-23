@@ -1189,6 +1189,13 @@ describe("answers that somebody else's save kept out of Avni", () => {
       expect(avni.held[0].observations).toMatchObject({ "PS Mammogram BI-RADS": "BI-RADS 3", "PS Mammogram report": ["https://s3/first.pdf", "https://s3/second.pdf"] });
     });
 
+    it("only the second once the first was left out", async () => {
+      const { saves, shown, reread } = await refusedTwice();
+      saves.dismiss("imaging");
+      reread();
+      expect(shown.asides.imaging?.answers).toEqual(reports("second"));
+    });
+
     it("less each one that is taken off that form again", async () => {
       const { storage, type } = await refusedTwice();
       const listed = () => loadAside(storage, scope, "s", "imaging")?.answers;

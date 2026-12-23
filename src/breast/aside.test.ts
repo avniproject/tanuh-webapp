@@ -87,6 +87,15 @@ describe("answers that somebody else's save kept out of Avni", () => {
     expect({ answers, rest }).toEqual({ answers: { ...density, ...reports("old", "b") }, rest: undefined }); // what was on a form that is gone may still go back
   });
 
+  // 23 Dec 2026: the discarded form's report was called the user's own, and went on the form that a colleague had begun in its place.
+  it("are only the user's own files when somebody else has begun the form that was gone", () => {
+    for (const visit of [undefined, "i"]) {
+      const { s } = kept(null, copy({ ...reports("old"), ...density }, [uuid("PS Breast density")]));
+      const { answers } = setAside(s, me, "s", "imaging", { ...added("b"), visit }, savedBy("dr.two", "another"));
+      expect(answers).toEqual({ ...density, ...reports("b") });
+    }
+  });
+
   it("are all that the copy of a refused form has, also when there are files among them from before", () => {
     const { aside } = keep(added("a"), added("b"));
     expect([added("b"), added("b", "c"), copy({}, [uuid(REPORT)])].map((c) => isApart(c, aside))).toEqual([true, false, true]);
@@ -135,6 +144,24 @@ describe("answers that somebody else's save kept out of Avni", () => {
     expect(asideMarks(s, me).size).toBe(0);
     updateAside(s, me, "s", "imaging", listed, listed); // dismissed in another window: it stays dismissed
     expect(asideMarks(s, me).size).toBe(0);
+  });
+
+  // 23 Dec 2026: a report that was left out came back with the next one, and both went on the form.
+  it("lose each file that the page lists no more, also when others have joined it since", () => {
+    const s = memoryStorage();
+    const now = () => loadAside(s, me, "s", "imaging");
+    const first = setAside(s, me, "s", "imaging", added("a", "b"), savedBy("dr.two"));
+    setAside(s, me, "s", "imaging", added("c"), savedBy("dr.two"));
+    updateAside(s, me, "s", "imaging", first, { ...first, answers: reports("b") as Aside["answers"] });
+    expect(now()?.answers).toEqual(reports("b", "c"));
+    updateAside(s, me, "s", "imaging", first, null);
+    expect(now()?.answers).toEqual(reports("c"));
+    dropAside(s, me, "s", "imaging");
+    // One that was on a discarded form, and is listed apart from the user's own until those join it.
+    const gone = setAside(s, me, "s", "imaging", copy({ ...reports("old"), ...density }, [uuid("PS Breast density")]), null);
+    setAside(s, me, "s", "imaging", added("c"), savedBy("dr.two"));
+    updateAside(s, me, "s", "imaging", gone, null);
+    expect(now()).toMatchObject({ answers: reports("c") });
   });
 
   it("are what signing out and the list speak of, and not what is only there to be read", () => {

@@ -88,7 +88,8 @@ export function setAside(
   // Set aside already, when the save was refused: who had saved the form was known then, and may not be Avni's last word now.
   if (before && !gone && !just && Object.entries(changed).every(([q, value]) => holds(before.answers, q, value))) return before;
   const answers = { ...before?.answers };
-  const offered = before?.anew === undefined ? before?.rest : undefined; // files of a form that is gone, which may go back too
+  // Files of a form that is gone may go back too, but not on one that somebody else has begun in its place.
+  const offered = before?.anew === undefined && (!instead || instead.ID === copy.visit) ? before?.rest : undefined;
   for (const q of new Set([...Object.keys(changed), ...(just ? [just.question] : [])])) {
     const takenOff = q === just?.question ? links(just.before).filter((link) => !links(copy.answers[q]).includes(link)) : [];
     const files = new Set([...links(answers[q] ?? offered?.[q]), ...links(changed[q])]);
@@ -118,10 +119,18 @@ export function setAside(
 export function updateAside(...[storage, scope, screeningUuid, form, from, to]: [...At, from: Aside, to: Aside | null]): void {
   const stored = loadAside(storage, scope, screeningUuid, form);
   if (!stored) return;
+  const [listedFiles, leftFiles] = [from, to].map((aside) => (q: string) => links(aside?.answers[q] ?? aside?.rest?.[q]));
   const now = (part: "answers" | "rest") => {
     const [had, listed, left] = [stored, from, to].map((aside): Aside["answers"] => ({ ...aside?.[part] }));
-    const isListed = (q: string) => q in had && holds(listed, q, had[q]);
-    return Object.fromEntries([...Object.entries(had).filter(([q]) => !isListed(q)), ...Object.entries(left).filter(([q]) => isListed(q))]);
+    return Object.fromEntries(
+      Object.entries(had).flatMap(([q, value]): Array<[string, AnswerValue | null]> => {
+        if (holds(listed, q, value)) return q in left ? [[q, left[q]]] : [];
+        // Files join those set aside before. The ones that this page lists no more go all the same.
+        const waiting = links(value).filter((link) => leftFiles(q).includes(link) || !listedFiles(q).includes(link));
+        if (waiting.length) return [[q, waiting]];
+        return links(value).length ? [] : [[q, value]];
+      }),
+    );
   };
   saveAside(storage, scope, screeningUuid, form, { ...stored, answers: now("answers"), rest: restOf(now("rest")), anew: to?.anew });
 }
