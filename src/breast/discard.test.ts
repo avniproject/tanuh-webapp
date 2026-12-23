@@ -74,6 +74,18 @@ describe("discarding a draft that is in Avni", () => {
     expect(await discard(offline)).toEqual(notDone);
   });
 
+  // 23 Dec 2026: the one who had submitted it was told "saved", and the one who discarded it heard nothing of a submit.
+  it("says when somebody submitted the form in the same moment", async () => {
+    const avni = fakeAvni([draft()]);
+    const real = avni.patch.getMockImplementation()!;
+    avni.patch.mockImplementationOnce((...args) => {
+      avni.held[0] = draft({ observations: { ...draft().observations, "PS Imaging form status": "Submitted", "PS Mammogram BI-RADS": "BI-RADS 4" } });
+      return real(...args);
+    });
+    expect(await discard(avni)).toEqual({ ok: true, warning: "Somebody submitted it in the same moment. If their answers are to stand, they have to submit the form again." });
+    expect(found(avni)).toBeNull();
+  });
+
   it("says why Avni refused", async () => {
     const avni = fakeAvni([draft()]);
     const saying = async (err: unknown) => {

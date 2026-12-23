@@ -46,6 +46,7 @@ function open(avni: Avni, storage = memoryStorage(), read = asRead(avni)) {
   const shown = { woman: null as WomanCase | null, states: [] as string[], arrived: [] as string[], asides: {} as Partial<Record<ClinicianFormKey, Aside>> };
   const invalidate = vi.fn();
   const schedule = vi.fn().mockResolvedValue(undefined);
+  const settled = vi.fn().mockResolvedValue(undefined);
   const saves = createCaseSaves({
     storage,
     scope,
@@ -54,6 +55,7 @@ function open(avni: Avni, storage = memoryStorage(), read = asRead(avni)) {
       create: through(avni.create),
       patch: through(avni.patch),
       schedule,
+      settled,
       visitsOf: (_, of) => (line.down ? Promise.reject(lostReply()) : avni.visitsNow(of as ClinicianFormKey)),
       invalidate,
     },
@@ -81,7 +83,7 @@ function open(avni: Avni, storage = memoryStorage(), read = asRead(avni)) {
     CLINICIAN_FORM_KEYS.forEach((form) => delete views[form]);
     return saves.opened(asRead(avni));
   };
-  return { saves, shown, storage, line, copy, type, loseNext, reread, invalidate, schedule, view: (form: ClinicianFormKey) => views[form]! };
+  return { saves, shown, storage, line, copy, type, loseNext, reread, invalidate, schedule, settled, view: (form: ClinicianFormKey) => views[form]! };
 }
 /** The next new visit is on its way until told to land. */
 function landing(avni: Avni) {
@@ -609,6 +611,17 @@ describe("answers that somebody else's save kept out of Avni", () => {
     avni.held[0] = byOther({ ...submitted, "PS Height cm": 170 });
     storage.clear();
     expect(await saves.submit("assessment", view("assessment"))).toMatchObject({ ok: false, stale: true });
+    reread();
+    expect(shown.asides.assessment).toMatchObject({ answers: weight(60), by: "dr.two" });
+  });
+
+  // 23 Dec 2026: "saved", and what a colleague's save or discard at the same moment had undone was gone.
+  it("are listed after a submit that a colleague's save at the same moment undid", async () => {
+    const avni = fakeAvni([draftOf({ "PS Height cm": 158 })]);
+    const { saves, shown, type, view, settled, reread } = open(avni);
+    type("assessment", weight(60));
+    settled.mockImplementationOnce(async () => void (avni.held[0] = byOther({ "PS Height cm": 158, "PS Waist circumference cm": 85 })));
+    expect(await saves.submit("assessment", view("assessment"))).toMatchObject({ ok: false, stale: true, why: "This form was saved by dr.two" });
     reread();
     expect(shown.asides.assessment).toMatchObject({ answers: weight(60), by: "dr.two" });
   });

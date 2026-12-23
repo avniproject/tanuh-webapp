@@ -77,6 +77,11 @@ export interface SubmitDeps {
   visitsNow: (of: ClinicianFormKey) => Promise<EncounterApiResponse[]>;
   schedule: (visit: ScheduleEncounterBody) => Promise<void>;
   /**
+   * Resolves once somebody else's save that Avni was writing at the same moment has come to its end. Avni reads a visit,
+   * changes it and writes all of it back, so the later of two such saves undoes the other, after both were answered.
+   */
+  settled: () => Promise<void>;
+  /**
    * Called with what is about to go, in place of anything an earlier try sent. The page keeps it for as long as a result
    * says `unsure`. False when it may not go any more: the page has read the case afresh since, and would take this save
    * for somebody else's.
@@ -318,12 +323,17 @@ function failed(err: unknown, unsure: boolean): SubmitResult {
   return { ok: false, message: failure(err), ...(retry && { retry }), ...(unsure && { unsure }) };
 }
 
-/** Why a save is refused: the form in Avni is another version than the one this page works from, and not one this page saved. */
-function changedByAnother(now: EncounterApiResponse | null, me: string): SubmitResult {
+/**
+ * Why a save is refused: the form in Avni is another version than the one this page works from, and not one this page
+ * saved. `atOnce`: the save went, and somebody else's at the same moment undid it, or part of it.
+ */
+function changedByAnother(now: EncounterApiResponse | null, me: string, atOnce = false): SubmitResult {
   const by = now?.audit?.["Last modified by"];
   const what = !now ? "discarded or deleted" : by === me ? "saved under your own login, in another window or on another computer," : `saved by ${by || "someone else"}`;
   const why = `This form was ${what}`;
-  return { ok: false, stale: true, why, instead: now, message: `${why} after you opened this page, so your answers were not saved. The page now shows what is saved.` };
+  const lost = atOnce && now ? "not all of your answers were saved" : "your answers were not saved";
+  const message = `${why} ${atOnce ? "in the same moment" : "after you opened this page"}, so ${lost}. The page now shows what is saved.`;
+  return { ok: false, stale: true, why, instead: now, message };
 }
 
 /**
@@ -388,6 +398,17 @@ async function endOf(
   const mine = sameObservations(answersOf(now), sent.observations) || (!lost && now?.audit?.["Last modified by"] === me);
   return now && mine ? { saved: now } : { failure: changedByAnother(now, me) };
 }
+
+/** Whether Avni still holds a submit it answered: what the submit said is on the form, whatever else a colleague has added. */
+function stillIn(now: EncounterApiResponse, formKey: ClinicianFormKey, said: Observations, me: string): boolean {
+  if (savedStatus(now, FORM_STATUS_OBS[formKey]) !== "submitted") return false;
+  const held = Object.fromEntries(Object.entries(answersOf(now)).filter(([name]) => name in said));
+  return sameObservations(held, said) || now.audit?.["Last modified by"] === me; // Avni may word an answer another way
+}
+
+/** How long that is waited for. Avni writes a visit in well under a second. */
+const SAME_MOMENT_MS = 1500;
+export const settled = (): Promise<void> => new Promise((done) => setTimeout(done, SAME_MOMENT_MS));
 
 /** Why Avni refused a booking, where its own code for it can be said in words. */
 const WHY_NOT_BOOKED: Record<string, string> = { notInThisUsersCatchment: "she lives outside your area in Avni" };
@@ -485,10 +506,15 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
         if (!noAnswer(err)) throw err;
         lost = err;
       }
-      // With no answer the save may be in all the same, so Avni is asked what it holds. After an automatic save it is
-      // asked in any case: the next save has to build on the version this one got, which the answer to it does not say.
+      // Somebody discarded or deleted the form in this same moment: the answers went to a visit that is no case's form now.
+      if (reply?.Voided || isDiscarded(reply?.["External ID"])) return changedByAnother(null, me, true);
+      // Avni is asked what it holds then. With no answer the save may be in all the same; with one, a save written at the
+      // same moment may have undone it. The next automatic save also has to build on the version this one got, which the
+      // answer to it does not say.
+      await deps.settled();
+      const readAgain = async () => answering(await deps.visitsNow(formKey));
       if (lost || mode === "draft") {
-        const end = await endOf(sent, { lost, before: current, me, readAgain: async () => answering(await deps.visitsNow(formKey)) });
+        const end = await endOf(sent, { lost, before: current, me, readAgain });
         if ("failure" in end) return end.failure;
         // Avni holds both saves then. The page knows nothing of the other one's answers, and its next save would wipe them.
         if (mode === "draft" && crossed(answersOf(existing), answersOf(end.saved), submission.body.observations)) {
@@ -496,9 +522,11 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
           return changedByAnother({ ...end.saved, audit: undefined }, me);
         }
         draft = end.saved;
-      } else if (reply?.Voided || isDiscarded(reply?.["External ID"])) {
-        // Somebody discarded or deleted the form in this same moment: the answers went to a visit that is no case's form now.
-        return changedByAnother(null, me);
+      } else {
+        // When Avni cannot be asked, or does not list a form that was not there before, its answer to the submit stands.
+        const now = await readAgain().catch(() => undefined);
+        const undone = now ? !stillIn(now, formKey, submission.body.observations, me) : now === null && !!current;
+        if (undone) return changedByAnother(now ?? null, me, true);
       }
     }
   } catch (err) {

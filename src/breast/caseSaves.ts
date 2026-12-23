@@ -24,7 +24,7 @@ interface Options {
   scope: DraftScope;
   /** The signed-in username, as Avni writes it on a save. */
   me: string;
-  api: Pick<SubmitDeps, "create" | "patch" | "schedule"> & {
+  api: Pick<SubmitDeps, "create" | "patch" | "schedule" | "settled"> & {
     visitsOf: (subjectUuid: string, of: ClinicianFormKey) => Promise<EncounterApiResponse[]>;
     /** Something was saved: the lists are read again. */
     invalidate: () => void;

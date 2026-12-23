@@ -57,7 +57,7 @@ import { loadDraft, restorableDraft, type DraftScope } from "@/breast/drafts";
 import { LeavingDialog, LeavingNote } from "@/breast/LeavingDialog";
 import { leavingOf, type Leaving } from "@/breast/leaving";
 import { SelfExamVideo } from "@/breast/SelfExamVideo";
-import { completeFailure } from "@/breast/submit";
+import { completeFailure, settled } from "@/breast/submit";
 import { Card, FormStatusPill, Pill, PillButton, RiskPill } from "@/breast/ui";
 import {
   OutsideArea,
@@ -201,6 +201,7 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
         create: (body) => submitEncounter(null, body),
         patch: patchEncounter,
         schedule: scheduleEncounter,
+        settled,
         visitsOf,
         invalidate: invalidateEncounterSweeps,
       },
@@ -390,8 +391,9 @@ function WomanPage({ screeningUuid }: { screeningUuid: string }) {
     setBusy(null);
     setToDiscard(null);
     if (!result) return;
-    if (result.ok) setNotice(changesOnly ? `Your changes to ${title} were discarded.` : `The draft of ${title} was discarded.`);
-    else setError(result.message);
+    if (!result.ok) setError(result.message);
+    else if (changesOnly) setNotice(`Your changes to ${title} were discarded.`);
+    else setNotice(["The draft of", title, "was discarded.", result.warning].filter(Boolean).join(" "), result.warning ? "warning" : "success");
     if (result.ok || result.stale) reloadCase();
   };
 

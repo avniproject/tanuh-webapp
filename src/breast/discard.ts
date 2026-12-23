@@ -18,8 +18,8 @@ export interface DiscardInput extends Pick<SubmitInput, "formKey" | "screening" 
   saved: EncounterApiResponse | null;
 }
 
-/** `stale`: Avni holds something the page did not know of; the page should reload. */
-export type DiscardResult = { ok: true } | { ok: false; message: string; stale?: true };
+/** `stale`: Avni holds something the page did not know of; the page should reload. `warning`: what it did besides. */
+export type DiscardResult = { ok: true; warning?: string } | { ok: false; message: string; stale?: true };
 
 function whyNot(err: unknown): string {
   if (signInEnded(err)) return SIGN_IN_ENDED;
@@ -81,12 +81,13 @@ export async function discardDraft(
       return { ok: false, stale: true, message: `This form was ${how} after you opened this page, so the draft was not discarded. The page now shows what is saved.` };
     }
     const appsOwn: string[] = [ENCOUNTER_ID_CONCEPT.name, FORM_STATUS_OBS[formKey]];
-    await patch(current.ID, {
+    const gone = await patch(current.ID, {
       "Encounter type": BREAST_VISITS[formKey].name,
       "External ID": discardedReference(current.ID),
       observations: Object.fromEntries(Object.keys(answers).filter((name) => !appsOwn.includes(name)).map((name) => [name, null])),
     });
-    return { ok: true };
+    if (savedStatus(gone, FORM_STATUS_OBS[formKey]) !== "submitted") return { ok: true };
+    return { ok: true, warning: "Somebody submitted it in the same moment. If their answers are to stand, they have to submit the form again." };
   } catch (err) {
     // It may have gone in all the same.
     const gone = await now().then((visit) => visit === null, () => false);
