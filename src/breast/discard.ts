@@ -10,7 +10,7 @@ import { lastSaved, onDate } from "./audit";
 import { BREAST_VISITS, CLINICIAN_FORMS, FORM_STATUS_OBS, discardedReference, type ClinicianFormKey } from "./breastConcepts";
 import { formVisitFor, savedStatus } from "./breastList";
 import { sameObservations } from "./lostReply";
-import { noAnswer, type SubmitDeps, type SubmitInput } from "./submit";
+import { TURNED_AWAY, noAnswer, turnedAway, type SubmitDeps, type SubmitInput } from "./submit";
 import { sameVersion } from "./version";
 
 export interface DiscardInput extends Pick<SubmitInput, "formKey" | "screening" | "screenings" | "me" | "unsure"> {
@@ -25,6 +25,7 @@ function whyNot(err: unknown): string {
   if (signInEnded(err)) return SIGN_IN_ENDED;
   const status = (err as { response?: { status?: number } } | null)?.response?.status;
   if (!status) return "The draft could not be discarded. Check your connection, then try again.";
+  if (turnedAway(err)) return `The draft could not be discarded: ${TURNED_AWAY} Wait a minute, then try again.`;
   if (status === 403) return "Your account is not allowed to change this form, so the draft was not discarded.";
   return `The draft could not be discarded (error ${status}). Try again; if it fails again, report it.`;
 }

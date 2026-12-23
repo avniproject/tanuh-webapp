@@ -47,3 +47,5 @@ export function fakeAvni(visits: EncounterApiResponse[] = [], me = "dr.one") {
 export const lostReply = () => Object.assign(new Error("Network Error"), { isAxiosError: true });
 /** What it throws when Avni answers with an error. */
 export const answered = (status: number) => Object.assign(new Error(String(status)), { isAxiosError: true, response: { status, data: "" } });
+/** What it throws when a request is refused before it reaches Avni: a 403 with a web page. */
+export const turnedAway = () => Object.assign(answered(403), { response: { status: 403, data: "<html>\r\n<head><title>403 Forbidden</title></head>\r\n</html>" } });

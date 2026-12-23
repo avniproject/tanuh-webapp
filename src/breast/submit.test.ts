@@ -8,7 +8,7 @@ import clinicianJson from "@/forms/engine/__fixtures__/breast-clinician-assessme
 import imagingJson from "@/forms/engine/__fixtures__/breast-imaging-and-reports-form.json";
 import { allElements, parseForm, type FormDef } from "@/forms/engine/formDef";
 import { evaluate, type FormView } from "@/forms/engine/formState";
-import { answered, fakeAvni, lostReply as lost } from "./__fixtures__/fakeAvni";
+import { answered, fakeAvni, lostReply as lost, turnedAway } from "./__fixtures__/fakeAvni";
 import { BREAST_VISITS, type ClinicianFormKey } from "./breastConcepts";
 import { buildSubmission, completeFailure, submitClinicianForm, type SubmitDeps, type SubmitInput } from "./submit";
 
@@ -732,6 +732,10 @@ describe("an update to a case marked complete", () => {
       warning: "Saved. This case was marked complete, and your account is not allowed to open it again. Ask the clinician to check the final diagnosis against these results.",
     });
     expect(settling.d.onSaved).toHaveBeenCalledTimes(1);
+    // Turned away for being too busy, the account may well be allowed to: nothing is saved, so that the case does not stay closed over the result.
+    const busy = await save(imagingUpdate(ADVISED, RESULT, reviewVisit("Benign")), (d) => vi.mocked(d.patch).mockRejectedValueOnce(turnedAway()));
+    expect(busy.result).toMatchObject({ ok: false, retry: true });
+    expect(busy.d.patch).toHaveBeenCalledTimes(1);
     // A pending biopsy opens the case by itself, on the list and here.
     expect((await save(imagingUpdate(NOT_ADVISED, ADVISED, reviewVisit("Benign")), noRight)).result).toEqual({ ok: true, warning: null });
   });
@@ -1431,6 +1435,15 @@ describe("a save that Avni answered with an error", () => {
 
   it("leaves no doubt after a refusal", async () => {
     for (const status of [403, 429]) expect((await failing(answered(status))).unsure).toBeUndefined();
+  });
+
+  // It read as a missing right: the form was not saved by itself again, also once the minute was over.
+  it("may be tried again when the site was turned away for being too busy, and does not say that a right is missing", async () => {
+    const message = "The form was not saved: Avni is refusing requests from this site for a moment. Your changes are kept in this browser; wait a minute, then try again.";
+    for (const err of [turnedAway(), answered(429)]) {
+      expect(await failing(err)).toEqual({ ok: false, retry: true, message });
+      expect(await submitClinicianForm(input(), deps({ visitsNow: vi.fn().mockRejectedValue(err) }))).toEqual({ ok: false, retry: true, message });
+    }
   });
 
   it("may be tried again, without any doubt, when the sign-in could not be renewed for want of a connection: nothing had left", async () => {

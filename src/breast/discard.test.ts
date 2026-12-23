@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EncounterApiResponse } from "@/api/types";
 import { SIGN_IN_ENDED, SignInEnded } from "@/auth/signInEnded";
-import { answered, fakeAvni, lostReply } from "./__fixtures__/fakeAvni";
+import { answered, fakeAvni, lostReply, turnedAway } from "./__fixtures__/fakeAvni";
 import { made } from "./__fixtures__/womanCase";
 import { formVisitFor } from "./breastList";
 import { discardChanges, discardDraft, discardQuestion } from "./discard";
@@ -122,6 +122,7 @@ describe("discarding a draft that is in Avni", () => {
       return ((await discard(avni)) as { message: string }).message;
     };
     expect(await saying(answered(403))).toBe("Your account is not allowed to change this form, so the draft was not discarded.");
+    expect(await saying(turnedAway())).toBe("The draft could not be discarded: Avni is refusing requests from this site for a moment. Wait a minute, then try again.");
     expect(await saying(answered(500))).toBe("The draft could not be discarded (error 500). Try again; if it fails again, report it.");
     expect(await saying(new SignInEnded())).toBe(SIGN_IN_ENDED);
   });

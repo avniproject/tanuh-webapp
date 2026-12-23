@@ -106,7 +106,8 @@ export type SubmitResult =
    * own, for a page that stays as it is. `instead`: what Avni holds then, null when the form is gone. `imagingNow`: the
    * imaging results changed under a review; the page should show these, and leave the review as it is typed. `leaving`:
    * nothing was sent, because these would go off the case; the page asks, and submits again with the answer. `retry`:
-   * Avni was not reached or had a fault, so the same save may go again by itself; any other it would only refuse again.
+   * Avni was not reached, had a fault or was too busy, so the same save may go again by itself; any other it would only
+   * refuse again.
    * `unsure`: what was sent last may be in Avni, or get there yet.
    */
   | {
@@ -287,6 +288,13 @@ export function noAnswer(err: unknown): boolean {
   return status === undefined ? !!(err as { isAxiosError?: boolean } | null)?.isAxiosError : status >= 500 || status === 408;
 }
 
+/** A refusal that comes as a web page is not Avni's own: it says nothing of what the account may do, and it passes. */
+export function turnedAway(err: unknown): boolean {
+  const { status, data } = (err as { response?: { status?: number; data?: unknown } } | null)?.response ?? {};
+  return status === 429 || (status === 403 && typeof data === "string" && data.trimStart().startsWith("<"));
+}
+export const TURNED_AWAY = "Avni is refusing requests from this site for a moment.";
+
 /** What the browser, or the sign-in client renewing its token, says when there is no connection. The save has not left then. */
 const NOT_CONNECTED = /network ?error|failed to fetch|load failed/i;
 
@@ -299,6 +307,7 @@ function failure(err: unknown): string {
     // The header's Sign out clears every draft; a reload goes to the sign-in form and keeps them.
     return "Your sign-in has ended and the form was not saved. Reload this page and sign in again: your changes are kept in this browser and come back, unless someone else saves this form first. Do not use Sign out: it deletes forms not yet saved.";
   }
+  if (turnedAway(err)) return `The form was not saved: ${TURNED_AWAY} Your changes are kept in this browser; wait a minute, then try again.`;
   if (e?.response?.status === 403) {
     return "Your account is not allowed to save this form. Your changes are kept on this page; ask your programme coordinator to check your access.";
   }
@@ -323,7 +332,7 @@ const NOT_SENT: SubmitResult = { ok: false, retry: true, message: "The case was 
 /** The result of a save that threw. `unsure`: an earlier try got no answer, and this one ended before anything of its own had gone. */
 function failed(err: unknown, unsure: boolean): SubmitResult {
   const status = statusOf(err);
-  const retry = status === undefined ? !(err instanceof SignInEnded) : noAnswer(err) || status === 429;
+  const retry = status === undefined ? !(err instanceof SignInEnded) : noAnswer(err) || turnedAway(err);
   if (retry && unsure) return UNCONFIRMED;
   return { ok: false, message: failure(err), ...(retry && { retry }), ...(unsure && { unsure }) };
 }
@@ -397,7 +406,7 @@ async function reopenCase(review: EncounterApiResponse, deps: SubmitDeps): Promi
     deps.onReopened?.(opened);
     return true;
   } catch (err) {
-    if (statusOf(err) === 403) return false;
+    if (statusOf(err) === 403 && !turnedAway(err)) return false;
     throw err;
   }
 }
