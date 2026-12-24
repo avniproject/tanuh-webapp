@@ -2,8 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // A fake Avni: visits by type, answered the way /api/encounters answers (changed strictly after `lastModifiedDateTime`
 // and before `now`, oldest change first, in pages), and a catchment of one hospital. No programme visits.
+// Patients are answered the way /api/subject/{id} answers, with the ones deleted on the phone Voided (PE-412).
 const { server, idb } = vi.hoisted(() => ({
-  server: { visits: [] as Record<string, unknown>[], requests: [] as { url: string; type?: string; since?: string }[] },
+  server: {
+    visits: [] as Record<string, unknown>[],
+    requests: [] as { url: string; type?: string; since?: string }[],
+    deleted: new Set<string>(),
+    unreadable: new Set<string>(),
+  },
   idb: new Map<string, unknown>(),
 }));
 vi.mock("@/auth/httpClient", () => ({
@@ -21,6 +27,11 @@ vi.mock("@/auth/httpClient", () => ({
             ],
           },
         };
+      }
+      if (url.startsWith("/api/subject/")) {
+        const id = url.slice("/api/subject/".length);
+        if (server.unreadable.has(id)) throw new Error("Network Error");
+        return { data: { ID: id, "Subject type": "Patient", Voided: server.deleted.has(id) } };
       }
       if (url !== "/api/encounters") return { data: { content: [], totalElements: 0, totalPages: 0, pageSize: 100 } };
       const from = Date.parse(p.lastModifiedDateTime as string);
@@ -54,8 +65,10 @@ vi.mock("@/api/idbStore", () => ({
 
 import { bindEncounterCacheScope, clearEncounterCacheScope, invalidateEncounterSweeps } from "@/api/encounters";
 import { clearCatchmentCache } from "@/api/impl";
+import { forgetSubjectReads } from "@/api/programList";
 import type { MeResponse } from "@/auth/authContext";
 import { BREAST_VISITS } from "./breastConcepts";
+import { openCount } from "./breastList";
 import { loadBreastCases } from "./loadBreastCases";
 
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
@@ -102,12 +115,15 @@ const replace = (v: ReturnType<typeof visit>) => {
 const scope = { orgId: 1, userUuid: "u1" };
 const signIn = (userUUID: string) => bindEncounterCacheScope({ organisationId: 1, userUUID } as unknown as MeResponse);
 const visitReads = () => server.requests.filter((r) => r.url === "/api/encounters");
+const patientReads = () => server.requests.filter((r) => r.url.startsWith("/api/subject/")).length;
 
 describe("the breast list, read from this browser's copy", () => {
   beforeEach(() => {
     idb.clear();
     server.visits = [];
     server.requests = [];
+    server.deleted.clear();
+    server.unreadable.clear();
     vi.stubGlobal("window", { localStorage: { length: 0, key: () => null, getItem: () => null } });
     clearCatchmentCache();
     signIn("u1");
@@ -231,6 +247,80 @@ describe("the breast list, read from this browser's copy", () => {
     ];
     expect((await loadBreastCases(scope)).map((c) => c.caseId)).toEqual(["P1BCS001"]);
     invalidateEncounterSweeps();
+    expect((await loadBreastCases(scope)).map((c) => c.caseId)).toEqual(["P1BCS001"]);
+    // Only the women the user may see are read.
+    const patientUrls = server.requests.filter((r) => r.url.startsWith("/api/subject/")).map((r) => r.url);
+    expect(patientUrls).toContain("/api/subject/w1");
+    expect(patientUrls).not.toContain("/api/subject/w2");
+  });
+
+  it("leaves out a woman deleted on the phone, open or completed, and brings her back once she is restored (PE-412)", async () => {
+    server.visits = [
+      visit("screening", "w1", 120, referredToJss("P1BCS001")),
+      visit("screening", "w2", 110, referredToJss("P2BCS001")),
+      visit("clinician", "w2", 60, { "PS Clinician form status": "Submitted", "PS Case status": "Completed" }),
+      visit("screening", "w3", 100, referredToJss("P3BCS001")),
+    ];
+    server.deleted = new Set(["w1", "w2"]);
+    const without = await loadBreastCases(scope);
+    expect(without.map((c) => c.caseId)).toEqual(["P3BCS001"]);
+    expect(openCount(without)).toBe(1);
+
+    // Deleting or restoring a patient changes none of her visits, so the next load must read her afresh even though
+    // the visits come from this browser's copy.
+    server.deleted.clear();
+    const back = await loadBreastCases(scope);
+    expect(back.map((c) => [c.caseId, c.completed])).toEqual([
+      ["P3BCS001", false],
+      ["P2BCS001", true],
+      ["P1BCS001", false],
+    ]);
+    expect(openCount(back)).toBe(2);
+  });
+
+  it("lets the count beside the module's name go by the list's last read, so a page change reads no patient again", async () => {
+    server.visits = [visit("screening", "w1", 120, referredToJss("P1BCS001"))];
+    await loadBreastCases(scope);
+    const read = patientReads();
+    server.deleted = new Set(["w1"]);
+    // An oral list's full read in between forgets the patient reads it shares with the breast list.
+    forgetSubjectReads();
+    // The count follows the list's last read; the list's next load reads her afresh.
+    expect(openCount(await loadBreastCases(scope, { freshPatients: false }))).toBe(1);
+    expect(patientReads()).toBe(read);
+    expect(await loadBreastCases(scope)).toHaveLength(0);
+    expect(patientReads()).toBe(read + 1);
+    expect(openCount(await loadBreastCases(scope, { freshPatients: false }))).toBe(0);
+    expect(patientReads()).toBe(read + 1);
+  });
+
+  it("has the count loaded with the list, as on the list's own page, wait for the list's read and agree with it", async () => {
+    server.visits = [visit("screening", "w1", 120, referredToJss("P1BCS001")), visit("screening", "w2", 110, referredToJss("P2BCS001"))];
+    await loadBreastCases(scope);
+    server.deleted = new Set(["w1"]);
+    const [list, count] = await Promise.all([loadBreastCases(scope), loadBreastCases(scope, { freshPatients: false })]);
+    expect(list.map((c) => c.caseId)).toEqual(["P2BCS001"]);
+    expect(openCount(count)).toBe(1);
+  });
+
+  it("has the count read, once, the woman of an open case the list has not read yet, and no completed case's", async () => {
+    server.visits = [
+      visit("screening", "h1", 120, referredToJss("P8BCS001")),
+      visit("screening", "h2", 110, referredToJss("P9BCS001")),
+      visit("clinician", "h2", 60, { "PS Clinician form status": "Submitted", "PS Case status": "Completed" }),
+    ];
+    server.deleted = new Set(["h1"]);
+    expect(openCount(await loadBreastCases(scope, { freshPatients: false }))).toBe(0);
+    const urls = () => server.requests.filter((r) => r.url.startsWith("/api/subject/")).map((r) => r.url);
+    expect(urls()).toEqual(["/api/subject/h1"]);
+    forgetSubjectReads();
+    await loadBreastCases(scope, { freshPatients: false });
+    expect(urls()).toEqual(["/api/subject/h1"]);
+  });
+
+  it("keeps a woman listed when her patient cannot be read", async () => {
+    server.visits = [visit("screening", "w1", 120, referredToJss("P1BCS001"))];
+    server.unreadable = new Set(["w1"]);
     expect((await loadBreastCases(scope)).map((c) => c.caseId)).toEqual(["P1BCS001"]);
   });
 });
