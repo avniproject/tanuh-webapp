@@ -363,12 +363,15 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     if (!woman || reading !== began) return null;
     const { screening, visits, submitted, subject } = woman;
     const changesOnly = isSubmitted(woman, form);
-    // A save can also have gone out from another window of the same user: the copy says so then.
-    const tried = unheard(woman, form) ?? loadDraft(storage, scope, screening.ID, form)?.sent;
+    // A save can also have gone out from another window of the same user: the copy says so then, and Avni is asked first.
+    const [own, copy] = [unheard(woman, form), loadDraft(storage, scope, screening.ID, form)];
+    const tried = own ?? copy?.sent;
+    // It counts as theirs alone only when it was sent on the version shown here. On a newer one a colleague's answers can be.
+    const alone = own ?? (copy?.basedOn === versionOf(submitted[form]) ? tried : undefined);
     let result: DiscardResult = { ok: true };
     if (tried || (!changesOnly && submitted[form])) {
       result = await (changesOnly ? discardChanges : discardDraft)(
-        { formKey: form, screening, screenings: visits.screening, saved: submitted[form], me, unsure: tried },
+        { formKey: form, screening, screenings: visits.screening, saved: submitted[form], me, unsure: alone },
         { patch: api.patch, visitsNow: (of) => api.visitsOf(subject.ID, of) },
       );
       if (result.ok || result.stale) api.invalidate();
