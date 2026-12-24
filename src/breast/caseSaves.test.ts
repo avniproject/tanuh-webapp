@@ -976,6 +976,71 @@ describe("answers that somebody else's save kept out of Avni", () => {
     expect(shown.asides.assessment).toMatchObject({ answers: weight(60), by: "dr.two" });
   });
 
+  // 24 Dec 2026, in the random runs: the list held only what was given since the last automatic save. A colleague's save
+  // that had been long on its way had written over the answers of that one too, and nobody was told.
+  describe("are all those given since the case was read, when a colleague's save crossed the last one", () => {
+    const [before, theirs] = [{ "PS Height cm": 150, "PS Weight kg": 50 }, { "PS Waist circumference cm": 90 }];
+    /** Height goes in with an automatic save and weight with the next one, or with a submit. Avni holds `left` when it is asked then. */
+    async function crossing(by: "draft" | "submit", left: Record<string, unknown>) {
+      const avni = fakeAvni([draftOf(before)]);
+      const page = open(avni);
+      page.type("assessment", height(158));
+      await page.saves.flush();
+      expect(avni.held[0].observations).toMatchObject({ "PS Height cm": 158, "PS Weight kg": 50 });
+      page.type("assessment", weight(60));
+      page.settled.mockImplementationOnce(async () => void (avni.held[0] = byOther(left)));
+      if (by === "draft") await page.saves.flush();
+      else expect(await page.saves.submit("assessment", page.view("assessment"))).toMatchObject({ ok: false, stale: true });
+      return page;
+    }
+    const listed = (page: Awaited<ReturnType<typeof crossing>>) => {
+      page.reread();
+      return page.shown.asides.assessment;
+    };
+
+    it("and Avni has none of them", async () => {
+      for (const by of ["draft", "submit"] as const) {
+        expect(listed(await crossing(by, { ...before, ...theirs }))).toMatchObject({ answers: { ...height(158), ...weight(60) }, by: "dr.two" });
+      }
+    });
+
+    it("less those that are in", async () => {
+      expect(listed(await crossing("draft", { ...before, ...theirs, "PS Weight kg": 60 }))?.answers).toEqual(height(158));
+      expect(listed(await crossing("submit", { ...before, ...theirs, "PS Height cm": 158 }))?.answers).toEqual(weight(60));
+    });
+
+    it("also when one more is given after that, on the page as it stands", async () => {
+      const page = await crossing("draft", { ...before, ...theirs });
+      page.type("assessment", waist(95));
+      expect(listed(page)?.answers).toEqual({ ...height(158), ...weight(60), ...waist(95) });
+    });
+
+    it("and none that a colleague gave, which this page had taken in", async () => {
+      const avni = fakeAvni([draftOf(before)]);
+      const { saves, shown, type, settled, reread } = open(avni);
+      avni.held[0] = byOther({ ...before, "PS Waist circumference cm": 85 });
+      expect(saves.refresh((w) => withSaved(w, "assessment", avni.held[0]))).toBe(true);
+      type("assessment", weight(60));
+      settled.mockImplementationOnce(async () => void (avni.held[0] = byOther({ ...before, ...theirs })));
+      await saves.flush();
+      reread();
+      expect(shown.asides.assessment?.answers).toEqual(weight(60));
+    });
+  });
+
+  // What a colleague changes after having seen it is theirs to change: only what was not saved is listed then.
+  it("are only those given since the last automatic save when a colleague has saved the form after that one", async () => {
+    const avni = fakeAvni([draftOf({ "PS Height cm": 150 })]);
+    const { saves, shown, type, reread } = open(avni);
+    type("assessment", height(158));
+    await saves.flush();
+    avni.held[0] = byOther({ "PS Height cm": 155 });
+    type("assessment", weight(60));
+    await saves.flush();
+    reread();
+    expect(shown.asides.assessment?.answers).toEqual(weight(60));
+  });
+
   // 23 Dec 2026: the case was read between a save and its second look, so what that look found was told to nobody.
   it("are listed when the case is read afresh while a save on its way is being undone", async () => {
     const avni = fakeAvni([draftOf({ "PS Height cm": 158 })]);
@@ -1080,6 +1145,18 @@ describe("answers that somebody else's save kept out of Avni", () => {
       await saves.flush();
       reread();
       expect(shown.asides.assessment).toMatchObject({ answers: waist(80), rest: { ...height(158), ...weight(60) }, anew: "dr.two" });
+    });
+
+    it("go back alone, too, when they did both while an automatic save was on its way", async () => {
+      const avni = fakeAvni([draftOf({})]);
+      const { saves, shown, type, settled, reread } = open(avni);
+      type("assessment", height(158));
+      await saves.flush();
+      type("assessment", weight(60));
+      settled.mockImplementationOnce(async () => void avni.held.splice(0, 1, discarded(), begunAnew({ "PS Height cm": 170 })));
+      await saves.flush();
+      reread();
+      expect(shown.asides.assessment).toMatchObject({ answers: weight(60), rest: height(158), anew: "dr.two" });
     });
 
     // 23 Dec 2026: two people under one login. What one had thrown away as the wrong woman's was offered to the other, for the form begun again.

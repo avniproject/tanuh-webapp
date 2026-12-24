@@ -105,8 +105,10 @@ export type SubmitResult =
   | { ok: true; warning: string | null; draft?: EncounterApiResponse; arrived?: true }
   /**
    * `stale`: Avni holds a submission the page did not know of; the page should reload. `why`: that in a clause of its
-   * own, for a page that stays as it is. `instead`: what Avni holds then, null when the form is gone. `imagingNow`: the
-   * imaging results changed under a review; the page should show these, and leave the review as it is typed. `leaving`:
+   * own, for a page that stays as it is. `instead`: what Avni holds then, null when the form is gone. `sameMoment`: this
+   * save went, and somebody else's was written at the same moment, which can have undone earlier ones of this page too.
+   * `imagingNow`: the imaging results changed under a review; the page should show these, and leave the review as it is
+   * typed. `leaving`:
    * nothing was sent, because these would go off the case; the page asks, and submits again with the answer. `retry`:
    * Avni was not reached, had a fault or was too busy, so the same save may go again by itself; any other it would only
    * refuse again.
@@ -118,6 +120,7 @@ export type SubmitResult =
       stale?: true;
       why?: string;
       instead?: EncounterApiResponse | null;
+      sameMoment?: true;
       imagingNow?: EncounterApiResponse | null;
       leaving?: Leaving;
       retry?: true;
@@ -383,14 +386,19 @@ const OWN_LOGIN = "under your own login, in another window or on another compute
  * Why a save is refused: the form in Avni is another version than the one this page works from, `was`, and not one this
  * page saved, or it is another form. `undone`: the save went, and somebody else's at the same moment undid this much of it.
  */
-function changedByAnother(now: EncounterApiResponse | null, was: EncounterApiResponse | null, me: string, undone?: keyof typeof UNDONE): SubmitResult {
+function changedByAnother(
+  now: EncounterApiResponse | null,
+  was: EncounterApiResponse | null,
+  me: string,
+  undone?: keyof typeof UNDONE,
+): Extract<SubmitResult, { ok: false }> {
   const [starter, by] = [begunBy(now), now?.audit?.["Last modified by"]];
   const replaced = `replaced by another one, begun ${starter === me ? OWN_LOGIN : `by ${starter || "someone else"}`},`;
   const saved = by === me ? `saved ${OWN_LOGIN},` : `saved by ${by || "someone else"}`;
   const why = `This form was ${!now ? "discarded or deleted" : was && now.ID !== was.ID ? replaced : saved}`;
   const lost = undone && now ? UNDONE[undone] : `your answers were not saved. ${SHOWN_NOW}`;
   const message = `${why} ${undone ? "in the same moment" : "after you opened this page"}, so ${lost}`;
-  return { ok: false, stale: true, why, instead: now, message };
+  return { ok: false, stale: true, why, instead: now, message, ...(undone && { sameMoment: true }) };
 }
 
 /**
@@ -459,7 +467,7 @@ async function endOf(sent: Sent, { said, reply, lost, before, me, readAgain }: E
   if (lost && sameVersion(now, before)) return { failure: { ok: false, retry: true, unsure: true, message: failure(lost) } };
   // With no answer to go by, the whole form has to be as expected. Otherwise `crossed` looks at the rest of it.
   const mine = reply ? stillHolds(answersOf(now), said, answersOf(reply)) : sameObservations(answersOf(now), sent.observations);
-  return now && mine ? { saved: now } : { failure: changedByAnother(now, before, me) };
+  return now && mine ? { saved: now } : { failure: { ...changedByAnother(now, before, me), ...(reply && { sameMoment: true }) } };
 }
 
 /** How long that is waited for. Avni writes a visit in well under a second. */
@@ -600,7 +608,7 @@ export async function submitClinicianForm(input: SubmitInput, deps: SubmitDeps):
           deps.onSaved();
           // Most often this save was the later one, and nothing says whose the other was.
           const last = end.saved.audit?.["Last modified by"];
-          return changedByAnother(last === me ? { ...end.saved, audit: undefined } : end.saved, current, me);
+          return { ...changedByAnother(last === me ? { ...end.saved, audit: undefined } : end.saved, current, me), sameMoment: true };
         }
         draft = end.saved;
       } else {

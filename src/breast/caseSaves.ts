@@ -111,11 +111,14 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
   let asides: Asides = {};
   /** The answers this page has in the copy of each form. One with other answers is another window's of the same user, and not this page's to delete. */
   let mine: Partial<Record<ClinicianFormKey, Answers>> = {};
+  /** The case as each form of it was read, before this page's own saves of that form. */
+  let asRead: Partial<Record<ClinicianFormKey, WomanCase>> = {};
   /**
    * The forms Avni holds another version of than this page works from: that version, and the answers as they were when
-   * last set aside. Nothing more goes there from here.
+   * last set aside. Nothing more goes there from here. `since`: that version was written at the same moment as this page's
+   * last save, so any answer given since this reading can be gone, also one that an earlier save had taken in.
    */
-  let clashed: Partial<Record<ClinicianFormKey, { instead: EncounterApiResponse | null; last?: Answers }>> = {};
+  let clashed: Partial<Record<ClinicianFormKey, { instead: EncounterApiResponse | null; last?: Answers; since?: WomanCase }>> = {};
   /**
    * What is to go back into a form once the case has been read. With the answers, as a full storage may not hold them, and
    * the case as the page showed it beside them.
@@ -146,8 +149,10 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     const given = changedAnswers(view.kept, last);
     const just = given.length === 1 ? { question: given[0], before: last[given[0]] } : undefined;
     const still = just && !isBlank(view.kept[just.question]) ? [just.question] : [];
+    // What an earlier save put on a form that is gone, or replaced by another one, is listed with what else was on it (asideStore.ts, Aside.rest).
+    const earlier = clash.since && clash.instead?.ID === rest.visit ? changedOn(clash.since, form, view, "kept") : [];
     clash.last = view.kept;
-    const copy = { ...rest, answers: view.kept, savedAt: new Date().toISOString(), basedOn: versionOf(of.submitted[form]), changed: [...changed, ...still] };
+    const copy = { ...rest, answers: view.kept, savedAt: new Date().toISOString(), basedOn: versionOf(of.submitted[form]), changed: [...new Set([...changed, ...earlier, ...still])] };
     setAside(storage, scope, of.screening.ID, form, copy, clash.instead, just);
   };
 
@@ -303,7 +308,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
       show.asides(asides);
     }
     if (stands() && !result.ok && result.stale) {
-      clashed[form] = { ...clashed[form], instead: result.instead ?? null };
+      clashed[form] = { ...clashed[form], instead: result.instead ?? null, ...(result.sameMoment && { since: asRead[form] }) };
       keepApart(woman!, form, autosave.latest(form) ?? view, last);
     }
     return { result, stands };
@@ -400,6 +405,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     opened: (read, began) => {
       ({ unsure, asides } = takeUpCopies(storage, scope, read));
       found = new Set(CLINICIAN_FORM_KEYS.filter((form) => unsure[form]));
+      asRead = { assessment: read, imaging: read, clinician: read };
       if (toPutBack) asides = { [toPutBack.form]: toPutBack.aside, ...asides };
       settleAsides(read, began);
       const became = toPutBack && putBackInto(read, toPutBack);
@@ -426,6 +432,7 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
       for (const form of changed) {
         // What this page last sent of it is not what Avni holds now: an answer set back to it has to go again.
         autosave.forget(form);
+        asRead[form] = next;
         if (!clashed[form]) continue;
         // The page works from that version now, so it can save again, and lists what it had set aside until then.
         delete clashed[form];
