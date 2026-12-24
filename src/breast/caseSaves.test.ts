@@ -408,6 +408,19 @@ describe("a save whose answer was lost", () => {
     }
   });
 
+  it("was the first draft, from another window of the same user: discarding it here takes it off Avni as well", async () => {
+    const avni = fakeAvni();
+    const first = open(avni);
+    const second = open(avni, first.storage);
+    first.type("assessment", height(158));
+    first.loseNext();
+    await first.saves.flush();
+    expect(avni.held.map((v) => v["External ID"])).toEqual(["breast-assessment-s"]);
+    expect(await second.saves.discard("assessment")).toEqual({ ok: true });
+    expect(avni.held.map((v) => v["External ID"])).toEqual(["discarded-new-1"]);
+    expect(second.copy("assessment")).toBeNull();
+  });
+
   it("keeps the copy when the change is undone, and the old answer goes back to Avni", async () => {
     const avni = fakeAvni([draftOf({ "PS Height cm": 158 })]);
     const { saves, line, copy, type, loseNext } = open(avni);
