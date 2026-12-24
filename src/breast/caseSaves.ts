@@ -358,7 +358,8 @@ export function createCaseSaves({ storage, scope, me, api, show }: Options): Cas
     if (!woman || reading !== began) return null;
     const { screening, visits, submitted, subject } = woman;
     const changesOnly = isSubmitted(woman, form);
-    const tried = unheard(woman, form);
+    // An update can also have gone out from another window of the same user: the copy says so then.
+    const tried = unheard(woman, form) ?? (changesOnly ? loadDraft(storage, scope, screening.ID, form)?.sent : undefined);
     let result: DiscardResult = { ok: true };
     if (tried || (!changesOnly && submitted[form])) {
       result = await (changesOnly ? discardChanges : discardDraft)(

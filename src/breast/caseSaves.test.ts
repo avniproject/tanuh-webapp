@@ -393,6 +393,21 @@ describe("a save whose answer was lost", () => {
     });
   });
 
+  // 24 Dec 2026, in the random runs: a window that was open before the update said "discarded", above the update's answers.
+  it("was an update from another window of the same user: Avni is asked before the changes are discarded here", async () => {
+    for (const wentIn of [true, false]) {
+      const avni = fakeAvni([draftOf({ "PS Assessment form status": "Submitted", "PS Height cm": 150 })]);
+      const first = open(avni);
+      const second = open(avni, first.storage);
+      first.type("assessment", height(158));
+      if (wentIn) first.loseNext();
+      else avni.patch.mockRejectedValueOnce(lostReply());
+      expect(await first.saves.submit("assessment", first.view("assessment"))).toMatchObject({ ok: false, retry: true });
+      expect(await second.saves.discard("assessment")).toEqual(wentIn ? { ok: false, stale: true, message: expect.stringContaining("Your update had been saved after all") } : { ok: true });
+      expect(second.copy("assessment")).toBeNull();
+    }
+  });
+
   it("keeps the copy when the change is undone, and the old answer goes back to Avni", async () => {
     const avni = fakeAvni([draftOf({ "PS Height cm": 158 })]);
     const { saves, line, copy, type, loseNext } = open(avni);
