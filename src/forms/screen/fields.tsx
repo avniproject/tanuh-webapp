@@ -1,6 +1,6 @@
 import { Box, ButtonBase, InputBase, Stack, Typography } from "@mui/material";
 import { format } from "date-fns";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { FieldValue } from "@/forms/engine/answers";
 import type { AnswerDef, ElementDef } from "@/forms/engine/formDef";
 import { breaksFormat, isReadOnly } from "@/forms/engine/formDef";
@@ -8,6 +8,7 @@ import type { ElementStatus } from "@/forms/engine/ruleRunner";
 import { uploadsEnabled } from "@/api/mediaUpload";
 import { FileField } from "@/forms/screen/FileField";
 import type { FieldUpdate } from "@/forms/screen/fieldUpdate";
+import { acceptTyping, NUMBER_BOX, numberFromText, textToShow } from "@/forms/screen/numberText";
 import { CR } from "@/theme/tokens";
 
 export interface PlaceOption {
@@ -163,6 +164,8 @@ function MultiSelect({ element, value, status, onChange, disabled, id }: FieldPr
 function NumericField({ element, value, onChange, disabled, id }: FieldProps) {
   const { unit, lowAbsolute, highAbsolute } = element.concept;
   const n = typeof value === "number" ? value : null;
+  // The box keeps its own text so "12." or a lone "-" can be typed on the way to a number.
+  const [typed, setTyped] = useState(n === null ? "" : String(n));
   const outOfRange =
     n !== null && ((lowAbsolute !== null && n < lowAbsolute) || (highAbsolute !== null && n > highAbsolute));
   return (
@@ -170,11 +173,16 @@ function NumericField({ element, value, onChange, disabled, id }: FieldProps) {
       <Stack direction="row" alignItems="center" spacing={1}>
         <InputBase
           id={id}
-          type="number"
-          value={n ?? ""}
+          type={NUMBER_BOX.type}
+          value={textToShow(typed, n)}
           disabled={disabled}
-          onChange={(e) => onChange(e.target.value === "" ? undefined : Number(e.target.value))}
-          inputProps={{ inputMode: "decimal", min: lowAbsolute ?? undefined, max: highAbsolute ?? undefined }}
+          onChange={(e) => {
+            const text = acceptTyping(e.target.value);
+            if (text === null) return;
+            setTyped(text);
+            onChange(numberFromText(text));
+          }}
+          inputProps={{ inputMode: NUMBER_BOX.inputMode, autoComplete: "off" }}
           sx={{ ...inputSx, width: 160 }}
         />
         {unit && <Typography sx={{ fontFamily: CR.font, fontSize: 14, color: CR.textSecondary }}>{unit}</Typography>}

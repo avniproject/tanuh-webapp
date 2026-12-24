@@ -55,7 +55,7 @@ export function ScreeningSignals({ screening }: { screening: EncounterApiRespons
   const { flw, edge, ocshr, qcFailed, safetySample } = signalDetailsOf(screening);
   const dash = "—";
   const ocshrColor = ocshr.state === "scored" ? (ocshr.highRisk ? "error.main" : undefined) : "text.secondary";
-  const safety = QUEUE_GROUP_COLOURS["Safety sample"];
+  const safety = QUEUE_GROUP_COLOURS["Non-suspicious"];
 
   return (
     <Card variant="outlined" data-testid="screening-signals">
@@ -73,7 +73,7 @@ export function ScreeningSignals({ screening }: { screening: EncounterApiRespons
             <SignalCard
               title="Edge AI classification"
               value={edge.verdict ?? dash}
-              valueColor={edge.verdict === "Suspicious" ? QUEUE_GROUP_COLOURS["AI marked"].ink : undefined}
+              valueColor={edge.verdict === "Suspicious" ? QUEUE_GROUP_COLOURS["AI flag"].ink : undefined}
               testId="signal-edge"
             >
               {edge.flagged && <Row label="Images flagged" value={`${edge.flagged.suspicious} of ${edge.flagged.of}`} />}

@@ -35,7 +35,7 @@ export interface SignalDetails {
   // QC status is QC Fail. The case page says so whatever the send state; the OCSHR status follows Call Made alone
   // (Adam, 15 Dec 2026, PE-375).
   qcFailed: boolean;
-  safetySample: boolean; // group is Safety sample and ocshr.state is "scored"
+  safetySample: boolean; // group is Non-suspicious (the safety draw) and ocshr.state is "scored"
 }
 
 function text(v: unknown): string | undefined {
@@ -112,6 +112,6 @@ export function signalDetailsOf(screening: { observations?: Record<string, unkno
     edge: { verdict: edgeVerdict, ...(flagged && { flagged }) },
     ocshr,
     qcFailed: qcFailedOf(obs),
-    safetySample: ocshr.state === "scored" && classify(signals).group === "Safety sample",
+    safetySample: ocshr.state === "scored" && classify(signals).group === "Non-suspicious",
   };
 }

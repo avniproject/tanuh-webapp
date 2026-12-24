@@ -3,7 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { get } = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock("@/auth/httpClient", () => ({ http: { get: (...args: unknown[]) => get(...args) } }));
 
-import { findInLocation, getEncounterUuidsInLocation } from "./impl";
+import {
+  clearUserNameCache,
+  findInLocation,
+  getEncounterUuidsInLocation,
+  getUserNames,
+  isPatientDeleted,
+  type EncounterWithLocation,
+} from "./impl";
 
 type Params = { params: { page: number } };
 const page = (uuids: string[], totalPages: number) => ({
@@ -208,5 +215,94 @@ describe("findInLocation", () => {
     const result = await findInLocation("Oral Screening", "d2", [target("t", minute(9_000))], elsewhere);
     expect(pagesRead()).toEqual([0, 1, 2, 3, 4]);
     expect(result.found.size + result.ruledOut.size).toBe(0);
+  });
+});
+
+// PE-391: the Health worker column shows the worker's name, read from the server by login.
+describe("getUserNames", () => {
+  const asked = (call: unknown[]) => (call[1] as { params: URLSearchParams }).params.getAll("usernames");
+  const answer = (names: Record<string, string>) => (_url: string, { params }: { params: URLSearchParams }) =>
+    Promise.resolve({ data: Object.fromEntries(params.getAll("usernames").filter((u) => u in names).map((u) => [u, names[u]])) });
+
+  beforeEach(() => {
+    get.mockReset();
+    clearUserNameCache();
+  });
+
+  it("reads the names of the logins in one request, each login once", async () => {
+    get.mockImplementation(answer({ "asha1@tanuh": "Asha One", "asha2@tanuh": "Asha Two" }));
+    const names = await getUserNames(["asha1@tanuh", "asha2@tanuh", "asha1@tanuh"]);
+    expect(names).toEqual(new Map([["asha1@tanuh", "Asha One"], ["asha2@tanuh", "Asha Two"]]));
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(get.mock.calls[0][0]).toBe("/api/impl/userNames");
+    expect(asked(get.mock.calls[0])).toEqual(["asha1@tanuh", "asha2@tanuh"]);
+  });
+
+  it("asks only for logins it has not asked about before, a login with no name included", async () => {
+    get.mockImplementation(answer({ "asha1@tanuh": "Asha One" }));
+    await getUserNames(["asha1@tanuh", "nameless@tanuh"]);
+    const names = await getUserNames(["asha1@tanuh", "nameless@tanuh", "asha3@tanuh"]);
+    expect(names).toEqual(new Map([["asha1@tanuh", "Asha One"]]));
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(asked(get.mock.calls[1])).toEqual(["asha3@tanuh"]);
+  });
+
+  it("makes no request for no logins, or only empty ones", async () => {
+    expect(await getUserNames([])).toEqual(new Map());
+    expect(await getUserNames(["", ""])).toEqual(new Map());
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("asks in batches of 50, half the server's cap of 100", async () => {
+    get.mockImplementation(answer({}));
+    await getUserNames(Array.from({ length: 120 }, (_, i) => `w${i}@tanuh`));
+    expect(get.mock.calls.map((c) => asked(c).length)).toEqual([50, 50, 20]);
+  });
+
+  it("stops asking for ten minutes when the server has no such read, and says so in the console", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-21T10:00:00Z"));
+    get.mockRejectedValueOnce({ isAxiosError: true, response: { status: 404 } });
+    expect(await getUserNames(["asha1@tanuh"])).toEqual(new Map());
+    expect(info).toHaveBeenCalledTimes(1);
+    now.mockReturnValue(Date.parse("2026-12-21T10:09:59Z"));
+    expect(await getUserNames(["asha2@tanuh"])).toEqual(new Map());
+    expect(get).toHaveBeenCalledTimes(1);
+    now.mockReturnValue(Date.parse("2026-12-21T10:10:00Z"));
+    get.mockImplementationOnce(answer({ "asha1@tanuh": "Asha One" }));
+    expect(await getUserNames(["asha1@tanuh"])).toEqual(new Map([["asha1@tanuh", "Asha One"]]));
+    expect(get).toHaveBeenCalledTimes(2);
+    now.mockRestore();
+    info.mockRestore();
+  });
+
+  it("asks again next time after any other failure, keeping the names it has, and says so in the console", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    get.mockImplementationOnce(answer({ "asha1@tanuh": "Asha One" }));
+    await getUserNames(["asha1@tanuh"]);
+    get.mockRejectedValueOnce(new Error("503"));
+    expect(await getUserNames(["asha1@tanuh", "asha2@tanuh"])).toEqual(new Map([["asha1@tanuh", "Asha One"]]));
+    expect(error).toHaveBeenCalled();
+    get.mockImplementationOnce(answer({ "asha2@tanuh": "Asha Two" }));
+    expect(await getUserNames(["asha2@tanuh"])).toEqual(new Map([["asha2@tanuh", "Asha Two"]]));
+    error.mockRestore();
+  });
+
+  it("ignores a blank name in the answer", async () => {
+    get.mockResolvedValue({ data: { "asha1@tanuh": "  ", "asha2@tanuh": "Asha Two" } });
+    expect(await getUserNames(["asha1@tanuh", "asha2@tanuh"])).toEqual(new Map([["asha2@tanuh", "Asha Two"]]));
+  });
+});
+
+describe("isPatientDeleted", () => {
+  const row = (subject: object) => ({ subject }) as unknown as EncounterWithLocation;
+  it("is true when the server marks the patient voided", () => {
+    expect(isPatientDeleted(row({ voided: true }))).toBe(true);
+  });
+  it("is false for a patient that is not voided", () => {
+    expect(isPatientDeleted(row({ voided: false }))).toBe(false);
+  });
+  it("is false when the server sends no voided key (before 19.0)", () => {
+    expect(isPatientDeleted(row({}))).toBe(false);
   });
 });

@@ -112,7 +112,7 @@ export function caseProgress(
   steps: { assessment: StepStatus; imaging: StepStatus; clinician: StepStatus },
   imaging: Observations,
 ): ProgressItem[] {
-  const items: ProgressItem[] = [{ label: "Additional assessment", state: stepState(steps.assessment) }];
+  const items: ProgressItem[] = [{ label: "Detailed assessment", state: stepState(steps.assessment) }];
   const performed = answer(imaging, IMAGING_OBS.performed);
   if (!performed) {
     items.push({ label: "Imaging results", state: "pending", note: "not yet recorded" });
@@ -137,7 +137,7 @@ export function caseProgress(
       note: !waiting ? undefined : biopsy === BIOPSY_STATUS.advised ? "advised – not yet done" : "done – result awaited",
     });
   }
-  items.push({ label: "Clinician assessment", state: stepState(steps.clinician) });
+  items.push({ label: "Clinician review", state: stepState(steps.clinician) });
   return items;
 }
 

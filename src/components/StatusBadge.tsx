@@ -20,8 +20,8 @@ import {
   type QueueGroup,
 } from "@/constants/tanuhConcepts";
 import { holdPill, waitingIcon, type WaitingFor, type WaitingIcon } from "./holdPill";
-import { OCSHR_REASON_BADGE, type OcshrReason } from "./listReason";
-import { QUEUE_GROUP_COLOURS } from "./queueGroupColours";
+import { OCSHR_REASON_BADGE, type ListReason, type OcshrReason } from "./listReason";
+import { QUEUE_GROUP_COLOURS, queueGroupSlug } from "./queueGroupColours";
 
 // Status pills for the high-risk model's values on a screening (tanuh-webapp#4). Colour + icon + text (never colour
 // alone); red is reserved for High Risk. The result tooltips are Fathima's prototype copy (PE-96 attachment) verbatim.
@@ -243,7 +243,7 @@ export function QueueGroupBadge({ value }: { value: QueueGroup }) {
       ink={ink}
       fill={fill}
       testId="queue-group-badge"
-      state={value.toLowerCase().replace(/\s+/g, "-")}
+      state={queueGroupSlug(value)}
     />
   );
 }
@@ -304,5 +304,14 @@ export function HoldStatusBadge({
         {pill}
       </Box>
     </Tooltip>
+  );
+}
+
+// The Category pill, the same on the pending list and the case page header (PE-391).
+export function ListReasonBadge({ reason }: { reason: ListReason }) {
+  return reason === "OCSHR pending" || reason === "OCSHR not scored" ? (
+    <OcshrPendingBadge label={reason} />
+  ) : (
+    <QueueGroupBadge value={reason} />
   );
 }

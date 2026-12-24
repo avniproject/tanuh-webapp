@@ -31,6 +31,8 @@ interface Props {
   onSaveDraft?: (view: FormView) => void;
   /** Why the form cannot be submitted yet, though it may be saved as a draft. Shown in place of a submit. */
   submitBlocked?: string | null;
+  /** No submit button for now: a submitted form offers Update only once an answer is changed. */
+  submitHidden?: boolean;
   /** Shown above the sections: something the page works out for this form. */
   header?: React.ReactNode;
   /** Shown under a question, for what the page adds to it: the self-examination video under its question. */
@@ -124,6 +126,7 @@ export function AvniForm({
   onSubmit,
   onSaveDraft,
   submitBlocked,
+  submitHidden = false,
   header,
   below,
   onUploadingChange,
@@ -457,7 +460,7 @@ export function AvniForm({
               Save draft
             </Button>
           )}
-          {!readOnly && (
+          {!readOnly && !submitHidden && (
             <Button
               variant="contained"
               size="large"

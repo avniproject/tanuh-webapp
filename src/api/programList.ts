@@ -1,5 +1,5 @@
 import { getConcept } from "./concepts";
-import { isCompleted, isScheduled, sweepProgramEncounters } from "./encounters";
+import { STORE_REQUEST_TIMEOUT_MS, isCompleted, isScheduled, sweepProgramEncounters, withTimeout } from "./encounters";
 import { addressChain, inSubtree, patientsInLocation } from "./address";
 import { type EncounterListParams, type EncounterWithLocation } from "./impl";
 import { createLimiter } from "./limiter";
@@ -13,28 +13,45 @@ import type { SubjectApiResponse } from "./types";
 // The tabs normally come from /api/impl/encountersWithLocation, which reads
 // only the standalone encounter table. For program encounters the same
 // EncounterWithLocation rows are built here from the stock program API: the
-// encounters of the type, each subject fetched once for its Case ID and
+// encounters of the type, each subject fetched once per full read for its Case ID and
 // address, and the location / referral-facility filters applied by address
 // chain in the browser (the impl endpoint does those in SQL).
 //
-// Scale: one subject request per patient with a program review. Fine for the
+// Scale: one subject request per patient with a program review, per full read. Fine for the
 // staging org; an org with many program visits needs encountersWithLocation to
 // return them server-side instead (CPG-2170 territory).
 // ---------------------------------------------------------------------------
 
-// One request per patient, kept for the page's life: a subject's Case ID and
-// address do not change under a review, and subject uuids are unique across
-// orgs, so a sign-in change cannot serve another org's row from here. At most ten
-// are in flight at once, from every caller together (tanuh-webapp#4 review).
+// One request per patient per full read, not per page: a patient deleted on the phone changes nothing else the lists
+// read, so a memo kept for the page's life would never show the deletion (PE-412). A read still in flight survives
+// the forget and is shared by an overlapping full read, so the lists never ask for a patient twice at once. Subject uuids
+// are unique across orgs, so a sign-in change cannot serve another org's row from here. At most ten are in flight at
+// once, from every caller together (tanuh-webapp#4 review).
 const subjectMemo = new Map<string, Promise<SubjectApiResponse>>();
+const subjectsInFlight = new Set<string>();
 const subjectReads = createLimiter(10);
+
+// Every full read of the lists calls this first, so the next read sees patients afresh (PE-412). Reads that have
+// settled are dropped; a read in flight is kept.
+export function forgetSubjectReads(): void {
+  for (const uuid of subjectMemo.keys()) if (!subjectsInFlight.has(uuid)) subjectMemo.delete(uuid);
+}
 
 export function subjectOnce(uuid: string): Promise<SubjectApiResponse> {
   let cached = subjectMemo.get(uuid);
   if (!cached) {
-    cached = subjectReads(() => getSubject(uuid));
+    // A read the server never answers would otherwise stay in flight, shared by every later full read, for good.
+    cached = subjectReads(() => withTimeout(getSubject(uuid), STORE_REQUEST_TIMEOUT_MS));
     subjectMemo.set(uuid, cached);
-    cached.catch(() => subjectMemo.delete(uuid));
+    subjectsInFlight.add(uuid);
+    // A failed read is dropped at once, so the next caller asks again.
+    cached.then(
+      () => subjectsInFlight.delete(uuid),
+      () => {
+        subjectsInFlight.delete(uuid);
+        subjectMemo.delete(uuid);
+      },
+    );
   }
   return cached;
 }
@@ -62,6 +79,8 @@ export async function getProgramEncountersWithLocation(
 
   let subjectIds = [...new Set(encounters.map((e) => e["Subject ID"]))];
   const subjects = await readSubjects(subjectIds);
+  // The reviews of a deleted patient are left out, booked and completed alike (PE-412).
+  subjectIds = subjectIds.filter((id) => subjects.get(id)?.Voided !== true);
 
   let unplaced = new Set<string>();
   if (p.locationUuid) {
@@ -102,6 +121,7 @@ export async function getProgramEncountersWithLocation(
           // The review UI is name-blind; the impl endpoint's displayName is not shown either.
           displayName: "",
           location,
+          voided: subject?.Voided === true,
         },
         lastModifiedBy: isCompleted(e) ? (e.audit?.["Last modified by"] ?? null) : null,
       };

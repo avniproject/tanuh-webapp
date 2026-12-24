@@ -271,10 +271,10 @@ export const inTab = (cases: BreastCase[], tab: CaseTab): BreastCase[] =>
 /** The filter tiles of each tab, in the order they are shown, after the tab's own "all" tile. */
 export const TILES: Record<CaseTab, Array<{ key: CaseTile; label: string }>> = {
   open: [
-    { key: "assessment", label: "Assessment pending" },
+    { key: "assessment", label: "Detailed assessment pending" },
     { key: "imaging", label: "Imaging pending" },
     { key: "biopsy", label: "Biopsy pending" },
-    { key: "clinician", label: "Clinician assessment pending" },
+    { key: "clinician", label: "Clinician review pending" },
     { key: "drafts", label: "Drafts in progress" },
     { key: "high", label: "High risk (AI)" },
   ],

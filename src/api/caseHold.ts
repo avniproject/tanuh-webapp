@@ -19,7 +19,8 @@ import {
   type PatchEncounterBody,
   type UpsertEncounterBody,
 } from "./encounters";
-import type { QueueRow } from "./queueRows";
+import { queueRowSubjectId, type QueueRow } from "./queueRows";
+import { getSubject } from "./subjects";
 import { buildScheduledVisitRequest, type ScheduledVisitRequest } from "./scheduledVisit";
 import type { EncounterApiResponse } from "./types";
 
@@ -310,19 +311,31 @@ async function screeningGone(id: string): Promise<boolean> {
   return !latest || latest.Voided === true || !latest["Encounter date time"];
 }
 
+// Likewise the patient, read afresh (not from the list's memo): until avni-server 19.0 is in production the queue keeps
+// a deleted patient's booked review (PE-412).
+async function patientGone(uuid: string): Promise<boolean> {
+  try {
+    return (await getSubject(uuid)).Voided === true;
+  } catch (err) {
+    if (isNotFound(err)) return true;
+    throw err;
+  }
+}
+
 /**
  * Takes a case for `viewer`: writes the hold on the case's review, creating the review first when a completed
  * screening has none, and keeps the case only when the review read back afterwards carries that hold. Nothing is
  * written when a booked review is completed, cancelled, deleted or held by someone else, or when the case's screening
- * has been deleted or is no longer there. A review an earlier take made that was cancelled or deleted since, and never
- * completed, is planned again under the same id, as a cancelled booked review leaves its screening waiting (#18): by
- * the web save for a standalone review, by the hold write for a programme one.
+ * or patient has been deleted or is no longer there. A review an earlier take made that was cancelled or deleted
+ * since, and never completed, is planned again under the same id, as a cancelled booked review leaves its screening
+ * waiting (#18): by the web save for a standalone review, by the hold write for a programme one.
  */
 export async function takeCase(row: QueueRow, viewer: string, now: Date = serverNow()): Promise<TakeResult> {
   const hold: Hold = { by: viewer, since: now.toISOString() };
 
   if (row.kind === "booked") {
     if (row.screening && (await screeningGone(row.screening.ID))) return { refused: "gone" };
+    if (await patientGone(queueRowSubjectId(row))) return { refused: "gone" };
     const current = await readReview(row.review.encounterUuid);
     if (!current) return { refused: "gone" };
     const verdict = decideTake(current, viewer, now);
@@ -332,6 +345,7 @@ export async function takeCase(row: QueueRow, viewer: string, now: Date = server
 
   const screening = row.screening;
   if (await screeningGone(screening.ID)) return { refused: "gone" };
+  if (await patientGone(queueRowSubjectId(row))) return { refused: "gone" };
   const stamp = { [REVIEWED_ORAL_SCREENING_CONCEPT.name]: screening.ID };
   const uuid = await reviewUuidFor(screening.ID);
   let current = await readReview(uuid);

@@ -18,7 +18,7 @@ export function useOpenCaseCount(enabled: boolean, scope: DraftScope, pathname: 
       return;
     }
     let cancelled = false;
-    loadBreastCases({ orgId, userUuid })
+    loadBreastCases({ orgId, userUuid }, { freshPatients: false })
       .then((cases) => !cancelled && setCount(openCount(cases)))
       // The list itself reports a failed read; the header just shows no number.
       .catch(() => !cancelled && setCount(null));

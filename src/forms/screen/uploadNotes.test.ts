@@ -1,28 +1,48 @@
 import { describe, expect, it } from "vitest";
-import { failureLine, sizeText, zoneNote } from "./uploadNotes";
+import { failureLine, noteInline, sizeText, zoneNote } from "./uploadNotes";
 
 // What the upload zone promises must be what the code does (dicomClean.ts, mediaUpload.ts).
 describe("zoneNote", () => {
-  it("says what is blanked in a DICOM file and what stays", () => {
-    const note = zoneNote("dicom");
-    expect(note).toMatch(/patient's name and identifiers, dates/);
-    expect(note).toMatch(/manufacturer's private data/);
-    expect(note).toMatch(/UIDs\) for the study, series, image and device are replaced with new ones/);
-    expect(note).toMatch(/make, model and software version remain/);
-    expect(note).toMatch(/printed on the image itself/);
-    // Compressed image data is kept byte for byte (dicomParse.ts fragments), text inside it included.
-    expect(note).toMatch(/Text stored inside a compressed image is not removed\./);
+  it("says what is removed from a DICOM file and what is not", () => {
+    const note = zoneNote("dicom").join(" ");
+    expect(note).toMatch(/Names, IDs, dates and hospital details are removed before upload/);
+    // Pixel data is never touched, and compressed image data is kept byte for byte (dicomParse.ts fragments).
+    expect(note).toMatch(/Text on or inside the image itself is not removed/);
+    expect(note).toMatch(/Check the image for a name or ID/);
     expect(note).not.toMatch(/\bher\b|woman|picture/i);
   });
 
   it("says that a JPG or PNG on an ultrasound zone goes up as it is", () => {
-    expect(zoneNote("scan")).toMatch(/JPG and PNG files are uploaded as they are/);
-    expect(zoneNote("scan")).toContain(zoneNote("dicom"));
+    const note = zoneNote("scan").join(" ");
+    expect(note).toMatch(/DICOM files: names, IDs, dates and hospital details are removed/);
+    expect(note).toMatch(/JPG and PNG files are uploaded as they are/);
+    expect(note).toMatch(/Text on or inside any image is not removed/);
   });
 
   it("says that report files go up as they are", () => {
-    expect(zoneNote("document")).toMatch(/PDF, JPG and PNG files are uploaded as they are/);
-    expect(zoneNote("document")).not.toMatch(/blanked/);
+    const note = zoneNote("document").join(" ");
+    expect(note).toMatch(/PDF, JPG and PNG files are uploaded as they are/);
+    expect(note).not.toMatch(/removed before upload/);
+  });
+
+  // Workbook row 28: a doctor reads the (i) note at a glance, so it is three short lines at most.
+  it("keeps each (i) note to three short lines", () => {
+    for (const kind of ["dicom", "scan"] as const) {
+      expect(zoneNote(kind).length).toBeLessThanOrEqual(3);
+      for (const line of zoneNote(kind)) expect(line.length).toBeLessThanOrEqual(70);
+    }
+  });
+});
+
+// Workbook row 28: the DICOM note repeated under every zone; it now sits behind an (i) button.
+describe("noteInline", () => {
+  it("keeps the long DICOM and ultrasound notes behind the (i) button", () => {
+    expect(noteInline("dicom")).toBe(false);
+    expect(noteInline("scan")).toBe(false);
+  });
+
+  it("keeps the short report note under its zone", () => {
+    expect(noteInline("document")).toBe(true);
   });
 });
 

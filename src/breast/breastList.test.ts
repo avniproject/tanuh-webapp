@@ -66,11 +66,11 @@ describe("buildBreastCases", () => {
         clinicianWaitsForImaging: true,
         biopsyPending: false,
         progress: [
-          { label: "Additional assessment", state: "pending" },
+          { label: "Detailed assessment", state: "pending" },
           { label: "Imaging results", state: "pending", note: "not yet recorded" },
-          { label: "Clinician assessment", state: "pending" },
+          { label: "Clinician review", state: "pending" },
         ],
-        nextPending: { label: "Additional assessment", state: "pending" },
+        nextPending: { label: "Detailed assessment", state: "pending" },
         completed: false,
       },
     ]);
@@ -207,6 +207,22 @@ describe("imaging, drafts kept in Avni, and completion", () => {
     expect(one(mammogram).imaging).toBe("submitted");
   });
 
+  // Rows 22 and 23 of the 21 Dec testing workbook: the tile counts every open case whose biopsy was
+  // advised or done and has no result, with the answer words of the live UAT form.
+  it("counts a biopsy under Biopsy pending until its result is recorded", () => {
+    const biopsy = (status: string, result?: string) => one({ ...mammogram, "PS Biopsy status": status, ...(result ? { "PS Biopsy result": result } : {}) });
+    const cases = [
+      biopsy("Advised – not yet done"),
+      biopsy("Done – result awaited"),
+      biopsy("Result available"),
+      biopsy("Result available", "Benign"),
+      biopsy("Not advised"),
+      one(mammogram),
+    ];
+    expect(tileCount(cases, "biopsy")).toBe(3);
+    expect(filterCases(cases, "biopsy", "")).toHaveLength(3);
+  });
+
   it("counts a saved imaging draft under Imaging pending, as the case page does", () => {
     expect(tileCount([one({ ...mammogram, "PS Imaging form status": "Draft" })], "imaging")).toBe(1);
     expect(tileCount([one(mammogram)], "imaging")).toBe(0);
@@ -227,7 +243,7 @@ describe("imaging, drafts kept in Avni, and completion", () => {
 
   it("says what the case waits for next", () => {
     expect(one(null).nextPending?.label).toBe("Imaging results");
-    expect(one(mammogram).nextPending?.label).toBe("Clinician assessment");
+    expect(one(mammogram).nextPending?.label).toBe("Clinician review");
     expect(one({ ...mammogram, "PS Biopsy status": "Done – result awaited" }, {}).nextPending?.label).toBe("Biopsy result");
     expect(one(mammogram, {}).nextPending).toBeNull();
   });

@@ -10,16 +10,19 @@ export interface ListState {
   referral: string | null;
   loc: string | null;
   riskOnly: boolean;
+  // PE-391: the Completed tab's Clinician's conclusion filter, a Provisional diagnosis; null for all.
+  conclusion: string | null;
   from: string;
   to: string;
   search: string;
   page: number;
 }
 export const DEFAULT_LIST_STATE: ListState = {
-  sort: "group", group: "all", queueGroup: "all", referral: null, loc: null, riskOnly: false, from: "", to: "", search: "", page: 0,
+  sort: "group", group: "all", queueGroup: "all", referral: null, loc: null, riskOnly: false, conclusion: null, from: "", to: "", search: "",
+  page: 0,
 };
 
-const QUEUE_GROUP_FILTERS: string[] = ["all", "flw", "ai", "safety"];
+const QUEUE_GROUP_FILTERS: string[] = ["all", "both", "flw", "ai", "safety"];
 type Mode = "pending" | "completed";
 type StateStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
 const PREFIX = "list-state:";
@@ -36,6 +39,7 @@ export function loadListState(storage: StateStorage, scope: string | null, mode:
   if (!scope) return DEFAULT_LIST_STATE;
   const stored = { ...DEFAULT_LIST_STATE, ...(read(storage, scope)[mode] ?? {}) };
   if (!QUEUE_GROUP_FILTERS.includes(stored.queueGroup)) stored.queueGroup = "all";
+  if (typeof stored.conclusion !== "string" || stored.conclusion === "") stored.conclusion = null;
   return stored;
 }
 

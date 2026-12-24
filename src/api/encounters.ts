@@ -3,6 +3,7 @@ import { http } from "@/auth/httpClient";
 import {
   EDGE_AI_VERDICT_CONCEPT,
   ENCOUNTER_ID_CONCEPT,
+  ENCOUNTER_TYPE,
   IN_REVIEW_BY_CONCEPT,
   IN_REVIEW_SINCE_CONCEPT,
   OCSHR_CALL_MADE_CONCEPT,
@@ -17,6 +18,7 @@ import {
   MODEL_VERSION_CONCEPT,
   PLACE_OF_REFERRAL_CONCEPT,
   REVIEW_CATEGORY_CONCEPT,
+  REVIEW_CONCEPTS,
   REVIEWED_ORAL_SCREENING_CONCEPT,
   deriveWorkerOpinion,
   readModelResult,
@@ -403,11 +405,16 @@ export function sweepProgramEncounters(encounterType: string): Promise<Encounter
 // before the photo groups go. 5 = + OCSHR Call Made, OCSHR Model Status, OCSHR Model Error and QC status (PE-250), so
 // the list can tell a case the OCSHR model will never score from one still pending. 6 = same fields: 23,097 bulk test
 // visits were deleted from Tanuh UAT on 30 Nov 2026 (data-fixes Tanuh/uat_delete_bulk_oral_screening_visits_25-27nov.sql),
-// and a stored copy never learns of a deleted row, so every browser reads again. A mismatch below discards the
+// and a stored copy never learns of a deleted row, so every browser reads again. 7, the reviews' copy alone
+// (REVIEW_CACHE_SCHEMA) = + a review's Provisional diagnosis and its sub-type, for the Completed tab's Clinician's
+// conclusion (PE-391); the screenings' copy, the long read, stays at 6. A mismatch below discards the
 // persisted rows and the watermark, so the next load is one cold full sweep — the
 // intended migration.
 // ---------------------------------------------------------------------------
 export const CACHE_SCHEMA = 6;
+export const REVIEW_CACHE_SCHEMA = 7;
+export const cacheSchemaFor = (encounterType: string): number =>
+  encounterType === ENCOUNTER_TYPE.clinicianReviewForm.name ? REVIEW_CACHE_SCHEMA : CACHE_SCHEMA;
 const CACHED_OBS_REFS = [
   ENCOUNTER_ID_CONCEPT,
   REVIEWED_ORAL_SCREENING_CONCEPT,
@@ -426,13 +433,15 @@ const CACHED_OBS_REFS = [
   OCSHR_STATUS_CONCEPT,
   OCSHR_ERROR_CONCEPT,
   QC_STATUS_CONCEPT,
+  REVIEW_CONCEPTS.provisionalDiagnosis,
+  REVIEW_CONCEPTS.provisionalSubType,
 ] as const;
 const CACHE_OVERLAP_MS = 5 * 60 * 1000;
 // A long read hands over what it has read every this many requests, so it is saved as it goes (PE-304).
 const CHECKPOINT_EVERY = 20;
 // The shared client has no timeout. A request the server never answers fails the read after this long, so a read
 // still running, which every later call waits for, cannot hold the store until the page is reloaded.
-const STORE_REQUEST_TIMEOUT_MS = 120 * 1000;
+export const STORE_REQUEST_TIMEOUT_MS = 120 * 1000;
 
 export function withTimeout<T>(request: Promise<T>, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -493,10 +502,23 @@ export interface CachedEncounters {
 // Keep only the fields the pairing/screening-info consumers read; drop the rest
 // (notably the heavy repeatable image groups) so the persisted set stays tiny.
 export function trimForCache(e: EncounterApiResponse): CachedEncounter {
+  return {
+    ...keepAnswers(
+      e,
+      CACHED_OBS_REFS.map((ref) => ref.name),
+    ),
+    workerOpinion: deriveWorkerOpinion(e.observations ?? {}),
+    flwPositive: deriveFlwPositive(e.observations ?? {}),
+    edgeVerdict: deriveEdgeVerdict(e.observations ?? {}) ?? null,
+  };
+}
+
+/** A visit with only the named answers, its dates, its subject and who created it; the rest, photos among it, is dropped. */
+export function keepAnswers(e: EncounterApiResponse, names: readonly string[]): CachedEncounter {
   const obs: Record<string, unknown> = {};
-  for (const ref of CACHED_OBS_REFS) {
-    const v = e.observations?.[ref.name];
-    if (v !== undefined) obs[ref.name] = v;
+  for (const name of names) {
+    const v = e.observations?.[name];
+    if (v !== undefined) obs[name] = v;
   }
   return {
     ID: e.ID,
@@ -512,9 +534,6 @@ export function trimForCache(e: EncounterApiResponse): CachedEncounter {
     "Cancel date time": e["Cancel date time"],
     ...(e["Enrolment ID"] ? { "Enrolment ID": e["Enrolment ID"] } : {}),
     observations: obs,
-    workerOpinion: deriveWorkerOpinion(e.observations ?? {}),
-    flwPositive: deriveFlwPositive(e.observations ?? {}),
-    edgeVerdict: deriveEdgeVerdict(e.observations ?? {}) ?? null,
     audit: {
       "Created at": e.audit?.["Created at"],
       "Created by": e.audit?.["Created by"],
@@ -608,16 +627,21 @@ const cachedLayerMemo = new Map<string, CachedLayer>();
  * the type's full org set from IndexedDB and tops it up with only the rows
  * changed since the last call, so repeat list loads no longer re-sweep the org.
  * On any storage failure it still returns a correct set (a full fetch), just
- * without the persistence benefit.
+ * without the persistence benefit. `shape` says what a stored row keeps and which
+ * format number its copy carries; the oral visits keep the default. A type is
+ * always read with one shape: its stored copy and its read in memory are kept by type.
  */
-export function getCachedEncounters(encounterType: string): Promise<CachedEncounter[]> {
+export function getCachedEncounters(
+  encounterType: string,
+  shape: StoreShape = oralShape(encounterType),
+): Promise<CachedEncounter[]> {
   const memo = cachedLayerMemo.get(encounterType);
   const running = memo?.settledAt === null;
   if (memo && !memo.stale && (running || Date.now() - (memo.settledAt ?? 0) < SWEEP_TTL_MS)) return memo.promise;
   const after = memo && running ? memo.promise.then(noop, noop) : Promise.resolve();
   const layer: CachedLayer = { settledAt: null, stale: false, promise: Promise.resolve([]) };
   layer.promise = after
-    .then(() => Promise.all(SOURCES.map((source) => cachedFromSource(source, encounterType))))
+    .then(() => Promise.all(SOURCES.map((source) => cachedFromSource(source, encounterType, shape))))
     .then((parts) => parts.flat());
   layer.promise.then(
     () => {
@@ -633,17 +657,29 @@ export function getCachedEncounters(encounterType: string): Promise<CachedEncoun
 
 const noop = () => {};
 
+/** What one type's stored copy keeps of each row, and the format number that copy carries. */
+export interface StoreShape {
+  schema: number;
+  trim: (e: EncounterApiResponse) => CachedEncounter;
+}
+const oralShape = (encounterType: string): StoreShape => ({ schema: cacheSchemaFor(encounterType), trim: trimForCache });
+
 // One source's persisted set + delta. The two sources are separate tables with
 // their own lastModified order, so each keeps its own key and watermark. The
 // standalone key is the one every existing browser already has (no schema bump,
 // no cold reload); the program key is new and simply starts cold.
-async function cachedFromSource(source: EncounterSource, encounterType: string): Promise<CachedEncounter[]> {
+async function cachedFromSource(
+  source: EncounterSource,
+  encounterType: string,
+  shape: StoreShape,
+): Promise<CachedEncounter[]> {
   // No scope yet (list mounted before /me answered): full fetch, persist nothing.
   const typeKey = source === "program" ? `program:${encounterType}` : encounterType;
   const key = cacheScope ? `${CACHE_KEY_PREFIX}:${cacheScope}:${typeKey}` : null;
   let cached = key ? await idbGet<CachedEncounters>(key) : undefined;
-  if (!cached || cached.schema !== CACHE_SCHEMA) {
-    cached = { schema: CACHE_SCHEMA, watermark: EPOCH, records: [] };
+  const schema = shape.schema;
+  if (!cached || cached.schema !== schema) {
+    cached = { schema, watermark: EPOCH, records: [] };
     // first scoped load in this browser: retire the unscoped v1 store
     if (key && source === "standalone") void idbDel(`${LEGACY_CACHE_KEY_PREFIX}:${encounterType}`);
   }
@@ -651,6 +687,7 @@ async function cachedFromSource(source: EncounterSource, encounterType: string):
     cached,
     (p) => listFromSource(source, { encounterType, ...p }),
     key ? (next) => void idbUpdate<CachedEncounters>(key, (current) => keepNewerStored(current, next)) : noop,
+    shape.trim,
   );
 }
 
@@ -667,16 +704,21 @@ export function keepNewerStored(current: CachedEncounters | undefined, next: Cac
 
 // The stored rows with the rows just read laid over them. The watermark is the one given, at a checkpoint, else the
 // latest change seen.
-function mergeStored(cached: CachedEncounters, fresh: EncounterApiResponse[], watermark?: string): CachedEncounters {
+function mergeStored(
+  cached: CachedEncounters,
+  fresh: EncounterApiResponse[],
+  trim: StoreShape["trim"],
+  watermark?: string,
+): CachedEncounters {
   const byId = new Map(cached.records.map((r) => [r.ID, r]));
   let maxLm = Date.parse(cached.watermark);
   for (const e of fresh) {
-    byId.set(e.ID, trimForCache(e));
+    byId.set(e.ID, trim(e));
     const lm = Date.parse(e.audit?.["Last modified at"] ?? "");
     if (!Number.isNaN(lm) && lm > maxLm) maxLm = lm;
   }
   return {
-    schema: CACHE_SCHEMA,
+    schema: cached.schema,
     watermark: watermark ?? (Number.isNaN(maxLm) ? EPOCH : new Date(maxLm).toISOString()),
     records: [...byId.values()],
   };
@@ -691,6 +733,7 @@ export async function refreshStoredEncounters(
   stored: CachedEncounters | undefined,
   list: EncounterLister,
   save: (next: CachedEncounters) => void,
+  trim: StoreShape["trim"] = trimForCache,
 ): Promise<CachedEncounter[]> {
   const cached = stored ?? { schema: CACHE_SCHEMA, watermark: EPOCH, records: [] };
   const since =
@@ -698,9 +741,9 @@ export async function refreshStoredEncounters(
       ? EPOCH
       : new Date(Date.parse(cached.watermark) - CACHE_OVERLAP_MS).toISOString();
   const fresh = await fetchEncountersSince(list, since, CACHE_PAGE_SIZE, CACHE_COLD_PAGE_CAP, (read, watermark) =>
-    save(mergeStored(cached, read, watermark)),
+    save(mergeStored(cached, read, trim, watermark)),
   );
-  const next = mergeStored(cached, fresh);
+  const next = mergeStored(cached, fresh, trim);
   save(next);
   return next.records;
 }

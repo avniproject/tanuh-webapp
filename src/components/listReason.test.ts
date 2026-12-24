@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { trimForCache } from "@/api/encounters";
 import type { EncounterApiResponse } from "@/api/types";
-import { OCSHR_REASON_BADGE, listReason } from "./listReason";
+import { OCSHR_REASON_BADGE, caseReason, listReason } from "./listReason";
 
 const screening = (observations: Record<string, unknown>) => ({ observations });
 
 describe("listReason, the pending list's Reason and Status words", () => {
   it("passes a review group through, waiting for review", () => {
-    expect(listReason("FLW marked", screening({}))).toEqual({ reason: "FLW marked", waitingFor: "review" });
-    expect(listReason("Safety sample", screening({}))).toEqual({ reason: "Safety sample", waitingFor: "review" });
+    expect(listReason("FLW flag", screening({}))).toEqual({ reason: "FLW flag", waitingFor: "review" });
+    expect(listReason("Non-suspicious", screening({}))).toEqual({ reason: "Non-suspicious", waitingFor: "review" });
   });
 
   it("leaves a row with no reason with none, waiting for review", () => {
@@ -61,4 +61,25 @@ describe("OCSHR_REASON_BADGE, the Reason pill for a case with no OCSHR result", 
     expect(OCSHR_REASON_BADGE["OCSHR pending"]).toEqual({ testId: "ocshr-pending-badge", icon: "hourglass" }));
   it("gives a never-scored case the no-result mark and its own test id", () =>
     expect(OCSHR_REASON_BADGE["OCSHR not scored"]).toEqual({ testId: "ocshr-not-scored-badge", icon: "no-result" }));
+});
+
+// PE-391: the case page header reads the list's Category for the same case (Adam, 18 Dec 2026).
+describe("caseReason, the case header's Category", () => {
+  const stored = (flwPositive: boolean, edgeVerdict: "Suspicious" | "Non-Suspicious" | null, obs: Record<string, unknown> = {}) => ({
+    observations: obs,
+    flwPositive,
+    edgeVerdict,
+  });
+
+  it("names a case flagged by the worker and a model FLW flag + AI flag", () =>
+    expect(caseReason(stored(true, "Non-Suspicious", { "OCSHR Model Result": "High Risk" }))).toBe("FLW flag + AI flag"));
+
+  it("reads OCSHR pending for a worker-flagged case still waiting for OCSHR, as the list does", () =>
+    expect(caseReason(stored(true, "Non-Suspicious"))).toBe("OCSHR pending"));
+
+  it("reads OCSHR not scored for a case the model will never score", () =>
+    expect(caseReason(stored(true, "Non-Suspicious", { "OCSHR Call Made": "No" }))).toBe("OCSHR not scored"));
+
+  it("has no Category for a scored case nobody flagged that was not sampled", () =>
+    expect(caseReason(stored(false, "Non-Suspicious", { "OCSHR Model Result": "Not High Risk", "Random Sample ID": 0.9 }))).toBeUndefined());
 });

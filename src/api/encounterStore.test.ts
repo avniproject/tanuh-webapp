@@ -19,7 +19,7 @@ import {
   RANDOM_SAMPLE_ID_CONCEPT,
   ANY_SUSPICIOUS_LESION_CONCEPT, MODEL_RESULT_CONCEPT, MODEL_RUN_TIME_CONCEPT, MODEL_STATUS_CONCEPT,
   MODEL_VERSION_CONCEPT, ORAL_IMAGE_GROUP, PLACE_OF_REFERRAL_CONCEPT, REVIEW_CATEGORY_CONCEPT, WORKER_OPINION,
-  OCSHR_CALL_MADE_CONCEPT, OCSHR_ERROR_CONCEPT, OCSHR_STATUS_CONCEPT, QC_STATUS_CONCEPT,
+  OCSHR_CALL_MADE_CONCEPT, OCSHR_ERROR_CONCEPT, OCSHR_STATUS_CONCEPT, QC_STATUS_CONCEPT, REVIEW_CONCEPTS, ENCOUNTER_TYPE,
 } from "@/constants/tanuhConcepts";
 
 describe("trimForCache", () => {
@@ -92,15 +92,31 @@ describe("trimForCache", () => {
 
     expect(trimForCache(screening).observations).toEqual(ocshr);
   });
+
+  it("keeps a review's Provisional diagnosis and its sub-type, the Completed tab's Clinician's conclusion (PE-391)", () => {
+    const conclusion = {
+      [REVIEW_CONCEPTS.provisionalDiagnosis.name]: "Non-homogeneous leukoplakia",
+      [REVIEW_CONCEPTS.provisionalSubType.name]: "Speckled oral leukoplakia",
+    };
+    const review = {
+      ID: "r2", "Subject ID": "p1", "Encounter type": ENCOUNTER_TYPE.clinicianReviewForm.name, Voided: false,
+      observations: { ...conclusion, Notes: "free text the list never reads" },
+      audit: { "Last modified at": "2026-12-18T09:00:01.000Z" },
+    } as unknown as EncounterApiResponse;
+
+    expect(trimForCache(review).observations).toEqual(conclusion);
+  });
 });
 
 import {
   CACHE_SCHEMA,
+  REVIEW_CACHE_SCHEMA,
   bindEncounterCacheScope,
   clearEncounterCacheScope,
   fetchEncountersSince,
   getCachedEncounters,
   invalidateCachedEncounters,
+  keepAnswers,
   keepNewerStored,
   refreshStoredEncounters,
   type CachedEncounters,
@@ -420,5 +436,74 @@ describe("getCachedEncounters", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(get).toHaveBeenCalledTimes(4);
     answerAll();
+  });
+});
+
+// PE-391: only the reviews gained fields, so only their stored copy is read again; the screenings' long read is kept.
+describe("the stored copy's format, per encounter type", () => {
+  const scope = "enc-cache:v2:1:u1";
+  const at = (hour: number) => new Date(Date.UTC(2026, 11, 18, hour)).toISOString();
+  const stored = (schema: number): CachedEncounters => ({
+    schema,
+    watermark: at(5),
+    records: [{ ID: "kept", audit: { "Last modified at": at(1) } }] as never,
+  });
+
+  beforeEach(() => {
+    idb.clear();
+    get.mockReset();
+    get.mockResolvedValue({ data: { content: [], totalElements: 0, totalPages: 0, pageSize: 100 } });
+    bindEncounterCacheScope({ organisationId: 1, userUUID: "u1" } as unknown as MeResponse);
+    invalidateCachedEncounters();
+  });
+  afterEach(() => {
+    clearEncounterCacheScope();
+  });
+
+  it("keeps the screenings' stored copy from before PE-391", async () => {
+    idb.set(`${scope}:Oral Screening`, stored(6));
+    expect((await getCachedEncounters("Oral Screening")).map((r) => r.ID)).toEqual(["kept"]);
+    expect((idb.get(`${scope}:Oral Screening`) as CachedEncounters).schema).toBe(CACHE_SCHEMA);
+  });
+
+  it("reads the reviews again from the start, and keeps them at the reviews' own format", async () => {
+    const reviews = ENCOUNTER_TYPE.clinicianReviewForm.name;
+    idb.set(`${scope}:${reviews}`, stored(6));
+    expect(await getCachedEncounters(reviews)).toEqual([]);
+    expect((idb.get(`${scope}:${reviews}`) as CachedEncounters).schema).toBe(REVIEW_CACHE_SCHEMA);
+    expect(CACHE_SCHEMA).toBe(6);
+  });
+
+  // The breast list keeps its own answers in its own format (breastStore.ts).
+  it("keeps a type read with its own shape in that shape, and then asks only for what changed", async () => {
+    const type = "Breast Cancer Screening";
+    const shape = { schema: 1, trim: (e: EncounterApiResponse) => keepAnswers(e, ["Encounter ID"]) };
+    const row = {
+      ID: "new",
+      "Encounter type": type,
+      observations: { "Encounter ID": "P1BCS001", "PS Breast photo": "https://s3/1.jpg" },
+      audit: { "Last modified at": at(6) },
+    };
+    const page = (content: unknown[]) => ({ data: { content, totalElements: content.length, totalPages: 1, pageSize: 100 } });
+    let answered = false;
+    get.mockImplementation(async (url: string) => {
+      if (url !== "/api/encounters" || answered) return page([]);
+      answered = true;
+      return page([row]);
+    });
+    const standaloneSince = () =>
+      get.mock.calls.filter(([url]) => url === "/api/encounters").map(([, options]) => options.params.lastModifiedDateTime);
+
+    idb.set(`${scope}:${type}`, stored(6)); // a copy of another format is read again from the start
+    expect((await getCachedEncounters(type, shape)).map((r) => [r.ID, r.observations])).toEqual([
+      ["new", { "Encounter ID": "P1BCS001" }],
+    ]);
+    expect(standaloneSince()).toEqual(["2000-01-01T00:00:00.000Z"]);
+    const kept = idb.get(`${scope}:${type}`) as CachedEncounters;
+    expect([kept.schema, kept.watermark, kept.records.map((r) => r.ID)]).toEqual([1, at(6), ["new"]]);
+
+    invalidateCachedEncounters();
+    expect((await getCachedEncounters(type, shape)).map((r) => r.ID)).toEqual(["new"]);
+    expect(standaloneSince()[1]).toBe(new Date(Date.parse(at(6)) - 5 * 60 * 1000).toISOString());
   });
 });

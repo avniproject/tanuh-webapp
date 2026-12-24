@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Catchment } from "@/api/catchment";
 import type { CachedEncounter } from "@/api/encounters";
 import type { EncounterWithLocation, PlacementTarget } from "@/api/impl";
+import { groupOrderFor } from "@/api/queueChoice";
 import { queueRowKey, rowHoldStatus, type QueueRow } from "@/api/queueRows";
 import type { SubjectApiResponse } from "@/api/types";
 import { noteServerDate, resetServerClock } from "@/auth/serverClock";
@@ -10,6 +11,7 @@ import {
   IN_REVIEW_SINCE_CONCEPT,
   OCSHR_RESULT_CONCEPT,
   REVIEWED_ORAL_SCREENING_CONCEPT,
+  type QueueGroup,
 } from "@/constants/tanuhConcepts";
 
 const m = vi.hoisted(() => ({
@@ -20,6 +22,7 @@ const m = vi.hoisted(() => ({
   readSubjects: vi.fn(),
   find: vi.fn(),
   invalidate: vi.fn(),
+  forget: vi.fn(),
 }));
 vi.mock("@/api/catchment", () => ({ getCatchment: () => m.getCatchment() }));
 vi.mock("@/api/encounters", async (importOriginal) => ({
@@ -37,6 +40,7 @@ vi.mock("@/api/impl", async (importOriginal) => ({
 vi.mock("@/api/programList", () => ({
   getProgramEncountersWithLocation: (p: unknown) => m.getProgram(p),
   readSubjects: (ids: string[]) => m.readSubjects(ids),
+  forgetSubjectReads: () => m.forget(),
 }));
 
 import {
@@ -59,6 +63,11 @@ import {
   type RefreshGate,
 } from "./usePendingQueue";
 
+// A clinician whose own order on `now`'s day starts with `group`.
+const viewerStartingWith = (group: QueueGroup, now: Date): string => {
+  for (let i = 0; i < 100; i++) if (groupOrderFor(`clinician${i}`, now)[0] === group) return `clinician${i}`;
+  throw new Error(`No clinician starts on ${group}`);
+};
 const at = (minute: number) => new Date(Date.UTC(2026, 10, 23, 9, minute)).toISOString();
 
 const catchment = (covered: string[], tops: string[]): Catchment => ({
@@ -80,6 +89,9 @@ const screening = (id: string, patient: string, minute: number): CachedEncounter
     observations: { [OCSHR_RESULT_CONCEPT.name]: "Not High Risk" },
     audit: { "Created at": at(minute) },
   }) as unknown as CachedEncounter;
+// A ready AI-flagged screening on its own patient: the worker did not mark it, the edge model did.
+const aiScreening = (id: string, patient: string, minute: number): CachedEncounter =>
+  ({ ...screening(id, patient, minute), flwPositive: false, edgeVerdict: "Suspicious" }) as unknown as CachedEncounter;
 const review = (uuid: string, patient = "pb-" + uuid): EncounterWithLocation => ({
   encounterUuid: uuid,
   encounterTypeName: "Clinician Review Form",
@@ -163,7 +175,7 @@ describe("loadPendingQueue", () => {
     const q = await loadPendingQueue("dr.a");
     expect(q.rows.map(queueRowKey)).toEqual(["sIn"]);
     expect(q.unread).toBe(0);
-    expect(q.waiting).toMatchObject({ "FLW marked": 1, total: 1 });
+    expect(q.waiting).toMatchObject({ "FLW flag": 1, total: 1 });
     expect([...q.subjects.keys()]).toEqual(["pIn"]);
     expect(m.find).toHaveBeenCalledWith("Oral Screening", "d1", expect.any(Array), expect.any(Set));
     // The patient outside the places is never read.
@@ -217,6 +229,53 @@ describe("loadPendingQueue", () => {
     const q = await loadPendingQueue("dr.a");
     expect(q.rows).toEqual([]);
     expect(q.unread).toBe(0);
+  });
+
+  // PE-412: a screening whose case another clinician took is a screening row of its own; its deleted patient drops it.
+  it("drops silently a screening taken by another clinician whose patient is deleted", async () => {
+    given({
+      reviews: [reviewOf("rBooked", "pGone", 1, takenBy("sGone", "dr.b", 1))],
+      screenings: [screening("sGone", "pGone", 1)],
+      patients: new Map([["pGone", patient("pGone", "v1", true)]]),
+      inPlaces: ["sGone"],
+    });
+    const q = await loadPendingQueue("dr.a");
+    expect(q.rows).toEqual([]);
+    expect(q.unread).toBe(0);
+    expect(q.waiting.total).toBe(0);
+  });
+
+  // PE-412: the patient reads of this load are afresh.
+  it("forgets the patient reads before the queue reads its own patients", async () => {
+    given({
+      screenings: [screening("sIn", "pIn", 1)],
+      patients: new Map([["pIn", patient("pIn", "v1")]]),
+      inPlaces: ["sIn"],
+    });
+    await loadPendingQueue("dr.a");
+    expect(m.readSubjects).toHaveBeenCalled();
+    expect(m.forget.mock.invocationCallOrder[0]).toBeLessThan(m.readSubjects.mock.invocationCallOrder[0]);
+  });
+
+  // PE-412: a patient restored on the phone gets the case back in the category it always had.
+  it("gives a restored patient's case back, in the same category", async () => {
+    const screenings = [screening("sBack", "pBack", 1)];
+    const load = async (deleted: boolean | null) => {
+      given({
+        screenings,
+        patients: new Map([["pBack", patient("pBack", "v1", deleted === true)]]),
+        inPlaces: ["sBack"],
+      });
+      return loadPendingQueue("dr.a");
+    };
+    const never = await load(null);
+    expect(await load(true)).toMatchObject({ rows: [] });
+    const restored = await load(false);
+    expect(restored.rows.map(queueRowKey)).toEqual(never.rows.map(queueRowKey));
+    expect(restored.rows.map((r) => (r.kind === "screening" ? r.cls : null))).toEqual(
+      never.rows.map((r) => (r.kind === "screening" ? r.cls : null)),
+    );
+    expect(restored.rows).toHaveLength(1);
   });
 
   it("places a programme screening by its patient's place, which the lookup cannot see", async () => {
@@ -282,6 +341,49 @@ describe("takeNextFromQueue", () => {
     expect(await takeNextFromQueue("dr.a", take)).toBe("r-old");
     expect(take).toHaveBeenCalledTimes(1);
     expect(queueRowKey(take.mock.calls[0][0] as QueueRow)).toBe("sOld");
+  });
+
+  // PE-410: Complete and start next review goes on from the group of the review just saved. The date is faked, as in
+  // queueForPress's block, so the reviews count as today's. The clinician's own order that day starts on FLW flag and
+  // the last review is a FLW flag one, so only the turn after it gives the AI flag case.
+  it("takes from the group after the last review today, not from the clinician's day order", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const now = new Date(Date.UTC(2026, 10, 23, 9, 30));
+    vi.setSystemTime(now);
+    try {
+      const viewer = viewerStartingWith("FLW flag", now);
+      const screenings = [
+        screening("sR1", "pR1", 3),
+        screening("sR2", "pR2", 4),
+        screening("sR3", "pR3", 5),
+        screening("sFlw", "pFlw", 6),
+        aiScreening("sAi", "pAi", 7),
+      ];
+      const ids = ["R1", "R2", "R3", "Flw", "Ai"];
+      given({
+        screenings,
+        patients: new Map(ids.map((i) => [`p${i}`, patient(`p${i}`, "v1")])),
+        inPlaces: ids.map((i) => `s${i}`),
+      });
+      await loadPendingQueue(viewer);
+      // The clinician has completed three FLW reviews.
+      m.getCachedEncounters.mockImplementation((type: string) =>
+        Promise.resolve(
+          type === "Oral Screening"
+            ? screenings
+            : [
+                reviewOf("d1", "pR1", 10, takenBy("sR1", viewer, 5), true),
+                reviewOf("d2", "pR2", 15, takenBy("sR2", viewer, 10), true),
+                reviewOf("d3", "pR3", 20, takenBy("sR3", viewer, 15), true),
+              ],
+        ),
+      );
+      const take = vi.fn().mockResolvedValue({ reviewUuid: "r-ai" });
+      expect(await takeNextFromQueue(viewer, take)).toBe("r-ai");
+      expect(queueRowKey(take.mock.calls[0][0] as QueueRow)).toBe("sAi");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("is null, and takes nothing, when no case is waiting", async () => {
@@ -362,8 +464,17 @@ describe("queueForPress", () => {
     store(never(), [reviewOf("dA", "pA", 29, takenBy("sA", "dr.a", 20), true)]);
     const press = await queueForPress("dr.a");
     expect(keys(press.queue)).toEqual(["sB"]);
-    expect(press.queue.reviewed["FLW marked"]).toBe(1);
+    expect(press.queue.reviewed["FLW flag"]).toBe(1);
     expect(press.full).not.toBeNull();
+  });
+
+  // PE-410: the press queue carries the group of the review just completed, so the press moves on from it.
+  it("gives the group of the review just completed as the last, so the press moves on from it", async () => {
+    world();
+    await loadPendingQueue("dr.a");
+    store(never(), [reviewOf("dA", "pA", 29, takenBy("sA", "dr.a", 20), true)]);
+    const press = await queueForPress("dr.a");
+    expect(press.queue.last).toBe("FLW flag");
   });
 
   it("uses the recent queue for the same clinician and places", async () => {
@@ -518,6 +629,50 @@ describe("takeFromQueue", () => {
     expect([...passed].sort()).toEqual(["sA", "sB"]);
   });
 
+  // PE-410: the fallback to the full read takes the group after the press queue's last review, not the full read's own
+  // last group; here the full read's is stale (null), so using it would give the day's first group, FLW flag.
+  it("moves on from the review just saved when the press falls back to an earlier press's background load", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 10, 23, 9, 30));
+    try {
+      // A clinician whose day, before any review, starts on FLW flag: with no last group the full read would take FLW.
+      const viewer = Array.from({ length: 100 }, (_, i) => `clinician${i}`).find(
+        (v) => groupOrderFor(v, new Date(Date.UTC(2026, 10, 23, 9, 30)))[0] === "FLW flag",
+      );
+      if (!viewer) throw new Error("No clinician starts on FLW flag");
+      const all = [screening("sA", "pA", 1), screening("sF", "pF", 2), aiScreening("sAi", "pAi", 3)];
+      given({
+        screenings: [all[0]],
+        patients: new Map(["pA", "pF", "pAi"].map((p) => [p, patient(p, "v1")])),
+        inPlaces: ["sA", "sF", "sAi"],
+      });
+      await loadPendingQueue(viewer);
+      // An earlier press's background load: it read the reviews before the save, and is still reading the screenings.
+      let release!: (screenings: CachedEncounter[]) => void;
+      const slow = new Promise<CachedEncounter[]>((resolve) => (release = resolve));
+      const store = (reviews: CachedEncounter[]) =>
+        m.getCachedEncounters.mockImplementation((type: string) =>
+          type === "Oral Screening" ? slow : Promise.resolve(reviews),
+        );
+      store([]);
+      await queueForPress(viewer);
+      // This press: the FLW review of sA has been saved; nothing else waits in the recent queue.
+      store([reviewOf("dA", "pA", 29, takenBy("sA", viewer, 20), true)]);
+      const press = await queueForPress(viewer);
+      expect(press.queue.rows).toHaveLength(0);
+      release(all);
+      // The precondition: the full read is stale (its reviews were read before the save), so it has no last group.
+      const stale = await press.full;
+      expect(stale?.last).toBeNull();
+      expect(stale?.rows.map(queueRowKey)).toContain("sA");
+      const take = vi.fn().mockResolvedValue({ reviewUuid: "r-ai" });
+      expect(await takeFromQueue(press, viewer, take)).toBe("r-ai");
+      expect(tried(take)).toEqual(["sAi"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // #18: a failed background read, or a failed take, no longer stands in for the honest answer.
   it("says nothing is waiting, rather than failing, when the recent queue has nothing and the full read fails", async () => {
     world();
@@ -650,6 +805,28 @@ describe("readReviewsByPlace", () => {
     expect(read.totalElements).toBe(5);
     expect(m.getAll.mock.calls.map(([p]) => (p as { locationUuid: string }).locationUuid)).toEqual(["d1", "d2"]);
     expect(m.getProgram.mock.calls.map(([p]) => (p as { locationUuid: string }).locationUuid)).toEqual(["d1", "d2"]);
+  });
+
+  // PE-412: every full read of the lists starts here, so a patient deleted since the last read is seen.
+  it("forgets the patient reads before reading the reviews", async () => {
+    m.getAll.mockResolvedValue(standalone([]));
+    m.getProgram.mockResolvedValue(program([]));
+    await readReviewsByPlace(["a"], { encounterType: "Clinician Review Form", status: "scheduled" });
+    expect(m.forget).toHaveBeenCalledTimes(1);
+    const forgot = m.forget.mock.invocationCallOrder[0];
+    expect(forgot).toBeLessThan(m.getAll.mock.invocationCallOrder[0]);
+    expect(forgot).toBeLessThan(m.getProgram.mock.invocationCallOrder[0]);
+  });
+
+  // PE-412: a review whose patient the server marks deleted is left out of the list and its total, completed ones too.
+  it("leaves out the reviews of a patient the server marks deleted, and takes them off the total", async () => {
+    const gone = { ...review("b"), subject: { ...review("b").subject, voided: true } };
+    // The server counts 3 reviews; it sent two of them, one of a deleted patient.
+    m.getAll.mockResolvedValue({ content: [review("a"), gone], totalElements: 3 });
+    m.getProgram.mockResolvedValue(program([]));
+    const read = await readReviewsByPlace(["d1"], { encounterType: "Clinician Review Form", status: "completed" });
+    expect(read.content.map((e) => e.encounterUuid)).toEqual(["a"]);
+    expect(read.totalElements).toBe(2);
   });
 
   it("reads nothing for no places", async () => {
@@ -880,8 +1057,8 @@ describe("refreshQueue", () => {
 
     const taken = refreshQueue(q, reviews, "dr.a", LOAD);
     expect(rowHoldStatus(rowOf(taken, "s1"), "dr.a", taken.now)).toEqual({ kind: "other", by: "dr.b" });
-    expect(taken.waiting).toMatchObject({ "FLW marked": 1, total: 1 });
-    expect(taken.next).toBe("FLW marked");
+    expect(taken.waiting).toMatchObject({ "FLW flag": 1, total: 1 });
+    expect(taken.next).toBe("FLW flag");
     expect(taken.now).toBe(LOAD);
 
     // Ten minutes after the take, judged by the clock at the refresh.
@@ -895,11 +1072,30 @@ describe("refreshQueue", () => {
     const done = reviewOf("d1", "p1", 29, takenBy("s1", "dr.a", 20), true);
     const r = refreshQueue(q, [done], "dr.a", LOAD);
     expect(r.rows.map(queueRowKey)).toEqual(["s2"]);
-    expect(r.reviewed["FLW marked"]).toBe(1);
+    expect(r.reviewed["FLW flag"]).toBe(1);
     expect(r.waiting.total).toBe(1);
     expect(r.subjects).toBe(q.subjects);
     expect(r.catchment).toBe(q.catchment);
     expect(r.unread).toBe(q.unread);
+  });
+
+  it("moves the last group and the next group on when a review is completed", async () => {
+    // dr.a's own order that day starts on Non-suspicious, which no case is in, so the order alone would give FLW flag;
+    // the turn after the FLW flag review gives AI flag though a FLW flag case still waits.
+    const q = await loaded({
+      screenings: [
+        screening("s1", "p1", 1),
+        aiScreening("s2", "p2", 2),
+        screening("s3", "p3", 3),
+      ],
+      patients: new Map(["p1", "p2", "p3"].map((id) => [id, patient(id, "v1")])),
+      inPlaces: ["s1", "s2", "s3"],
+    });
+    expect(q.last).toBeNull();
+    const done = reviewOf("d1", "p1", 29, takenBy("s1", "dr.a", 20), true);
+    const r = refreshQueue(q, [done], "dr.a", LOAD);
+    expect(r.last).toBe("FLW flag");
+    expect(r.next).toBe("AI flag");
   });
 
   it("gives the case the viewer holds as the one to continue, and no next group when nothing waits", async () => {
@@ -961,7 +1157,7 @@ describe("refreshPendingQueue", () => {
     expect(m.invalidate).toHaveBeenCalledTimes(1);
     expect(m.getCachedEncounters.mock.calls).toEqual([["Clinician Review Form"]]);
     expect(m.invalidate.mock.invocationCallOrder[0]).toBeLessThan(m.getCachedEncounters.mock.invocationCallOrder[0]);
-    for (const read of [m.getCatchment, m.getAll, m.getProgram, m.find, m.readSubjects]) expect(read).not.toHaveBeenCalled();
+    for (const read of [m.getCatchment, m.getAll, m.getProgram, m.find, m.readSubjects, m.forget]) expect(read).not.toHaveBeenCalled();
     expect(r.rows.map(queueRowKey).sort()).toEqual(["rA", "s1"]);
   });
 

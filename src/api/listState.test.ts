@@ -31,7 +31,7 @@ describe("list state", () => {
     s.setItem("list-state:1071:u1", "{not json");
     expect(loadListState(s, "1071:u1", "pending")).toEqual(DEFAULT_LIST_STATE);
   });
-  it("falls back to all for a queue group that is not one of the four, and for an old state without one", () => {
+  it("falls back to all for a queue group that is not one of the five, and for an old state without one", () => {
     const s = fakeStorage();
     s.setItem("list-state:1071:u1", JSON.stringify({ pending: { queueGroup: "high-risk", sort: "date" } }));
     expect(loadListState(s, "1071:u1", "pending")).toMatchObject({ queueGroup: "all", sort: "date" });
@@ -39,5 +39,21 @@ describe("list state", () => {
     expect(loadListState(s, "1071:u1", "pending").queueGroup).toBe("all");
     s.setItem("list-state:1071:u1", JSON.stringify({ pending: { queueGroup: "ai" } }));
     expect(loadListState(s, "1071:u1", "pending").queueGroup).toBe("ai");
+  });
+  it("keeps the Completed tab's conclusion filter, and reads a damaged one as all (PE-391)", () => {
+    const s = fakeStorage();
+    s.setItem("list-state:1071:u1", JSON.stringify({ completed: { conclusion: "Erythroplakia" } }));
+    expect(loadListState(s, "1071:u1", "completed").conclusion).toBe("Erythroplakia");
+    for (const bad of [42, "", null, ["x"]]) {
+      s.setItem("list-state:1071:u1", JSON.stringify({ completed: { conclusion: bad } }));
+      expect(loadListState(s, "1071:u1", "completed").conclusion).toBeNull();
+    }
+    s.setItem("list-state:1071:u1", JSON.stringify({ completed: { riskOnly: true } }));
+    expect(loadListState(s, "1071:u1", "completed").conclusion).toBeNull();
+  });
+  it("keeps the FLW flag + AI flag filter (PE-391)", () => {
+    const s = fakeStorage();
+    s.setItem("list-state:1071:u1", JSON.stringify({ pending: { queueGroup: "both" } }));
+    expect(loadListState(s, "1071:u1", "pending").queueGroup).toBe("both");
   });
 });

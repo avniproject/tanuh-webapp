@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import type { EncounterApiResponse } from "@/api/types";
+import { buildBreastCases, draftMark } from "./breastList";
+import { trimBreastVisit } from "./breastStore";
+
+const day = (d: number) => new Date(Date.UTC(2026, 11, d, 10)).toISOString();
+const visit = (ID: string, type: string, subject: string, on: number, observations: Record<string, unknown>): EncounterApiResponse =>
+  ({
+    ID,
+    "Subject ID": subject,
+    "Subject external ID": null,
+    "Subject type": "Patient",
+    Voided: false,
+    "External ID": null,
+    "Encounter type": type,
+    "Encounter date time": day(on),
+    "Earliest scheduled date": null,
+    "Max scheduled date": null,
+    "Cancel date time": null,
+    observations,
+    audit: { "Created at": day(on), "Created by": "worker", "Last modified at": day(on), "Last modified by": "doctor" },
+  }) as EncounterApiResponse;
+
+// Every answer the list reads, beside answers it does not: a photo, a typed note and the patient-facing summary.
+const screenings = [
+  visit("s1", "Breast Cancer Screening", "w1", 1, {
+    "PS Refer for breast care": ["Yes"],
+    "PS Any breast symptoms": "No",
+    "PS Risk Class": ["HIGH RISK"],
+    "PS Age years": 41,
+    "Encounter ID": "P4001BCS001",
+    "PS Breast referral facility": { "District Hospital": "DH One", District: "Bengaluru Rural" },
+    "PS Breast photo": "https://s3/photo.jpg",
+    "PS Breast risk result summary": "Your result is ...",
+  }),
+  visit("s2", "Breast Cancer Screening", "w2", 2, {
+    "PS Refer for breast care": "Yes",
+    "PS Any breast symptoms": "Yes",
+    "PS Age years": 52,
+    "Encounter ID": "P4002BCS001",
+    "PS Breast referral other facility": "A clinic typed in",
+    "PS Notes": "typed by the worker",
+  }),
+];
+const assessments = [visit("a1", "Breast Cancer Risk Assessment", "w1", 3, { "PS Assessment form status": "Submitted", "PS Lump size": 2 })];
+const imaging = [
+  visit("i1", "Breast Imaging and Reports", "w1", 4, {
+    "PS Imaging performed": "Mammogram",
+    "PS Mammogram BI-RADS": "BI-RADS 4",
+    "PS Breast density": "C - heterogeneously dense",
+    "PS Biopsy status": "Done – result awaited",
+    "PS Imaging form status": "Submitted",
+    "PS Mammogram report": "https://s3/report.pdf",
+  }),
+];
+const clinician = [visit("c1", "Breast Clinician Assessment", "w1", 5, { "PS Clinician form status": "Draft", "PS Case status": "Open" })];
+
+describe("the breast visits this browser keeps", () => {
+  it("make the same list as the visits Avni answers with", () => {
+    const drafts = new Set([draftMark("s2", "assessment")]);
+    const trim = (rows: EncounterApiResponse[]) => rows.map(trimBreastVisit);
+    expect(buildBreastCases(trim(screenings), trim(assessments), trim(clinician), drafts, trim(imaging))).toEqual(
+      buildBreastCases(screenings, assessments, clinician, drafts, imaging),
+    );
+  });
+
+  it("keep only the answers the list reads, with the visit's dates and who created it", () => {
+    const kept = trimBreastVisit(screenings[0]);
+    expect(Object.keys(kept.observations ?? {}).sort()).toEqual(
+      ["Encounter ID", "PS Age years", "PS Any breast symptoms", "PS Breast referral facility", "PS Refer for breast care", "PS Risk Class"],
+    );
+    expect(kept["Encounter date time"]).toBe(day(1));
+    expect(kept.audit).toEqual({ "Created at": day(1), "Created by": "worker", "Last modified at": day(1) });
+    expect(Object.keys(trimBreastVisit(imaging[0]).observations ?? {})).not.toContain("PS Mammogram report");
+  });
+});

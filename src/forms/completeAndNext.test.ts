@@ -16,8 +16,12 @@ describe("pageAfterComplete", () => {
     expect(await pageAfterComplete(true, () => Promise.resolve("r-2"))).toEqual({ path: "/oral-cancer-screening/review/r-2", replace: true });
   });
 
-  it("goes back to the list when no case is waiting", async () => {
-    expect(await pageAfterComplete(true, () => Promise.resolve(null))).toEqual({ path: "/oral-cancer-screening/pending", replace: true });
+  it("goes back to the list, saying nothing is waiting, when no case is waiting", async () => {
+    expect(await pageAfterComplete(true, () => Promise.resolve(null))).toEqual({
+      path: "/oral-cancer-screening/pending",
+      replace: true,
+      noneWaiting: true,
+    });
   });
 
   it("goes back to the list, saying the take failed, when the next case cannot be taken", async () => {
