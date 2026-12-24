@@ -16,7 +16,6 @@
             "name": "PS Institution",
             "uuid": "0fb3229f-804d-5d69-a400-11012bf32a6e",
             "dataType": "Location",
-            "answers": [],
             "active": true,
             "keyValues": [
               {
@@ -30,8 +29,7 @@
                   "4570cf63-af83-4afc-87b9-21599b34fe58"
                 ]
               }
-            ],
-            "media": []
+            ]
           },
           "displayOrder": 1.0,
           "type": "SingleSelect",
@@ -51,10 +49,9 @@
             "name": "PS Age years",
             "uuid": "e75f3523-ed7e-5c38-9469-8078aec6780d",
             "dataType": "Numeric",
-            "answers": [],
+            "unit": "years",
             "active": true,
-            "keyValues": [],
-            "media": []
+            "keyValues": []
           },
           "displayOrder": 2.0,
           "type": "SingleSelect",
@@ -69,17 +66,18 @@
             "name": "PS Height cm",
             "uuid": "36c9ec5a-109a-55dc-9ef2-2d03ccb7ff55",
             "dataType": "Numeric",
-            "answers": [],
+            "lowAbsolute": 100.0,
+            "highAbsolute": 200.0,
+            "unit": "cm",
             "active": true,
-            "keyValues": [],
-            "media": []
+            "keyValues": []
           },
           "displayOrder": 3.0,
           "type": "SingleSelect",
           "rule": "",
           "validFormat": {
-            "regex": "^\\d+(\\.\\d)?$",
-            "descriptionKey": "Enter at most one decimal place"
+            "regex": "^\\d+(\\.\\d{1,2})?$",
+            "descriptionKey": "Enter at most two decimal places"
           },
           "mandatory": true
         },
@@ -91,17 +89,18 @@
             "name": "PS Weight kg",
             "uuid": "e039ae63-e7a9-51c7-9acb-c957abe90ec2",
             "dataType": "Numeric",
-            "answers": [],
+            "lowAbsolute": 25.0,
+            "highAbsolute": 150.0,
+            "unit": "kg",
             "active": true,
-            "keyValues": [],
-            "media": []
+            "keyValues": []
           },
           "displayOrder": 4.0,
           "type": "SingleSelect",
           "rule": "",
           "validFormat": {
-            "regex": "^\\d+(\\.\\d)?$",
-            "descriptionKey": "Enter at most one decimal place"
+            "regex": "^\\d+(\\.\\d{1,2})?$",
+            "descriptionKey": "Enter at most two decimal places"
           },
           "mandatory": true
         },
@@ -113,86 +112,410 @@
             "name": "PS Ethnicity",
             "uuid": "729b76db-ab9b-5462-b13a-4cafedf93b95",
             "dataType": "Coded",
+            "active": true,
             "answers": [
               {
-                "name": "Austro-Asiatic",
-                "uuid": "cc3798c8-53b9-5b1f-b3c2-9fc005d5c89b",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Non-Indians",
-                "uuid": "6b03e700-b17e-53ec-aecc-16cf576cf8ee",
-                "dataType": "NA",
-                "answers": [],
-                "order": 4.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Prefer not to say",
-                "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
-                "dataType": "NA",
-                "answers": [],
-                "order": 7.0,
-                "active": true,
-                "media": []
+                "name": "Aryans",
+                "uuid": "c9166d80-1557-5102-b79f-9ecb65bc3c9e",
+                "order": 0.0
               },
               {
                 "name": "Dravidian",
                 "uuid": "9a8ade91-51fe-517e-a399-80a5519d2202",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Other",
-                "uuid": "e402908d-e43c-4534-a6de-d1d40c05e749",
-                "dataType": "NA",
-                "answers": [],
-                "order": 6.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Andamanese",
-                "uuid": "b70857d5-ecdb-5038-ada2-3ea96b81eebb",
-                "dataType": "NA",
-                "answers": [],
-                "order": 5.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Aryans",
-                "uuid": "c9166d80-1557-5102-b79f-9ecb65bc3c9e",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 1.0
               },
               {
                 "name": "Tibeto-Burman",
                 "uuid": "fab50797-70ce-5ba1-a354-689d35e52971",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
+                "order": 2.0
+              },
+              {
+                "name": "Austro-Asiatic",
+                "uuid": "cc3798c8-53b9-5b1f-b3c2-9fc005d5c89b",
+                "order": 3.0
+              },
+              {
+                "name": "Non-Indians",
+                "uuid": "6b03e700-b17e-53ec-aecc-16cf576cf8ee",
+                "order": 4.0
+              },
+              {
+                "name": "Andamanese",
+                "uuid": "b70857d5-ecdb-5038-ada2-3ea96b81eebb",
+                "order": 5.0
+              },
+              {
+                "name": "Other",
+                "uuid": "e402908d-e43c-4534-a6de-d1d40c05e749",
+                "order": 6.0
+              },
+              {
+                "name": "Prefer not to say",
+                "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
+                "order": 7.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 5.0,
           "type": "SingleSelect",
           "rule": "",
+          "mandatory": false
+        },
+        {
+          "name": "Ethnicity sub-category",
+          "uuid": "fb4310e5-9550-5c41-a484-81a98aaf9a4d",
+          "keyValues": [],
+          "concept": {
+            "name": "PS Ethnicity sub-category",
+            "uuid": "3b4a67f3-95e6-54f6-8a0e-fa958c9da051",
+            "dataType": "Coded",
+            "active": true,
+            "answers": [
+              {
+                "name": "Kshatriya",
+                "uuid": "7f6d90f2-fca9-5905-bb96-e5e18fafa11b",
+                "order": 0.0
+              },
+              {
+                "name": "Muslim",
+                "uuid": "3fc00d84-cb11-5f94-8321-783086c6fead",
+                "order": 1.0
+              },
+              {
+                "name": "Kanjara",
+                "uuid": "4a3f2858-3c49-51bd-a3a7-9ff2acf3d6ec",
+                "order": 2.0
+              },
+              {
+                "name": "Brahmin",
+                "uuid": "0c8d25dc-1d49-5e5e-8ff3-8be377ee37f0",
+                "order": 3.0
+              },
+              {
+                "name": "Dushadh",
+                "uuid": "e494c27e-be7f-5042-8b58-a430266711bb",
+                "order": 4.0
+              },
+              {
+                "name": "Dharkar",
+                "uuid": "ccf396d8-120f-5a13-af21-3010647cfa56",
+                "order": 5.0
+              },
+              {
+                "name": "Sindhi",
+                "uuid": "6646162c-0fef-59d4-9f19-7d7f3f0b8e3e",
+                "order": 6.0
+              },
+              {
+                "name": "Pathan",
+                "uuid": "d75b044d-2494-535e-94e1-505bf0d4c14b",
+                "order": 7.0
+              },
+              {
+                "name": "Jain",
+                "uuid": "bce4e28f-f46b-5431-8412-44756606a818",
+                "order": 8.0
+              },
+              {
+                "name": "Bhil",
+                "uuid": "0b7e3a78-8216-5bbf-bf86-bdc693ab05de",
+                "order": 9.0
+              },
+              {
+                "name": "Kashmiri Pandit",
+                "uuid": "37a41843-ccd2-5f95-b4ab-53cde38e086d",
+                "order": 10.0
+              },
+              {
+                "name": "Minicoy",
+                "uuid": "0e84599f-2580-5ad4-9518-11fd0fb1c4f3",
+                "order": 11.0
+              },
+              {
+                "name": "Vedda",
+                "uuid": "98fff33f-417b-55f3-96ce-faab346764e0",
+                "order": 12.0
+              },
+              {
+                "name": "Tharu",
+                "uuid": "5d24f71a-e952-5be5-be28-1ccbf047837a",
+                "order": 13.0
+              },
+              {
+                "name": "Meghawal",
+                "uuid": "767c5c8e-afb1-5ccd-827a-2449981b8f15",
+                "order": 14.0
+              },
+              {
+                "name": "Vaish",
+                "uuid": "391cca3e-c7da-59ae-b9cf-b3df370fc688",
+                "order": 15.0
+              },
+              {
+                "name": "Srivastava",
+                "uuid": "c6573272-804b-5a2b-a698-b2c93b5c9ce2",
+                "order": 16.0
+              },
+              {
+                "name": "Sahariya",
+                "uuid": "fabbab6f-fff9-5020-96df-81271d032ef6",
+                "order": 17.0
+              },
+              {
+                "name": "Lodi",
+                "uuid": "b5964063-a1e8-5a8b-89c4-a88a4a05dd89",
+                "order": 18.0
+              },
+              {
+                "name": "Satnami",
+                "uuid": "2bf0e74a-f2d8-5e6c-81c9-ff73dcfd5911",
+                "order": 19.0
+              },
+              {
+                "name": "Chamar",
+                "uuid": "f70d7bbe-81b7-55e8-9532-1ba63dd92a6d",
+                "order": 20.0
+              },
+              {
+                "name": "Namboothiri",
+                "uuid": "583049b8-f42c-5abc-9853-f5f9937345f8",
+                "order": 21.0
+              },
+              {
+                "name": "Vysya",
+                "uuid": "a682f555-0152-5e43-8cbb-c9f424e3448b",
+                "order": 22.0
+              },
+              {
+                "name": "Chenchu",
+                "uuid": "b1a49ca0-43cb-50bb-8128-033844eb19db",
+                "order": 23.0
+              },
+              {
+                "name": "Kurumba",
+                "uuid": "f79b5298-809c-59d7-86d9-c196f84bb39c",
+                "order": 24.0
+              },
+              {
+                "name": "Hallaki",
+                "uuid": "e9a13247-e015-5091-9038-dec9390a87ae",
+                "order": 25.0
+              },
+              {
+                "name": "Naidu",
+                "uuid": "da5a2d42-057b-5372-a5f5-3fc938777e20",
+                "order": 26.0
+              },
+              {
+                "name": "Velama",
+                "uuid": "e6cf3705-e480-5783-a642-567458f2a606",
+                "order": 27.0
+              },
+              {
+                "name": "Kamsali",
+                "uuid": "14a70f57-ae27-532e-8b02-c77ca7a045d1",
+                "order": 28.0
+              },
+              {
+                "name": "Mala",
+                "uuid": "d268b6f5-f1a3-5097-b4ed-76be9cca69c9",
+                "order": 29.0
+              },
+              {
+                "name": "Madiga",
+                "uuid": "2452bd6e-6c13-50ff-af0b-e487f366405e",
+                "order": 30.0
+              },
+              {
+                "name": "Adi-Dravidar",
+                "uuid": "74737e25-439f-5488-abd9-0d58509b86f9",
+                "order": 31.0
+              },
+              {
+                "name": "Irula",
+                "uuid": "93b4881c-87e0-50a3-b567-09b0b3e20a93",
+                "order": 32.0
+              },
+              {
+                "name": "Kallar",
+                "uuid": "63d60c61-4477-5361-9948-ca8040c320c5",
+                "order": 33.0
+              },
+              {
+                "name": "Kattunayakan",
+                "uuid": "04ff76bf-e704-5c5e-9981-925925eb8cc7",
+                "order": 34.0
+              },
+              {
+                "name": "Kuruchiyan",
+                "uuid": "a42713eb-715c-55de-a242-490dc9e9c93f",
+                "order": 35.0
+              },
+              {
+                "name": "Gounder",
+                "uuid": "80ced4f0-527f-5cf0-92b2-c6f7c3d73943",
+                "order": 36.0
+              },
+              {
+                "name": "Malai Kuravar",
+                "uuid": "06865c76-1aaf-506b-b77b-1d38110eedd9",
+                "order": 37.0
+              },
+              {
+                "name": "Palliyar",
+                "uuid": "b38ff16e-586b-5c60-8372-9f81844ba5ea",
+                "order": 38.0
+              },
+              {
+                "name": "Paniya",
+                "uuid": "0840eb97-725e-528f-be33-feff5bc3c3b6",
+                "order": 39.0
+              },
+              {
+                "name": "Mali",
+                "uuid": "4355192d-5bc1-52df-b612-75517fdda8cf",
+                "order": 40.0
+              },
+              {
+                "name": "Jews",
+                "uuid": "baac7809-45ac-54ba-8766-b8b8d7885d1c",
+                "order": 41.0
+              },
+              {
+                "name": "Gond",
+                "uuid": "b08ba633-8008-5fd7-9218-196eabe2fe83",
+                "order": 42.0
+              },
+              {
+                "name": "Narikkuravar",
+                "uuid": "c2650d0a-aa8f-5f02-b101-a38e0c5cefa8",
+                "order": 43.0
+              },
+              {
+                "name": "Hakkipikki",
+                "uuid": "bc1a8989-9695-5055-83a0-cae8c82b5316",
+                "order": 44.0
+              },
+              {
+                "name": "Nair/Nayar",
+                "uuid": "5550a53d-6795-5ac2-8d41-3de07901403d",
+                "order": 45.0
+              },
+              {
+                "name": "Syrian Christian/Nasrani",
+                "uuid": "07eb3220-9b6f-5861-a15a-d3525f709db3",
+                "order": 46.0
+              },
+              {
+                "name": "Pillai",
+                "uuid": "a2a99168-c804-5c29-a6e2-324f2e743778",
+                "order": 47.0
+              },
+              {
+                "name": "Sherpa",
+                "uuid": "28f08edd-13a7-56c2-b778-412da71a64e5",
+                "order": 48.0
+              },
+              {
+                "name": "Subba",
+                "uuid": "ff9bef5c-4b4a-570e-bfab-0aa20f636c9d",
+                "order": 49.0
+              },
+              {
+                "name": "Ao Naga",
+                "uuid": "6be70f27-ca4d-5cbf-b9e2-6d927caaff00",
+                "order": 50.0
+              },
+              {
+                "name": "Nyishi",
+                "uuid": "5085a96e-92fc-54ae-8863-9da2ff25901f",
+                "order": 51.0
+              },
+              {
+                "name": "Changpa",
+                "uuid": "036dd818-8e12-5a34-97a4-4e0ff94255a9",
+                "order": 52.0
+              },
+              {
+                "name": "Tibet-refugees",
+                "uuid": "72948fea-b45e-58f6-81a2-2f5c3ae61cdd",
+                "order": 53.0
+              },
+              {
+                "name": "Bhumij",
+                "uuid": "a9d880b3-9ad5-53f4-b42a-05bcdf589d93",
+                "order": 54.0
+              },
+              {
+                "name": "Birhor",
+                "uuid": "c7361a06-f4e3-50fc-9f78-6b105588d2ef",
+                "order": 55.0
+              },
+              {
+                "name": "Ho",
+                "uuid": "6996eab2-9b70-5a46-9241-ae88b7807d48",
+                "order": 56.0
+              },
+              {
+                "name": "Korku",
+                "uuid": "fa2ff1d1-28ee-57c1-8fe5-543475c2d9da",
+                "order": 57.0
+              },
+              {
+                "name": "Munda",
+                "uuid": "81597f4c-2d1e-5ab0-9bff-14a6b6c82ecc",
+                "order": 58.0
+              },
+              {
+                "name": "Santhal",
+                "uuid": "7df88e7e-11ba-5fd1-b034-e4b5123fa646",
+                "order": 59.0
+              },
+              {
+                "name": "Kharia",
+                "uuid": "33bd3e6d-400b-5e1d-99e1-289c0def0b90",
+                "order": 60.0
+              },
+              {
+                "name": "Kol",
+                "uuid": "fe2f4719-c109-5332-aa04-0dc75656e43c",
+                "order": 61.0
+              },
+              {
+                "name": "CEU",
+                "uuid": "446de7c3-0bd3-559e-a41e-9224acf86d41",
+                "order": 62.0
+              },
+              {
+                "name": "Basque",
+                "uuid": "529ec7e5-00af-55b8-bd30-603eaf2376ef",
+                "order": 63.0
+              },
+              {
+                "name": "Georgian",
+                "uuid": "cee241ed-b61f-5af8-8fd7-1fff726cc07e",
+                "order": 64.0
+              },
+              {
+                "name": "Iranian",
+                "uuid": "5b87dbbf-7042-575b-8b5f-ce41cab11148",
+                "order": 65.0
+              },
+              {
+                "name": "CHB",
+                "uuid": "4da7e0b1-a669-5ab5-9989-5269332053d8",
+                "order": 66.0
+              },
+              {
+                "name": "Onge",
+                "uuid": "3abc784f-1bd2-55af-933a-627c958fa9aa",
+                "order": 67.0
+              }
+            ]
+          },
+          "displayOrder": 5.5,
+          "type": "SingleSelect",
+          "rule": "'use strict';\n({params, imports}) => {\n    const encounter = params.entity;\n    const moment = imports.moment;\n    const formElement = params.formElement;\n    const _ = imports.lodash;\n    let visibility = true;\n    let value = null;\n    let answersToSkip = [];\n    let validationErrors = [];\n    const CONCEPT_ETHNICITY_UUID = \"729b76db-ab9b-5462-b13a-4cafedf93b95\";\n    const ANSWER_ARYANS_UUID = \"c9166d80-1557-5102-b79f-9ecb65bc3c9e\";\n    const ANSWER_DRAVIDIAN_UUID = \"9a8ade91-51fe-517e-a399-80a5519d2202\";\n    const ANSWER_TIBETO_BURMAN_UUID = \"fab50797-70ce-5ba1-a354-689d35e52971\";\n    const ANSWER_AUSTRO_ASIATIC_UUID = \"cc3798c8-53b9-5b1f-b3c2-9fc005d5c89b\";\n    const ANSWER_NON_INDIANS_UUID = \"6b03e700-b17e-53ec-aecc-16cf576cf8ee\";\n    const ANSWER_ANDAMANESE_UUID = \"b70857d5-ecdb-5038-ada2-3ea96b81eebb\";\n    const subCategories = {};\n    subCategories[ANSWER_ARYANS_UUID] = [\"7f6d90f2-fca9-5905-bb96-e5e18fafa11b\", \"3fc00d84-cb11-5f94-8321-783086c6fead\", \"4a3f2858-3c49-51bd-a3a7-9ff2acf3d6ec\", \"0c8d25dc-1d49-5e5e-8ff3-8be377ee37f0\", \"e494c27e-be7f-5042-8b58-a430266711bb\", \"ccf396d8-120f-5a13-af21-3010647cfa56\", \"6646162c-0fef-59d4-9f19-7d7f3f0b8e3e\", \"d75b044d-2494-535e-94e1-505bf0d4c14b\", \"bce4e28f-f46b-5431-8412-44756606a818\", \"0b7e3a78-8216-5bbf-bf86-bdc693ab05de\", \"37a41843-ccd2-5f95-b4ab-53cde38e086d\", \"0e84599f-2580-5ad4-9518-11fd0fb1c4f3\", \"98fff33f-417b-55f3-96ce-faab346764e0\", \"5d24f71a-e952-5be5-be28-1ccbf047837a\", \"767c5c8e-afb1-5ccd-827a-2449981b8f15\", \"391cca3e-c7da-59ae-b9cf-b3df370fc688\", \"c6573272-804b-5a2b-a698-b2c93b5c9ce2\", \"fabbab6f-fff9-5020-96df-81271d032ef6\", \"b5964063-a1e8-5a8b-89c4-a88a4a05dd89\", \"2bf0e74a-f2d8-5e6c-81c9-ff73dcfd5911\", \"f70d7bbe-81b7-55e8-9532-1ba63dd92a6d\", \"583049b8-f42c-5abc-9853-f5f9937345f8\"];\n    subCategories[ANSWER_DRAVIDIAN_UUID] = [\"a682f555-0152-5e43-8cbb-c9f424e3448b\", \"b1a49ca0-43cb-50bb-8128-033844eb19db\", \"f79b5298-809c-59d7-86d9-c196f84bb39c\", \"e9a13247-e015-5091-9038-dec9390a87ae\", \"da5a2d42-057b-5372-a5f5-3fc938777e20\", \"e6cf3705-e480-5783-a642-567458f2a606\", \"14a70f57-ae27-532e-8b02-c77ca7a045d1\", \"d268b6f5-f1a3-5097-b4ed-76be9cca69c9\", \"2452bd6e-6c13-50ff-af0b-e487f366405e\", \"74737e25-439f-5488-abd9-0d58509b86f9\", \"93b4881c-87e0-50a3-b567-09b0b3e20a93\", \"63d60c61-4477-5361-9948-ca8040c320c5\", \"04ff76bf-e704-5c5e-9981-925925eb8cc7\", \"a42713eb-715c-55de-a242-490dc9e9c93f\", \"80ced4f0-527f-5cf0-92b2-c6f7c3d73943\", \"06865c76-1aaf-506b-b77b-1d38110eedd9\", \"b38ff16e-586b-5c60-8372-9f81844ba5ea\", \"0840eb97-725e-528f-be33-feff5bc3c3b6\", \"4355192d-5bc1-52df-b612-75517fdda8cf\", \"baac7809-45ac-54ba-8766-b8b8d7885d1c\", \"b08ba633-8008-5fd7-9218-196eabe2fe83\", \"c2650d0a-aa8f-5f02-b101-a38e0c5cefa8\", \"bc1a8989-9695-5055-83a0-cae8c82b5316\", \"5550a53d-6795-5ac2-8d41-3de07901403d\", \"07eb3220-9b6f-5861-a15a-d3525f709db3\", \"a2a99168-c804-5c29-a6e2-324f2e743778\"];\n    subCategories[ANSWER_TIBETO_BURMAN_UUID] = [\"28f08edd-13a7-56c2-b778-412da71a64e5\", \"ff9bef5c-4b4a-570e-bfab-0aa20f636c9d\", \"6be70f27-ca4d-5cbf-b9e2-6d927caaff00\", \"5085a96e-92fc-54ae-8863-9da2ff25901f\", \"036dd818-8e12-5a34-97a4-4e0ff94255a9\", \"72948fea-b45e-58f6-81a2-2f5c3ae61cdd\"];\n    subCategories[ANSWER_AUSTRO_ASIATIC_UUID] = [\"a9d880b3-9ad5-53f4-b42a-05bcdf589d93\", \"c7361a06-f4e3-50fc-9f78-6b105588d2ef\", \"6996eab2-9b70-5a46-9241-ae88b7807d48\", \"fa2ff1d1-28ee-57c1-8fe5-543475c2d9da\", \"81597f4c-2d1e-5ab0-9bff-14a6b6c82ecc\", \"7df88e7e-11ba-5fd1-b034-e4b5123fa646\", \"33bd3e6d-400b-5e1d-99e1-289c0def0b90\", \"fe2f4719-c109-5332-aa04-0dc75656e43c\"];\n    subCategories[ANSWER_NON_INDIANS_UUID] = [\"446de7c3-0bd3-559e-a41e-9224acf86d41\", \"529ec7e5-00af-55b8-bd30-603eaf2376ef\", \"cee241ed-b61f-5af8-8fd7-1fff726cc07e\", \"5b87dbbf-7042-575b-8b5f-ce41cab11148\", \"4da7e0b1-a669-5ab5-9989-5269332053d8\"];\n    subCategories[ANSWER_ANDAMANESE_UUID] = [\"3abc784f-1bd2-55af-933a-627c958fa9aa\"];\n\n    const ethnicity = encounter.getObservationValue(CONCEPT_ETHNICITY_UUID);\n\n    visibility = subCategories[ethnicity] != null;\n\n    _.forEach(subCategories, (answers, ethnicityUuid) => {\n        if (ethnicityUuid != ethnicity) {\n            _.forEach(answers, (answer) => {\n                const answerToSkip = formElement.getAnswerWithConceptUuid(answer);\n                if (answerToSkip) answersToSkip.push(answerToSkip);\n            });\n        }\n    });\n\n    return new imports.rulesConfig.FormElementStatus(formElement.uuid, visibility, value, answersToSkip, validationErrors);\n};\n",
           "mandatory": false
         },
         {
@@ -203,9 +526,7 @@
             "name": "PS Other ethnicity details",
             "uuid": "cf7b89ba-c416-545d-bc03-25b126ebf249",
             "dataType": "Text",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 6.0,
           "type": "SingleSelect",
@@ -268,343 +589,194 @@
             "name": "PS State lived most of life",
             "uuid": "57da2b24-d6b7-5403-a114-97fc57bf701b",
             "dataType": "Coded",
+            "active": true,
             "answers": [
               {
-                "name": "Tripura",
-                "uuid": "d92f8e2a-1c11-52df-bf58-08a78aef0b69",
-                "dataType": "NA",
-                "answers": [],
-                "order": 24.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Manipur",
-                "uuid": "f7f12cb4-92f7-500d-84c1-811517f3a26e",
-                "dataType": "NA",
-                "answers": [],
-                "order": 14.0,
-                "active": true,
-                "media": []
+                "name": "Andhra Pradesh",
+                "uuid": "88c6efc7-4315-5c00-8298-252ab2c72fd7",
+                "order": 0.0
               },
               {
                 "name": "Arunachal Pradesh",
                 "uuid": "c001f7d8-0cb2-52c9-8bb3-1bc0b52f949e",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Delhi",
-                "uuid": "06f2df2a-0573-55bb-8fc0-3e13ddeb0810",
-                "dataType": "NA",
-                "answers": [],
-                "order": 31.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Karnataka",
-                "uuid": "91a47134-40e2-5983-b491-9c7f62071b5e",
-                "dataType": "NA",
-                "answers": [],
-                "order": 10.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Himachal Pradesh",
-                "uuid": "8ebb275e-5b42-5746-a96b-8ab00d6e12e8",
-                "dataType": "NA",
-                "answers": [],
-                "order": 8.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Andaman and Nicobar Islands",
-                "uuid": "4cbb5e67-9261-57af-b21e-8d99a0c9deac",
-                "dataType": "NA",
-                "answers": [],
-                "order": 28.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Nagaland",
-                "uuid": "18859496-ac4e-52ae-a8d4-4cd72f2b9562",
-                "dataType": "NA",
-                "answers": [],
-                "order": 17.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Rajasthan",
-                "uuid": "812f9ed9-2954-5e20-95d7-d1bd12587d9f",
-                "dataType": "NA",
-                "answers": [],
-                "order": 20.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Puducherry",
-                "uuid": "76c9dbcd-dd23-597e-bbf9-021cc207f422",
-                "dataType": "NA",
-                "answers": [],
-                "order": 35.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Goa",
-                "uuid": "7a0375be-ddf4-5131-bb68-3a8c6cf6d74e",
-                "dataType": "NA",
-                "answers": [],
-                "order": 5.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Kerala",
-                "uuid": "5d186fee-b7f8-5622-83de-d51b9d8a36d2",
-                "dataType": "NA",
-                "answers": [],
-                "order": 11.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Odisha",
-                "uuid": "6511273e-6126-5585-8107-570c6879a454",
-                "dataType": "NA",
-                "answers": [],
-                "order": 18.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Chhattisgarh",
-                "uuid": "df436250-432b-5d55-bdde-b66bb6e1a267",
-                "dataType": "NA",
-                "answers": [],
-                "order": 4.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Bihar",
-                "uuid": "d1a47996-d218-534e-a142-56cd58db6495",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Uttarakhand",
-                "uuid": "040b8fdd-5687-568e-aa86-b475e0a3459d",
-                "dataType": "NA",
-                "answers": [],
-                "order": 26.0,
-                "active": true,
-                "media": []
+                "order": 1.0
               },
               {
                 "name": "Assam",
                 "uuid": "073e23b7-34bf-5c74-8d39-8bdf3dafefd4",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
+                "order": 2.0
               },
               {
-                "name": "Prefer not to say",
-                "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
-                "dataType": "NA",
-                "answers": [],
-                "order": 36.0,
-                "active": true,
-                "media": []
+                "name": "Bihar",
+                "uuid": "d1a47996-d218-534e-a142-56cd58db6495",
+                "order": 3.0
+              },
+              {
+                "name": "Chhattisgarh",
+                "uuid": "df436250-432b-5d55-bdde-b66bb6e1a267",
+                "order": 4.0
+              },
+              {
+                "name": "Goa",
+                "uuid": "7a0375be-ddf4-5131-bb68-3a8c6cf6d74e",
+                "order": 5.0
               },
               {
                 "name": "Gujarat",
                 "uuid": "c21dd8ca-8ffb-58b2-88bb-4b9bf010061e",
-                "dataType": "NA",
-                "answers": [],
-                "order": 6.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Jharkhand",
-                "uuid": "810fb826-3aa5-53b0-8c2d-a91c8d398000",
-                "dataType": "NA",
-                "answers": [],
-                "order": 9.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Punjab",
-                "uuid": "22e62a75-7cc9-5ea1-a832-c167a61b7fab",
-                "dataType": "NA",
-                "answers": [],
-                "order": 19.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Mizoram",
-                "uuid": "fc54c841-64ee-57bf-931c-46c91b069aff",
-                "dataType": "NA",
-                "answers": [],
-                "order": 16.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Chandigarh",
-                "uuid": "a033f51c-d3f8-5ab2-acfd-270cb2e42ced",
-                "dataType": "NA",
-                "answers": [],
-                "order": 29.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Lakshadweep",
-                "uuid": "5b3550f7-d07a-5499-97fc-6f31b7db383b",
-                "dataType": "NA",
-                "answers": [],
-                "order": 34.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Telangana",
-                "uuid": "99a4a85c-94e9-5a19-af4e-778a193fe7f6",
-                "dataType": "NA",
-                "answers": [],
-                "order": 23.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Andhra Pradesh",
-                "uuid": "88c6efc7-4315-5c00-8298-252ab2c72fd7",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 6.0
               },
               {
                 "name": "Haryana",
                 "uuid": "5f1aa82c-6e19-5301-9342-68eb5a831a7f",
-                "dataType": "NA",
-                "answers": [],
-                "order": 7.0,
-                "active": true,
-                "media": []
+                "order": 7.0
               },
               {
-                "name": "Tamil Nadu",
-                "uuid": "9ab81483-f624-52d3-b75a-e888b8d9eb56",
-                "dataType": "NA",
-                "answers": [],
-                "order": 22.0,
-                "active": true,
-                "media": []
+                "name": "Himachal Pradesh",
+                "uuid": "8ebb275e-5b42-5746-a96b-8ab00d6e12e8",
+                "order": 8.0
               },
               {
-                "name": "Dadra and Nagar Haveli and Daman and Diu",
-                "uuid": "e4e9b45f-42a4-508a-902b-60c60a30233d",
-                "dataType": "NA",
-                "answers": [],
-                "order": 30.0,
-                "active": true,
-                "media": []
+                "name": "Jharkhand",
+                "uuid": "810fb826-3aa5-53b0-8c2d-a91c8d398000",
+                "order": 9.0
               },
               {
-                "name": "Maharashtra",
-                "uuid": "883a4804-b113-50e6-b475-bf3e9bb95dfa",
-                "dataType": "NA",
-                "answers": [],
-                "order": 13.0,
-                "active": true,
-                "media": []
+                "name": "Karnataka",
+                "uuid": "91a47134-40e2-5983-b491-9c7f62071b5e",
+                "order": 10.0
               },
               {
-                "name": "West Bengal",
-                "uuid": "9c19e8a7-b4c6-51ec-8fd6-4fdc5e88bbe6",
-                "dataType": "NA",
-                "answers": [],
-                "order": 27.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Uttar Pradesh",
-                "uuid": "17c782c7-89b4-57ba-a016-bd9b5a65538f",
-                "dataType": "NA",
-                "answers": [],
-                "order": 25.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Meghalaya",
-                "uuid": "9adaec39-e15e-5688-8d6b-e17ba09a5726",
-                "dataType": "NA",
-                "answers": [],
-                "order": 15.0,
-                "active": true,
-                "media": []
+                "name": "Kerala",
+                "uuid": "5d186fee-b7f8-5622-83de-d51b9d8a36d2",
+                "order": 11.0
               },
               {
                 "name": "Madhya Pradesh",
                 "uuid": "6068e844-7f12-5ae4-b98a-370da16b3f99",
-                "dataType": "NA",
-                "answers": [],
-                "order": 12.0,
-                "active": true,
-                "media": []
+                "order": 12.0
+              },
+              {
+                "name": "Maharashtra",
+                "uuid": "883a4804-b113-50e6-b475-bf3e9bb95dfa",
+                "order": 13.0
+              },
+              {
+                "name": "Manipur",
+                "uuid": "f7f12cb4-92f7-500d-84c1-811517f3a26e",
+                "order": 14.0
+              },
+              {
+                "name": "Meghalaya",
+                "uuid": "9adaec39-e15e-5688-8d6b-e17ba09a5726",
+                "order": 15.0
+              },
+              {
+                "name": "Mizoram",
+                "uuid": "fc54c841-64ee-57bf-931c-46c91b069aff",
+                "order": 16.0
+              },
+              {
+                "name": "Nagaland",
+                "uuid": "18859496-ac4e-52ae-a8d4-4cd72f2b9562",
+                "order": 17.0
+              },
+              {
+                "name": "Odisha",
+                "uuid": "6511273e-6126-5585-8107-570c6879a454",
+                "order": 18.0
+              },
+              {
+                "name": "Punjab",
+                "uuid": "22e62a75-7cc9-5ea1-a832-c167a61b7fab",
+                "order": 19.0
+              },
+              {
+                "name": "Rajasthan",
+                "uuid": "812f9ed9-2954-5e20-95d7-d1bd12587d9f",
+                "order": 20.0
               },
               {
                 "name": "Sikkim",
                 "uuid": "42c22a3d-42d4-5792-802a-681c22c2d6b8",
-                "dataType": "NA",
-                "answers": [],
-                "order": 21.0,
-                "active": true,
-                "media": []
+                "order": 21.0
+              },
+              {
+                "name": "Tamil Nadu",
+                "uuid": "9ab81483-f624-52d3-b75a-e888b8d9eb56",
+                "order": 22.0
+              },
+              {
+                "name": "Telangana",
+                "uuid": "99a4a85c-94e9-5a19-af4e-778a193fe7f6",
+                "order": 23.0
+              },
+              {
+                "name": "Tripura",
+                "uuid": "d92f8e2a-1c11-52df-bf58-08a78aef0b69",
+                "order": 24.0
+              },
+              {
+                "name": "Uttar Pradesh",
+                "uuid": "17c782c7-89b4-57ba-a016-bd9b5a65538f",
+                "order": 25.0
+              },
+              {
+                "name": "Uttarakhand",
+                "uuid": "040b8fdd-5687-568e-aa86-b475e0a3459d",
+                "order": 26.0
+              },
+              {
+                "name": "West Bengal",
+                "uuid": "9c19e8a7-b4c6-51ec-8fd6-4fdc5e88bbe6",
+                "order": 27.0
+              },
+              {
+                "name": "Andaman and Nicobar Islands",
+                "uuid": "4cbb5e67-9261-57af-b21e-8d99a0c9deac",
+                "order": 28.0
+              },
+              {
+                "name": "Chandigarh",
+                "uuid": "a033f51c-d3f8-5ab2-acfd-270cb2e42ced",
+                "order": 29.0
+              },
+              {
+                "name": "Dadra and Nagar Haveli and Daman and Diu",
+                "uuid": "e4e9b45f-42a4-508a-902b-60c60a30233d",
+                "order": 30.0
+              },
+              {
+                "name": "Delhi",
+                "uuid": "06f2df2a-0573-55bb-8fc0-3e13ddeb0810",
+                "order": 31.0
               },
               {
                 "name": "Jammu and Kashmir",
                 "uuid": "d23510ff-05f8-57bc-a001-c486bd54b488",
-                "dataType": "NA",
-                "answers": [],
-                "order": 32.0,
-                "active": true,
-                "media": []
+                "order": 32.0
               },
               {
                 "name": "Ladakh",
                 "uuid": "9f672e1c-ea40-5123-ac95-3b9e7960adb7",
-                "dataType": "NA",
-                "answers": [],
-                "order": 33.0,
-                "active": true,
-                "media": []
+                "order": 33.0
+              },
+              {
+                "name": "Lakshadweep",
+                "uuid": "5b3550f7-d07a-5499-97fc-6f31b7db383b",
+                "order": 34.0
+              },
+              {
+                "name": "Puducherry",
+                "uuid": "76c9dbcd-dd23-597e-bbf9-021cc207f422",
+                "order": 35.0
+              },
+              {
+                "name": "Prefer not to say",
+                "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
+                "order": 36.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 1.0,
           "type": "SingleSelect",
@@ -619,82 +791,49 @@
             "name": "PS Monthly household income",
             "uuid": "db23b719-cd9c-551d-ab04-5f166f116a9b",
             "dataType": "Coded",
+            "active": true,
             "answers": [
               {
-                "name": "₹60,000–₹80,000",
-                "uuid": "384e076a-e12e-5bde-af38-2a937b69e8b4",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
+                "name": "Greater than ₹1,50,000",
+                "uuid": "94509d25-1fdc-5637-9fb6-84d032b82349",
+                "order": 0.0
               },
               {
                 "name": "₹80,000–₹1,50,000",
                 "uuid": "fec9d6da-7f38-5f5a-a820-dc20a9aa33d7",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
               },
               {
-                "name": "Prefer not to say",
-                "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
-                "dataType": "NA",
-                "answers": [],
-                "order": 7.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "₹20,000–₹40,000",
-                "uuid": "ad874118-f44b-5bd8-8331-f9fb9588a951",
-                "dataType": "NA",
-                "answers": [],
-                "order": 4.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Less than ₹10,000",
-                "uuid": "6a8816d5-6c33-5991-b9f2-451d8289734a",
-                "dataType": "NA",
-                "answers": [],
-                "order": 6.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "₹10,000–₹20,000",
-                "uuid": "7915f890-ced3-5d43-96da-ac3a0d6d82a6",
-                "dataType": "NA",
-                "answers": [],
-                "order": 5.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Greater than ₹1,50,000",
-                "uuid": "94509d25-1fdc-5637-9fb6-84d032b82349",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "name": "₹60,000–₹80,000",
+                "uuid": "384e076a-e12e-5bde-af38-2a937b69e8b4",
+                "order": 2.0
               },
               {
                 "name": "₹40,000–₹60,000",
                 "uuid": "91689106-2879-5794-9fb3-04905ed24022",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
-                "active": true,
-                "media": []
+                "order": 3.0
+              },
+              {
+                "name": "₹20,000–₹40,000",
+                "uuid": "ad874118-f44b-5bd8-8331-f9fb9588a951",
+                "order": 4.0
+              },
+              {
+                "name": "₹10,000–₹20,000",
+                "uuid": "7915f890-ced3-5d43-96da-ac3a0d6d82a6",
+                "order": 5.0
+              },
+              {
+                "name": "Less than ₹10,000",
+                "uuid": "6a8816d5-6c33-5991-b9f2-451d8289734a",
+                "order": 6.0
+              },
+              {
+                "name": "Prefer not to say",
+                "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
+                "order": 7.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 2.0,
           "type": "SingleSelect",
@@ -709,82 +848,49 @@
             "name": "PS Highest education",
             "uuid": "0a525692-6ab5-592a-b337-f17e3fa3c5c9",
             "dataType": "Coded",
+            "active": true,
             "answers": [
               {
-                "name": "Intermediate or diploma",
-                "uuid": "09e7b5e9-303d-540d-bb5c-a70b4367e4e9",
-                "dataType": "NA",
-                "answers": [],
-                "order": 4.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Profession and honours",
-                "uuid": "0884d9f3-34e6-5af3-b76c-3b1b3f7f36f2",
-                "dataType": "NA",
-                "answers": [],
-                "order": 6.0,
-                "active": true,
-                "media": []
+                "name": "No formal education",
+                "uuid": "66bbf1b3-0206-5d19-b726-9740d81bb98a",
+                "order": 0.0
               },
               {
                 "name": "Primary school",
                 "uuid": "cf73dbc5-250f-51af-b1c6-af8529307677",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Prefer not to say",
-                "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
-                "dataType": "NA",
-                "answers": [],
-                "order": 7.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Graduation",
-                "uuid": "de668f6e-b564-5211-b3f1-8db0d77d316d",
-                "dataType": "NA",
-                "answers": [],
-                "order": 5.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "No formal education",
-                "uuid": "66bbf1b3-0206-5d19-b726-9740d81bb98a",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Higher school certificate (12th standard)",
-                "uuid": "5451101b-0270-58e3-ab1f-56f7e8e169cd",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
-                "active": true,
-                "media": []
+                "order": 1.0
               },
               {
                 "name": "Middle school certificate (10th standard)",
                 "uuid": "ad92e9f7-1291-5709-9d7e-9e68fc9223fe",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
+                "order": 2.0
+              },
+              {
+                "name": "Higher school certificate (12th standard)",
+                "uuid": "5451101b-0270-58e3-ab1f-56f7e8e169cd",
+                "order": 3.0
+              },
+              {
+                "name": "Intermediate or diploma",
+                "uuid": "09e7b5e9-303d-540d-bb5c-a70b4367e4e9",
+                "order": 4.0
+              },
+              {
+                "name": "Graduation",
+                "uuid": "de668f6e-b564-5211-b3f1-8db0d77d316d",
+                "order": 5.0
+              },
+              {
+                "name": "Profession and honours",
+                "uuid": "0884d9f3-34e6-5af3-b76c-3b1b3f7f36f2",
+                "order": 6.0
+              },
+              {
+                "name": "Prefer not to say",
+                "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
+                "order": 7.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 3.0,
           "type": "SingleSelect",
@@ -799,28 +905,19 @@
             "name": "PS Diagnosed with diabetes",
             "uuid": "cdc69999-f0b6-5a03-a81c-6126b7dd17e0",
             "dataType": "Coded",
+            "active": true,
             "answers": [
-              {
-                "name": "No",
-                "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
-              },
               {
                 "name": "Yes",
                 "uuid": "4f4b28de-72d7-4738-81f3-1c4930b47987",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 0.0
+              },
+              {
+                "name": "No",
+                "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
+                "order": 1.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 4.0,
           "type": "SingleSelect",
@@ -835,28 +932,19 @@
             "name": "PS Diagnosed with hypertension",
             "uuid": "9c59da64-a579-55f5-876e-17efc2883ad0",
             "dataType": "Coded",
+            "active": true,
             "answers": [
-              {
-                "name": "No",
-                "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
-              },
               {
                 "name": "Yes",
                 "uuid": "4f4b28de-72d7-4738-81f3-1c4930b47987",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 0.0
+              },
+              {
+                "name": "No",
+                "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
+                "order": 1.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 5.0,
           "type": "SingleSelect",
@@ -871,37 +959,24 @@
             "name": "PS Menstrual cycles regular",
             "uuid": "0aee869d-3b0c-53a6-bc4e-63b199995747",
             "dataType": "Coded",
+            "active": true,
             "answers": [
               {
                 "name": "Yes",
                 "uuid": "4f4b28de-72d7-4738-81f3-1c4930b47987",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 0.0
               },
               {
                 "name": "No",
                 "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
               },
               {
                 "name": "Don't know",
                 "uuid": "d4e3b5dc-f89d-5e86-97fc-b19419cfb974",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
+                "order": 2.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 6.0,
           "type": "SingleSelect",
@@ -954,9 +1029,7 @@
             "name": "PS Age at hysterectomy years",
             "uuid": "ae55b740-2b72-50e5-af2b-69548164702e",
             "dataType": "Numeric",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 7.0,
           "type": "SingleSelect",
@@ -971,9 +1044,7 @@
             "name": "PS Age at oophorectomy years",
             "uuid": "9060521f-c312-521a-b80a-e6166121c118",
             "dataType": "Numeric",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 8.0,
           "type": "SingleSelect",
@@ -988,37 +1059,24 @@
             "name": "PS Marital status",
             "uuid": "5a783900-8c53-53dd-bd47-a22e6851f3e4",
             "dataType": "Coded",
+            "active": true,
             "answers": [
               {
                 "name": "Married",
                 "uuid": "052dee35-b896-5b47-8cf8-ec9abe356fb7",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 0.0
               },
               {
                 "name": "Never married",
                 "uuid": "61096bb0-fe0e-5f9e-a778-5c2762033850",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
               },
               {
                 "name": "Prefer not to say",
                 "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
+                "order": 2.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 9.0,
           "type": "SingleSelect",
@@ -1043,28 +1101,19 @@
             "name": "PS Ever been pregnant",
             "uuid": "476f7e27-40a1-5a98-bebd-7c33c0ae0d94",
             "dataType": "Coded",
+            "active": true,
             "answers": [
-              {
-                "name": "No",
-                "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
-              },
               {
                 "name": "Yes",
                 "uuid": "4f4b28de-72d7-4738-81f3-1c4930b47987",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 0.0
+              },
+              {
+                "name": "No",
+                "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
+                "order": 1.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 1.0,
           "type": "SingleSelect",
@@ -1112,9 +1161,7 @@
             "name": "PS Total pregnancies",
             "uuid": "9dbfef35-ce72-528a-8f3a-a3f209415851",
             "dataType": "Numeric",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 2.0,
           "type": "SingleSelect",
@@ -1181,9 +1228,7 @@
             "name": "PS First trimester miscarriages",
             "uuid": "08a3331e-779d-54e1-9bb4-02a125353fb3",
             "dataType": "Numeric",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 3.0,
           "type": "SingleSelect",
@@ -1250,9 +1295,7 @@
             "name": "PS Second trimester miscarriages",
             "uuid": "9169e8f2-4fe3-567c-a690-6e494fc011f7",
             "dataType": "Numeric",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 4.0,
           "type": "SingleSelect",
@@ -1319,9 +1362,7 @@
             "name": "PS First trimester terminations",
             "uuid": "9f158b8a-5796-5f30-8754-be2de4f8e5cc",
             "dataType": "Numeric",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 5.0,
           "type": "SingleSelect",
@@ -1388,9 +1429,7 @@
             "name": "PS Second trimester terminations",
             "uuid": "cf426885-d7db-5efd-a923-53f8017582e4",
             "dataType": "Numeric",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 6.0,
           "type": "SingleSelect",
@@ -1472,9 +1511,7 @@
             "name": "PS Relatives vital status",
             "uuid": "3e722ac0-1d95-57d7-a8cd-24b1cebcc635",
             "dataType": "QuestionGroup",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 1.0,
           "type": "SingleSelect",
@@ -1527,118 +1564,69 @@
             "name": "PS Relative at screening",
             "uuid": "53110d15-2f45-5207-bebe-16d394f06e90",
             "dataType": "Coded",
+            "active": true,
             "answers": [
               {
-                "name": "Aunt",
-                "uuid": "72970145-36c3-5970-a1f7-d749b1a4e771",
-                "dataType": "NA",
-                "answers": [],
-                "order": 8.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Daughter",
-                "uuid": "c5e615ba-60a0-5421-82ca-4f0409f32da7",
-                "dataType": "NA",
-                "answers": [],
-                "order": 4.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Grandfather",
-                "uuid": "1f02be71-8053-5133-ab29-f979aefbd390",
-                "dataType": "NA",
-                "answers": [],
-                "order": 7.0,
-                "active": true,
-                "media": []
+                "name": "Mother",
+                "uuid": "93ec0704-c100-558f-96f6-a64c293a5ab2",
+                "order": 0.0
               },
               {
                 "name": "Father",
                 "uuid": "025e1514-00bb-58bb-bfe0-0c3ec556dfce",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Grandmother",
-                "uuid": "e84218bb-dbca-51fe-8600-0259c6d1929c",
-                "dataType": "NA",
-                "answers": [],
-                "order": 6.0,
-                "active": true,
-                "media": []
+                "order": 1.0
               },
               {
                 "name": "Sister",
                 "uuid": "f165a155-113b-5970-a316-57380d1c3fbe",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Uncle",
-                "uuid": "96ba0af3-6945-531a-ac64-ea4da5cf4b7e",
-                "dataType": "NA",
-                "answers": [],
-                "order": 9.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Don't know",
-                "uuid": "d4e3b5dc-f89d-5e86-97fc-b19419cfb974",
-                "dataType": "NA",
-                "answers": [],
-                "order": 11.0,
-                "active": true,
-                "media": []
+                "order": 2.0
               },
               {
                 "name": "Brother",
                 "uuid": "ffd95f25-32bc-5efa-9aed-39be569b8e1a",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
-                "active": true,
-                "media": []
+                "order": 3.0
+              },
+              {
+                "name": "Daughter",
+                "uuid": "c5e615ba-60a0-5421-82ca-4f0409f32da7",
+                "order": 4.0
               },
               {
                 "name": "Son",
                 "uuid": "e9633130-60b2-5b93-b17e-ee0ba5c2b105",
-                "dataType": "NA",
-                "answers": [],
-                "order": 5.0,
-                "active": true,
-                "media": []
+                "order": 5.0
               },
               {
-                "name": "Mother",
-                "uuid": "93ec0704-c100-558f-96f6-a64c293a5ab2",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "name": "Grandmother",
+                "uuid": "e84218bb-dbca-51fe-8600-0259c6d1929c",
+                "order": 6.0
+              },
+              {
+                "name": "Grandfather",
+                "uuid": "1f02be71-8053-5133-ab29-f979aefbd390",
+                "order": 7.0
+              },
+              {
+                "name": "Aunt",
+                "uuid": "72970145-36c3-5970-a1f7-d749b1a4e771",
+                "order": 8.0
+              },
+              {
+                "name": "Uncle",
+                "uuid": "96ba0af3-6945-531a-ac64-ea4da5cf4b7e",
+                "order": 9.0
               },
               {
                 "name": "Other",
                 "uuid": "e402908d-e43c-4534-a6de-d1d40c05e749",
-                "dataType": "NA",
-                "answers": [],
-                "order": 10.0,
-                "active": true,
-                "media": []
+                "order": 10.0
+              },
+              {
+                "name": "Don't know",
+                "uuid": "d4e3b5dc-f89d-5e86-97fc-b19419cfb974",
+                "order": 11.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 2.0,
           "type": "SingleSelect",
@@ -1654,28 +1642,19 @@
             "name": "PS Relative alive",
             "uuid": "2335c793-f773-5ecb-800c-6d37134865ff",
             "dataType": "Coded",
+            "active": true,
             "answers": [
-              {
-                "name": "No",
-                "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
-              },
               {
                 "name": "Yes",
                 "uuid": "4f4b28de-72d7-4738-81f3-1c4930b47987",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 0.0
+              },
+              {
+                "name": "No",
+                "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
+                "order": 1.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 3.0,
           "type": "SingleSelect",
@@ -1691,9 +1670,7 @@
             "name": "PS Relative age at death years",
             "uuid": "cb231c0c-304c-5723-a196-4cb98d8e6a24",
             "dataType": "Numeric",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 4.0,
           "type": "SingleSelect",
@@ -1758,28 +1735,19 @@
             "name": "PS Clinical breast examination done",
             "uuid": "944b4cf1-fe9a-557d-b7f4-c9f1f0ceae5e",
             "dataType": "Coded",
+            "active": true,
             "answers": [
-              {
-                "name": "No",
-                "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
-              },
               {
                 "name": "Yes",
                 "uuid": "4f4b28de-72d7-4738-81f3-1c4930b47987",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 0.0
+              },
+              {
+                "name": "No",
+                "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
+                "order": 1.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 1.0,
           "type": "SingleSelect",
@@ -1794,28 +1762,19 @@
             "name": "PS Wants self-examination video",
             "uuid": "134a8dc4-e93d-5d27-be12-de932d9aea37",
             "dataType": "Coded",
+            "active": true,
             "answers": [
-              {
-                "name": "No",
-                "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
-              },
               {
                 "name": "Yes",
                 "uuid": "4f4b28de-72d7-4738-81f3-1c4930b47987",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 0.0
+              },
+              {
+                "name": "No",
+                "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
+                "order": 1.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 2.0,
           "type": "SingleSelect",
@@ -1868,28 +1827,19 @@
             "name": "PS Self-examination completed",
             "uuid": "3d2aa2fb-0f31-5dce-a04f-98e0a12e6d6f",
             "dataType": "Coded",
+            "active": true,
             "answers": [
               {
                 "name": "Yes",
                 "uuid": "4f4b28de-72d7-4738-81f3-1c4930b47987",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 0.0
               },
               {
                 "name": "No",
                 "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 3.0,
           "type": "SingleSelect",
@@ -1942,46 +1892,29 @@
             "name": "PS Clinical breast examination when",
             "uuid": "cfe344a9-afce-5616-af2c-0dc007dfb4c9",
             "dataType": "Coded",
+            "active": true,
             "answers": [
               {
-                "name": "Don't know",
-                "uuid": "d4e3b5dc-f89d-5e86-97fc-b19419cfb974",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
-                "active": true,
-                "media": []
+                "name": "Within 1 year",
+                "uuid": "7b8aa4bd-3895-5e09-8d14-d59b8515dc13",
+                "order": 0.0
               },
               {
                 "name": "1–3 years ago",
                 "uuid": "35887532-05ec-54da-a04a-19bf352a5a52",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
               },
               {
                 "name": "More than 3 years ago",
                 "uuid": "387f2061-018f-559c-8916-ce2d74b205db",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
+                "order": 2.0
               },
               {
-                "name": "Within 1 year",
-                "uuid": "7b8aa4bd-3895-5e09-8d14-d59b8515dc13",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "name": "Don't know",
+                "uuid": "d4e3b5dc-f89d-5e86-97fc-b19419cfb974",
+                "order": 3.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 4.0,
           "type": "SingleSelect",
@@ -2034,28 +1967,19 @@
             "name": "PS Examination lump detected",
             "uuid": "a9ffa0d3-4b4e-5e1b-98ae-9d1772d33954",
             "dataType": "Coded",
+            "active": true,
             "answers": [
-              {
-                "name": "No",
-                "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
-              },
               {
                 "name": "Yes",
                 "uuid": "4f4b28de-72d7-4738-81f3-1c4930b47987",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 0.0
+              },
+              {
+                "name": "No",
+                "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
+                "order": 1.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 5.0,
           "type": "SingleSelect",
@@ -2127,46 +2051,29 @@
             "name": "PS Lump location",
             "uuid": "4e386464-7148-52b8-9b55-3bbaae8e0357",
             "dataType": "Coded",
+            "active": true,
             "answers": [
               {
-                "name": "Both breasts",
-                "uuid": "cf3f9cec-209f-5db1-9d0e-70c7c06c495e",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
+                "name": "Left breast",
+                "uuid": "38540343-d033-586e-8a79-d8267f8f1e0a",
+                "order": 0.0
               },
               {
                 "name": "Right breast",
                 "uuid": "eecd41e2-9a6e-5425-b2ea-863081ee5997",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
               },
               {
-                "name": "Left breast",
-                "uuid": "38540343-d033-586e-8a79-d8267f8f1e0a",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "name": "Both breasts",
+                "uuid": "cf3f9cec-209f-5db1-9d0e-70c7c06c495e",
+                "order": 2.0
               },
               {
                 "name": "Don't know",
                 "uuid": "d4e3b5dc-f89d-5e86-97fc-b19419cfb974",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
-                "active": true,
-                "media": []
+                "order": 3.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 6.0,
           "type": "SingleSelect",
@@ -2219,46 +2126,29 @@
             "name": "PS Lump size",
             "uuid": "b99b5523-68a7-5ddb-8102-1e336d5ac0bc",
             "dataType": "Coded",
+            "active": true,
             "answers": [
               {
                 "name": "Less than 1 cm",
                 "uuid": "e5afee79-8ff7-5b84-905b-a8ef353ace60",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Don't know",
-                "uuid": "d4e3b5dc-f89d-5e86-97fc-b19419cfb974",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
-                "active": true,
-                "media": []
+                "order": 0.0
               },
               {
                 "name": "1–2 cm",
                 "uuid": "7d22189b-63c1-5415-b0b9-842856aa81f4",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
               },
               {
                 "name": "More than 2 cm",
                 "uuid": "7973ac8e-a39b-5c78-a431-7847d621887c",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
+                "order": 2.0
+              },
+              {
+                "name": "Don't know",
+                "uuid": "d4e3b5dc-f89d-5e86-97fc-b19419cfb974",
+                "order": 3.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 7.0,
           "type": "SingleSelect",
@@ -2311,46 +2201,29 @@
             "name": "PS Lump consistency",
             "uuid": "da0d4a75-7260-50e6-ae55-24867ee48458",
             "dataType": "Coded",
+            "active": true,
             "answers": [
-              {
-                "name": "Firm",
-                "uuid": "2d20afc0-34f1-5442-af56-cfbc0bf0a4de",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
-              },
               {
                 "name": "Soft",
                 "uuid": "f3befa12-b874-5b30-8e5d-e56216715086",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 0.0
               },
               {
-                "name": "Don't know",
-                "uuid": "d4e3b5dc-f89d-5e86-97fc-b19419cfb974",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
-                "active": true,
-                "media": []
+                "name": "Firm",
+                "uuid": "2d20afc0-34f1-5442-af56-cfbc0bf0a4de",
+                "order": 1.0
               },
               {
                 "name": "Hard",
                 "uuid": "5caca1ed-215e-5a99-969b-f1f1566a9245",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
+                "order": 2.0
+              },
+              {
+                "name": "Don't know",
+                "uuid": "d4e3b5dc-f89d-5e86-97fc-b19419cfb974",
+                "order": 3.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 8.0,
           "type": "SingleSelect",
@@ -2403,28 +2276,19 @@
             "name": "PS Advised follow-up after examination",
             "uuid": "caedb3c9-ca17-509e-9073-a050fd58fc9f",
             "dataType": "Coded",
+            "active": true,
             "answers": [
-              {
-                "name": "No",
-                "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
-              },
               {
                 "name": "Yes",
                 "uuid": "4f4b28de-72d7-4738-81f3-1c4930b47987",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 0.0
+              },
+              {
+                "name": "No",
+                "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
+                "order": 1.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 9.0,
           "type": "SingleSelect",
@@ -2477,56 +2341,35 @@
             "name": "PS Follow-up tests recommended",
             "uuid": "39cc7724-39a6-573d-9520-199e41da1389",
             "dataType": "Coded",
+            "active": true,
             "answers": [
               {
                 "name": "Ultrasound",
                 "uuid": "565a619a-a0e1-5f20-86c5-c0b1d90394f6",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 0.0
               },
               {
                 "name": "Mammogram",
                 "uuid": "4e1a180a-2632-5421-aa4d-6117745500a5",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Don't know",
-                "uuid": "d4e3b5dc-f89d-5e86-97fc-b19419cfb974",
-                "dataType": "NA",
-                "answers": [],
-                "order": 4.0,
-                "unique": true,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Other",
-                "uuid": "e402908d-e43c-4534-a6de-d1d40c05e749",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
-                "active": true,
-                "media": []
+                "order": 1.0
               },
               {
                 "name": "Biopsy",
                 "uuid": "cf509b88-8055-5901-b5e2-f238958e5333",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
+                "order": 2.0
+              },
+              {
+                "name": "Other",
+                "uuid": "e402908d-e43c-4534-a6de-d1d40c05e749",
+                "order": 3.0
+              },
+              {
+                "name": "Don't know",
+                "uuid": "d4e3b5dc-f89d-5e86-97fc-b19419cfb974",
+                "unique": true,
+                "order": 4.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 10.0,
           "type": "MultiSelect",
@@ -2579,9 +2422,7 @@
             "name": "PS Other follow-up test details",
             "uuid": "08d97a26-cc3a-5ccb-831c-67be4a0bff59",
             "dataType": "Text",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 11.0,
           "type": "SingleSelect",
@@ -2634,28 +2475,19 @@
             "name": "PS Other breast reports available",
             "uuid": "96193eea-cee1-53bc-8c71-661fcf824926",
             "dataType": "Coded",
+            "active": true,
             "answers": [
               {
                 "name": "Yes",
                 "uuid": "4f4b28de-72d7-4738-81f3-1c4930b47987",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 0.0
               },
               {
                 "name": "No",
                 "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 12.0,
           "type": "SingleSelect",
@@ -2708,9 +2540,7 @@
             "name": "PS Other breast report details",
             "uuid": "bccfed99-6517-5a26-a928-4f2ac8335c3b",
             "dataType": "Notes",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 13.0,
           "type": "SingleSelect",
@@ -2773,37 +2603,24 @@
             "name": "PS Thyroid disease",
             "uuid": "76f6fb59-42a5-54e5-a566-689ba87cd743",
             "dataType": "Coded",
+            "active": true,
             "answers": [
+              {
+                "name": "Yes",
+                "uuid": "4f4b28de-72d7-4738-81f3-1c4930b47987",
+                "order": 0.0
+              },
               {
                 "name": "No",
                 "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
               },
               {
                 "name": "Prefer not to say",
                 "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Yes",
-                "uuid": "4f4b28de-72d7-4738-81f3-1c4930b47987",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 2.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 1.0,
           "type": "SingleSelect",
@@ -2818,92 +2635,55 @@
             "name": "PS Thyroid conditions",
             "uuid": "6ccd65ff-480e-547e-807a-86f06afea2f4",
             "dataType": "Coded",
+            "active": true,
             "answers": [
               {
-                "name": "Graves' disease",
-                "uuid": "79c98248-cedb-5810-89f9-00db9deaf5b1",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
-                "active": true,
-                "media": []
+                "name": "Hypothyroidism (underactive thyroid)",
+                "uuid": "591b6946-e890-5f60-b216-d8150be01804",
+                "order": 0.0
               },
               {
                 "name": "Hyperthyroidism (overactive thyroid)",
                 "uuid": "4ecf74a8-6da9-552e-80a5-0e9817100ff2",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Other",
-                "uuid": "e402908d-e43c-4534-a6de-d1d40c05e749",
-                "dataType": "NA",
-                "answers": [],
-                "order": 7.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Thyroid cancer",
-                "uuid": "3b7a6025-5825-5ea6-a05d-20536d8f0d37",
-                "dataType": "NA",
-                "answers": [],
-                "order": 6.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Hypothyroidism (underactive thyroid)",
-                "uuid": "591b6946-e890-5f60-b216-d8150be01804",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Prefer not to say",
-                "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
-                "dataType": "NA",
-                "answers": [],
-                "order": 8.0,
-                "unique": true,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Goiter (enlarged thyroid / non-toxic goiter)",
-                "uuid": "076c2935-7d1c-5a8d-be7e-a0a383b20125",
-                "dataType": "NA",
-                "answers": [],
-                "order": 4.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Thyroid nodules",
-                "uuid": "2e92bc05-87b2-5256-adcd-0d0da28c1849",
-                "dataType": "NA",
-                "answers": [],
-                "order": 5.0,
-                "active": true,
-                "media": []
+                "order": 1.0
               },
               {
                 "name": "Hashimoto's thyroiditis / autoimmune thyroiditis",
                 "uuid": "841ebd6b-b920-5483-91fe-7b63a5878835",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
+                "order": 2.0
+              },
+              {
+                "name": "Graves' disease",
+                "uuid": "79c98248-cedb-5810-89f9-00db9deaf5b1",
+                "order": 3.0
+              },
+              {
+                "name": "Goiter (enlarged thyroid / non-toxic goiter)",
+                "uuid": "076c2935-7d1c-5a8d-be7e-a0a383b20125",
+                "order": 4.0
+              },
+              {
+                "name": "Thyroid nodules",
+                "uuid": "2e92bc05-87b2-5256-adcd-0d0da28c1849",
+                "order": 5.0
+              },
+              {
+                "name": "Thyroid cancer",
+                "uuid": "3b7a6025-5825-5ea6-a05d-20536d8f0d37",
+                "order": 6.0
+              },
+              {
+                "name": "Other",
+                "uuid": "e402908d-e43c-4534-a6de-d1d40c05e749",
+                "order": 7.0
+              },
+              {
+                "name": "Prefer not to say",
+                "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
+                "unique": true,
+                "order": 8.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 2.0,
           "type": "MultiSelect",
@@ -2956,9 +2736,7 @@
             "name": "PS Other thyroid condition details",
             "uuid": "f7cfacbf-afbe-5798-a894-3384045a6f53",
             "dataType": "Text",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 3.0,
           "type": "SingleSelect",
@@ -3011,9 +2789,7 @@
             "name": "PS Age at thyroid diagnosis years",
             "uuid": "ae22bed5-0cbc-5153-aa1c-b84fd5beaceb",
             "dataType": "Numeric",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 4.0,
           "type": "SingleSelect",
@@ -3066,46 +2842,29 @@
             "name": "PS Thyroid medication",
             "uuid": "53e85727-b8ad-5c80-b0bf-2d0cd81c3a8b",
             "dataType": "Coded",
+            "active": true,
             "answers": [
-              {
-                "name": "Prefer not to say",
-                "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Don't know",
-                "uuid": "d4e3b5dc-f89d-5e86-97fc-b19419cfb974",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
-              },
               {
                 "name": "Yes",
                 "uuid": "4f4b28de-72d7-4738-81f3-1c4930b47987",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 0.0
               },
               {
                 "name": "No",
                 "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
+              },
+              {
+                "name": "Don't know",
+                "uuid": "d4e3b5dc-f89d-5e86-97fc-b19419cfb974",
+                "order": 2.0
+              },
+              {
+                "name": "Prefer not to say",
+                "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
+                "order": 3.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 5.0,
           "type": "SingleSelect",
@@ -3158,46 +2917,29 @@
             "name": "PS Thyroid medications taken",
             "uuid": "c0048205-ec0b-52e6-905e-54252a31dfdf",
             "dataType": "Coded",
+            "active": true,
             "answers": [
               {
-                "name": "Liothyronine (T3 replacement)",
-                "uuid": "c6a1dca4-95e3-536c-924d-9e950e00cdbb",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
+                "name": "Levothyroxine / Eltroxin / Thyronorm",
+                "uuid": "6f84f769-3830-5bf1-9883-2268bcf57d2c",
+                "order": 0.0
               },
               {
                 "name": "Anti-thyroid medication such as Carbimazole / Methimazole",
                 "uuid": "cb9cd1e1-1f1f-522a-8dfb-201a3014ef09",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
               },
               {
-                "name": "Levothyroxine / Eltroxin / Thyronorm",
-                "uuid": "6f84f769-3830-5bf1-9883-2268bcf57d2c",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "name": "Liothyronine (T3 replacement)",
+                "uuid": "c6a1dca4-95e3-536c-924d-9e950e00cdbb",
+                "order": 2.0
               },
               {
                 "name": "Other",
                 "uuid": "e402908d-e43c-4534-a6de-d1d40c05e749",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
-                "active": true,
-                "media": []
+                "order": 3.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 6.0,
           "type": "MultiSelect",
@@ -3250,9 +2992,7 @@
             "name": "PS Other thyroid medication details",
             "uuid": "e4cd6f5e-8076-53f1-807d-983c7995dd9d",
             "dataType": "Text",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 7.0,
           "type": "SingleSelect",
@@ -3305,55 +3045,34 @@
             "name": "PS Thyroid medication duration",
             "uuid": "5bc3f80a-81f0-5cc1-8db4-a9c4780ca4a1",
             "dataType": "Coded",
+            "active": true,
             "answers": [
               {
-                "name": "Prefer not to say",
-                "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
-                "dataType": "NA",
-                "answers": [],
-                "order": 4.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "More than 5 years",
-                "uuid": "9e39c7bc-ea87-5835-89ef-fb782161a30d",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
+                "name": "Less than 1 year",
+                "uuid": "b39bd9a1-9e61-547e-acaf-38cd468f48ac",
+                "order": 0.0
               },
               {
                 "name": "1–5 years",
                 "uuid": "143dae1d-c950-55bb-92a8-e5dfb7f51e53",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
+              },
+              {
+                "name": "More than 5 years",
+                "uuid": "9e39c7bc-ea87-5835-89ef-fb782161a30d",
+                "order": 2.0
               },
               {
                 "name": "Don't know",
                 "uuid": "d4e3b5dc-f89d-5e86-97fc-b19419cfb974",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
-                "active": true,
-                "media": []
+                "order": 3.0
               },
               {
-                "name": "Less than 1 year",
-                "uuid": "b39bd9a1-9e61-547e-acaf-38cd468f48ac",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "name": "Prefer not to say",
+                "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
+                "order": 4.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 8.0,
           "type": "SingleSelect",
@@ -3406,46 +3125,29 @@
             "name": "PS Thyroid treatment",
             "uuid": "05f2f990-1659-5f59-b74b-e734b55680ce",
             "dataType": "Coded",
+            "active": true,
             "answers": [
-              {
-                "name": "Prefer not to say",
-                "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Don't know",
-                "uuid": "d4e3b5dc-f89d-5e86-97fc-b19419cfb974",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
-              },
               {
                 "name": "Yes",
                 "uuid": "4f4b28de-72d7-4738-81f3-1c4930b47987",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 0.0
               },
               {
                 "name": "No",
                 "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
+              },
+              {
+                "name": "Don't know",
+                "uuid": "d4e3b5dc-f89d-5e86-97fc-b19419cfb974",
+                "order": 2.0
+              },
+              {
+                "name": "Prefer not to say",
+                "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
+                "order": 3.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 9.0,
           "type": "SingleSelect",
@@ -3498,47 +3200,30 @@
             "name": "PS Thyroid treatments received",
             "uuid": "043b28dc-4217-5930-b6ff-13209e2a2d08",
             "dataType": "Coded",
+            "active": true,
             "answers": [
               {
-                "name": "External beam radiation therapy to the chest, neck or head",
-                "uuid": "2786713f-93d0-5baa-94f0-770cb72bc344",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
+                "name": "Radioactive iodine therapy",
+                "uuid": "ee47797d-ed51-5adf-a0ba-9b74f81d5480",
+                "order": 0.0
               },
               {
                 "name": "Partial or total thyroidectomy",
                 "uuid": "88726f50-9ae9-5e58-93df-19b0290b357b",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
+              },
+              {
+                "name": "External beam radiation therapy to the chest, neck or head",
+                "uuid": "2786713f-93d0-5baa-94f0-770cb72bc344",
+                "order": 2.0
               },
               {
                 "name": "Prefer not to say",
                 "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
                 "unique": true,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Radioactive iodine therapy",
-                "uuid": "ee47797d-ed51-5adf-a0ba-9b74f81d5480",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 3.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 10.0,
           "type": "MultiSelect",
@@ -3596,9 +3281,7 @@
             "name": "PS Thyroid treatment records",
             "uuid": "dea1c43e-b337-54c3-8e88-0de0ad6a055c",
             "dataType": "QuestionGroup",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 11.0,
           "type": "SingleSelect",
@@ -3651,37 +3334,24 @@
             "name": "PS Thyroid treatment type",
             "uuid": "9be2579d-7943-553c-98e2-33394ba86092",
             "dataType": "Coded",
+            "active": true,
             "answers": [
               {
-                "name": "External beam radiation therapy to the chest, neck or head",
-                "uuid": "2786713f-93d0-5baa-94f0-770cb72bc344",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
+                "name": "Radioactive iodine therapy",
+                "uuid": "ee47797d-ed51-5adf-a0ba-9b74f81d5480",
+                "order": 0.0
               },
               {
                 "name": "Partial or total thyroidectomy",
                 "uuid": "88726f50-9ae9-5e58-93df-19b0290b357b",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
               },
               {
-                "name": "Radioactive iodine therapy",
-                "uuid": "ee47797d-ed51-5adf-a0ba-9b74f81d5480",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "name": "External beam radiation therapy to the chest, neck or head",
+                "uuid": "2786713f-93d0-5baa-94f0-770cb72bc344",
+                "order": 2.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 12.0,
           "type": "SingleSelect",
@@ -3697,9 +3367,7 @@
             "name": "PS Age at thyroid treatment years",
             "uuid": "061625ac-7a00-50bb-b82e-ab76dc59d95b",
             "dataType": "Numeric",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 13.0,
           "type": "SingleSelect",
@@ -3725,37 +3393,24 @@
             "name": "PS Ovulation induction",
             "uuid": "65c2ed11-3ec9-5e62-b26a-9d2a9bd4fafe",
             "dataType": "Coded",
+            "active": true,
             "answers": [
               {
                 "name": "Yes",
                 "uuid": "4f4b28de-72d7-4738-81f3-1c4930b47987",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 0.0
               },
               {
                 "name": "No",
                 "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
               },
               {
                 "name": "Don't know",
                 "uuid": "d4e3b5dc-f89d-5e86-97fc-b19419cfb974",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
+                "order": 2.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 1.0,
           "type": "SingleSelect",
@@ -3818,46 +3473,29 @@
             "name": "PS Other contraception used",
             "uuid": "eeec0de9-513d-58c4-ac14-3e186abc82de",
             "dataType": "Coded",
+            "active": true,
             "answers": [
-              {
-                "name": "Don't know",
-                "uuid": "d4e3b5dc-f89d-5e86-97fc-b19419cfb974",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Prefer not to say",
-                "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
-                "active": true,
-                "media": []
-              },
               {
                 "name": "Yes",
                 "uuid": "4f4b28de-72d7-4738-81f3-1c4930b47987",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 0.0
               },
               {
                 "name": "No",
                 "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
+              },
+              {
+                "name": "Don't know",
+                "uuid": "d4e3b5dc-f89d-5e86-97fc-b19419cfb974",
+                "order": 2.0
+              },
+              {
+                "name": "Prefer not to say",
+                "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
+                "order": 3.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 1.0,
           "type": "SingleSelect",
@@ -3872,37 +3510,24 @@
             "name": "PS Other contraception methods",
             "uuid": "57f09d7e-75da-506d-a17b-04255d56bcd0",
             "dataType": "Coded",
+            "active": true,
             "answers": [
-              {
-                "name": "Other",
-                "uuid": "e402908d-e43c-4534-a6de-d1d40c05e749",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
-              },
               {
                 "name": "Copper-T (IUCD)",
                 "uuid": "891f528f-33c5-52be-a032-9cac5e550256",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 0.0
               },
               {
                 "name": "Contraceptive implant",
                 "uuid": "3abf7ae7-1ba1-57d4-b484-e9605884ba8f",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
+              },
+              {
+                "name": "Other",
+                "uuid": "e402908d-e43c-4534-a6de-d1d40c05e749",
+                "order": 2.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 2.0,
           "type": "MultiSelect",
@@ -3955,9 +3580,7 @@
             "name": "PS Other contraception method details",
             "uuid": "10863ca1-5ab9-5120-b02a-19aa682c6cd6",
             "dataType": "Text",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 3.0,
           "type": "SingleSelect",
@@ -4015,9 +3638,7 @@
             "name": "PS Contraception method records",
             "uuid": "a69e6ffb-dd4e-5186-a89d-51b1ae8c5835",
             "dataType": "QuestionGroup",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 4.0,
           "type": "SingleSelect",
@@ -4089,82 +3710,49 @@
             "name": "PS Contraception method",
             "uuid": "ea2ebefa-81c4-5259-ba92-df8f76d75469",
             "dataType": "Coded",
+            "active": true,
             "answers": [
+              {
+                "name": "Birth-control pills, such as MALA D, MALA N",
+                "uuid": "f634f83a-6be7-5fbd-9036-45bd1a92e6e4",
+                "order": 0.0
+              },
               {
                 "name": "Birth-control injections",
                 "uuid": "b8a2708b-84e0-5759-92c2-3583aaffe385",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Contraceptive implant",
-                "uuid": "3abf7ae7-1ba1-57d4-b484-e9605884ba8f",
-                "dataType": "NA",
-                "answers": [],
-                "order": 6.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Other",
-                "uuid": "e402908d-e43c-4534-a6de-d1d40c05e749",
-                "dataType": "NA",
-                "answers": [],
-                "order": 7.0,
-                "active": true,
-                "media": []
+                "order": 1.0
               },
               {
                 "name": "Hormonal IUD, such as Mirena",
                 "uuid": "20d094a6-7347-5e53-98a2-bd7fea80c002",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Copper-T (IUCD)",
-                "uuid": "891f528f-33c5-52be-a032-9cac5e550256",
-                "dataType": "NA",
-                "answers": [],
-                "order": 5.0,
-                "active": true,
-                "media": []
+                "order": 2.0
               },
               {
                 "name": "Emergency pregnancy-prevention pills, such as i-Pill or E-Pill",
                 "uuid": "db8f16e8-ddd5-5788-aba3-0f05b292e542",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
-                "active": true,
-                "media": []
+                "order": 3.0
               },
               {
                 "name": "Any other hormonal birth-control method",
                 "uuid": "a667ed57-2c3b-58ff-96ca-e2521309e76f",
-                "dataType": "NA",
-                "answers": [],
-                "order": 4.0,
-                "active": true,
-                "media": []
+                "order": 4.0
               },
               {
-                "name": "Birth-control pills, such as MALA D, MALA N",
-                "uuid": "f634f83a-6be7-5fbd-9036-45bd1a92e6e4",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "name": "Copper-T (IUCD)",
+                "uuid": "891f528f-33c5-52be-a032-9cac5e550256",
+                "order": 5.0
+              },
+              {
+                "name": "Contraceptive implant",
+                "uuid": "3abf7ae7-1ba1-57d4-b484-e9605884ba8f",
+                "order": 6.0
+              },
+              {
+                "name": "Other",
+                "uuid": "e402908d-e43c-4534-a6de-d1d40c05e749",
+                "order": 7.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 5.0,
           "type": "SingleSelect",
@@ -4180,9 +3768,7 @@
             "name": "PS Contraception duration months",
             "uuid": "58a69595-3cf7-50fa-b712-e8a89dac37ba",
             "dataType": "Numeric",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 6.0,
           "type": "SingleSelect",
@@ -4198,55 +3784,34 @@
             "name": "PS Contraceptive pill ingredients",
             "uuid": "428b6a04-014b-5dcf-abfe-8bc99942e446",
             "dataType": "Coded",
+            "active": true,
             "answers": [
-              {
-                "name": "Levonorgestrel / progestin-only pills (minipill)",
-                "uuid": "6da5e658-b3eb-590c-9efe-e745bba0bf10",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
-              },
               {
                 "name": "Levonorgestrel + Ethinyl Estradiol (MALA-N / MALA-D)",
                 "uuid": "8b9ad243-a59a-5607-a909-afb1a6e7f075",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Other",
-                "uuid": "e402908d-e43c-4534-a6de-d1d40c05e749",
-                "dataType": "NA",
-                "answers": [],
-                "order": 4.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Emergency oral contraceptives (Ezy Pill / i-Pill)",
-                "uuid": "99aab275-8b67-50cb-b335-8e62b3a33b68",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
-                "active": true,
-                "media": []
+                "order": 0.0
               },
               {
                 "name": "Ormeloxifene (Chhaya)",
                 "uuid": "221b4017-b68e-514f-b1d8-f72485c1e8e5",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
+              },
+              {
+                "name": "Levonorgestrel / progestin-only pills (minipill)",
+                "uuid": "6da5e658-b3eb-590c-9efe-e745bba0bf10",
+                "order": 2.0
+              },
+              {
+                "name": "Emergency oral contraceptives (Ezy Pill / i-Pill)",
+                "uuid": "99aab275-8b67-50cb-b335-8e62b3a33b68",
+                "order": 3.0
+              },
+              {
+                "name": "Other",
+                "uuid": "e402908d-e43c-4534-a6de-d1d40c05e749",
+                "order": 4.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 7.0,
           "type": "MultiSelect",
@@ -4301,9 +3866,7 @@
             "name": "PS Other contraceptive pill details",
             "uuid": "a4695159-0672-5e85-89f3-6f089d343231",
             "dataType": "Text",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 8.0,
           "type": "SingleSelect",
@@ -4366,9 +3929,7 @@
             "name": "PS HRT duration months",
             "uuid": "44c819ef-78fc-53ec-87ae-1099adcde6a7",
             "dataType": "Numeric",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 1.0,
           "type": "SingleSelect",
@@ -4421,65 +3982,40 @@
             "name": "PS HRT types",
             "uuid": "a17536ba-cf56-5540-9c5b-dfc6ef8ccda4",
             "dataType": "Coded",
+            "active": true,
             "answers": [
               {
-                "name": "Prefer not to say",
-                "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
-                "dataType": "NA",
-                "answers": [],
-                "order": 5.0,
-                "unique": true,
-                "active": true,
-                "media": []
+                "name": "Estrogen-only",
+                "uuid": "d3bcdcd3-395f-5b6f-85e0-2356f796587a",
+                "order": 0.0
               },
               {
                 "name": "Progesterone / progestin-only",
                 "uuid": "600b3283-cbee-5269-b3fe-530e143dc861",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
               },
               {
                 "name": "Combined estrogen and progesterone",
                 "uuid": "da75c015-e26c-5811-a4a3-49997d1d26e6",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
+                "order": 2.0
               },
               {
                 "name": "Testosterone",
                 "uuid": "172ac415-c618-5843-a39c-5a666b87e95e",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Estrogen-only",
-                "uuid": "d3bcdcd3-395f-5b6f-85e0-2356f796587a",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 3.0
               },
               {
                 "name": "Other",
                 "uuid": "e402908d-e43c-4534-a6de-d1d40c05e749",
-                "dataType": "NA",
-                "answers": [],
-                "order": 4.0,
-                "active": true,
-                "media": []
+                "order": 4.0
+              },
+              {
+                "name": "Prefer not to say",
+                "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
+                "unique": true,
+                "order": 5.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 2.0,
           "type": "MultiSelect",
@@ -4532,9 +4068,7 @@
             "name": "PS Other HRT type details",
             "uuid": "8c162799-1c91-54e7-8e82-4a3534a3efad",
             "dataType": "Text",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 3.0,
           "type": "SingleSelect",
@@ -4597,9 +4131,7 @@
             "name": "PS Age at PCOS diagnosis years",
             "uuid": "5190bca3-2104-5a2b-8cd4-64b4f8f48a6d",
             "dataType": "Numeric",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 1.0,
           "type": "SingleSelect",
@@ -4652,46 +4184,29 @@
             "name": "PS PCOS medication",
             "uuid": "4980d703-39fc-5c5a-a3b3-b872cf086c5b",
             "dataType": "Coded",
+            "active": true,
             "answers": [
+              {
+                "name": "Yes",
+                "uuid": "4f4b28de-72d7-4738-81f3-1c4930b47987",
+                "order": 0.0
+              },
               {
                 "name": "No",
                 "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
               },
               {
                 "name": "Don't know",
                 "uuid": "d4e3b5dc-f89d-5e86-97fc-b19419cfb974",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Yes",
-                "uuid": "4f4b28de-72d7-4738-81f3-1c4930b47987",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 2.0
               },
               {
                 "name": "Prefer not to say",
                 "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
-                "active": true,
-                "media": []
+                "order": 3.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 2.0,
           "type": "SingleSelect",
@@ -4744,37 +4259,24 @@
             "name": "PS PCOS medications taken",
             "uuid": "7804bdf1-0cc4-5cc5-9b4a-8c6b75764513",
             "dataType": "Coded",
+            "active": true,
             "answers": [
-              {
-                "name": "Other",
-                "uuid": "e402908d-e43c-4534-a6de-d1d40c05e749",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
-              },
               {
                 "name": "Metformin",
                 "uuid": "5aed645a-bb89-5ad1-ace0-b9d95f4a262d",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 0.0
               },
               {
                 "name": "Oral contraceptive pills",
                 "uuid": "4a6dcfa4-2479-5c9d-a4be-7f7cca02b256",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
+              },
+              {
+                "name": "Other",
+                "uuid": "e402908d-e43c-4534-a6de-d1d40c05e749",
+                "order": 2.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 3.0,
           "type": "MultiSelect",
@@ -4827,9 +4329,7 @@
             "name": "PS Other PCOS medication details",
             "uuid": "7e38757d-55cf-5e65-ab0b-290cac7e6594",
             "dataType": "Text",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 4.0,
           "type": "SingleSelect",
@@ -4892,46 +4392,29 @@
             "name": "PS Genetic testing done",
             "uuid": "083763f7-f13b-5374-8ace-febfb1767291",
             "dataType": "Coded",
+            "active": true,
             "answers": [
               {
                 "name": "Yes",
                 "uuid": "4f4b28de-72d7-4738-81f3-1c4930b47987",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Don't know",
-                "uuid": "d4e3b5dc-f89d-5e86-97fc-b19419cfb974",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
+                "order": 0.0
               },
               {
                 "name": "No",
                 "uuid": "2336f314-7b5c-4c17-a2f3-86965798789d",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
+              },
+              {
+                "name": "Don't know",
+                "uuid": "d4e3b5dc-f89d-5e86-97fc-b19419cfb974",
+                "order": 2.0
               },
               {
                 "name": "Prefer not to say",
                 "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
-                "active": true,
-                "media": []
+                "order": 3.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 1.0,
           "type": "SingleSelect",
@@ -4946,37 +4429,24 @@
             "name": "PS Genetic test result",
             "uuid": "29ad3ee1-2189-5ad6-87cc-02d097512dab",
             "dataType": "Coded",
+            "active": true,
             "answers": [
               {
-                "name": "Result unknown",
-                "uuid": "d3719e9b-43a2-5928-ac0c-0f9360975930",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
+                "name": "Mutation detected",
+                "uuid": "b84505a2-09bf-5a2c-ad11-a36243c2c0d1",
+                "order": 0.0
               },
               {
                 "name": "No mutation detected",
                 "uuid": "1152603b-9e70-5f24-bd12-94df344b4a0b",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
               },
               {
-                "name": "Mutation detected",
-                "uuid": "b84505a2-09bf-5a2c-ad11-a36243c2c0d1",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "name": "Result unknown",
+                "uuid": "d3719e9b-43a2-5928-ac0c-0f9360975930",
+                "order": 2.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 2.0,
           "type": "SingleSelect",
@@ -5029,92 +4499,55 @@
             "name": "PS Genetic mutations detected",
             "uuid": "d58f0fa0-07c8-583f-a842-88c67a830dc8",
             "dataType": "Coded",
+            "active": true,
             "answers": [
-              {
-                "name": "Prefer not to say",
-                "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
-                "dataType": "NA",
-                "answers": [],
-                "order": 8.0,
-                "unique": true,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "Other",
-                "uuid": "e402908d-e43c-4534-a6de-d1d40c05e749",
-                "dataType": "NA",
-                "answers": [],
-                "order": 7.0,
-                "active": true,
-                "media": []
-              },
               {
                 "name": "BRCA1",
                 "uuid": "efc55c31-6447-5c99-9c6f-2d1cccb623f0",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "CHEK2",
-                "uuid": "efde2eb6-ddae-5772-aed5-f279b9473353",
-                "dataType": "NA",
-                "answers": [],
-                "order": 6.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "PTEN",
-                "uuid": "45535bd4-2daf-59d1-882e-c0c6d87b2a3c",
-                "dataType": "NA",
-                "answers": [],
-                "order": 4.0,
-                "active": true,
-                "media": []
+                "order": 0.0
               },
               {
                 "name": "BRCA2",
                 "uuid": "a06a6b16-826e-54f4-9c48-337c762a575f",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
-              },
-              {
-                "name": "TP53",
-                "uuid": "634240ad-487e-5929-a9f6-27802407fd11",
-                "dataType": "NA",
-                "answers": [],
-                "order": 3.0,
-                "active": true,
-                "media": []
+                "order": 1.0
               },
               {
                 "name": "PALB2",
                 "uuid": "7057977e-c80f-58bf-bedf-3758bbe7e042",
-                "dataType": "NA",
-                "answers": [],
-                "order": 2.0,
-                "active": true,
-                "media": []
+                "order": 2.0
+              },
+              {
+                "name": "TP53",
+                "uuid": "634240ad-487e-5929-a9f6-27802407fd11",
+                "order": 3.0
+              },
+              {
+                "name": "PTEN",
+                "uuid": "45535bd4-2daf-59d1-882e-c0c6d87b2a3c",
+                "order": 4.0
               },
               {
                 "name": "ATM",
                 "uuid": "b3617341-ca62-55aa-adc4-8343bfe4c4eb",
-                "dataType": "NA",
-                "answers": [],
-                "order": 5.0,
-                "active": true,
-                "media": []
+                "order": 5.0
+              },
+              {
+                "name": "CHEK2",
+                "uuid": "efde2eb6-ddae-5772-aed5-f279b9473353",
+                "order": 6.0
+              },
+              {
+                "name": "Other",
+                "uuid": "e402908d-e43c-4534-a6de-d1d40c05e749",
+                "order": 7.0
+              },
+              {
+                "name": "Prefer not to say",
+                "uuid": "60808ae9-eeee-499f-9abe-81091c42443f",
+                "unique": true,
+                "order": 8.0
               }
-            ],
-            "active": true,
-            "media": []
+            ]
           },
           "displayOrder": 3.0,
           "type": "MultiSelect",
@@ -5167,9 +4600,7 @@
             "name": "PS Other mutation details",
             "uuid": "ab9d23b0-1717-57c7-8659-5ad97c4c5827",
             "dataType": "Text",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 4.0,
           "type": "SingleSelect",
@@ -5232,9 +4663,7 @@
             "name": "PS Hip circumference cm",
             "uuid": "491bc988-f2fe-51d5-8a4c-8ea4f66c5d7a",
             "dataType": "Numeric",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 1.0,
           "type": "SingleSelect",
@@ -5249,9 +4678,7 @@
             "name": "PS Waist circumference cm",
             "uuid": "e3c597e4-4359-5b15-ae33-ed2064607830",
             "dataType": "Numeric",
-            "answers": [],
-            "active": true,
-            "media": []
+            "active": true
           },
           "displayOrder": 2.0,
           "type": "SingleSelect",
@@ -5266,34 +4693,25 @@
             "name": "PS Assessment form status",
             "uuid": "201c8594-2bd9-5a45-9032-2c02c1faecbe",
             "dataType": "Coded",
+            "active": true,
             "answers": [
               {
                 "name": "Draft",
                 "uuid": "56aaded8-0219-542a-8eef-8d3a0e90835c",
-                "dataType": "NA",
-                "answers": [],
-                "order": 0.0,
-                "active": true,
-                "media": []
+                "order": 0.0
               },
               {
                 "name": "Submitted",
                 "uuid": "250d16b6-fb4f-5e77-a1c4-e9a4e20f2064",
-                "dataType": "NA",
-                "answers": [],
-                "order": 1.0,
-                "active": true,
-                "media": []
+                "order": 1.0
               }
             ],
-            "active": true,
             "keyValues": [
               {
                 "key": "hidden",
                 "value": true
               }
-            ],
-            "media": []
+            ]
           },
           "displayOrder": 3.0,
           "type": "SingleSelect",

@@ -90,6 +90,10 @@ const SUBTYPE_MAP: Record<string, DiagnosisMapping> = {
   },
 };
 
+// The answer names the clinician picks from, as the org must hold them (src/avni/contract.ts).
+export const DIAGNOSES: readonly string[] = [...Object.keys(DIAGNOSIS_MAP), NON_HOMOGENEOUS_LEUKOPLAKIA, LIMITED_MOUTH_REVIEW.diagnosis];
+export const SUB_TYPES: readonly string[] = Object.keys(SUBTYPE_MAP);
+
 // Resolve the derived values for a (diagnosis, subType) selection.
 // Returns null when no diagnosis is chosen. For Non-homogeneous leukoplakia with
 // no sub-type yet, classification is known but risk/action are still null.
