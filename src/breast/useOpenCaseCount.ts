@@ -20,7 +20,7 @@ export function useOpenCaseCount(enabled: boolean, scope: DraftScope, pathname: 
     }
     let cancelled = false;
     const read = (failed: () => void) =>
-      void loadBreastCases({ orgId, userUuid }).then((cases) => !cancelled && setCount(openCount(cases)), failed);
+      void loadBreastCases({ orgId, userUuid }, { freshPatients: false }).then((cases) => !cancelled && setCount(openCount(cases)), failed);
     // The list itself reports a failed read; the header just shows no number.
     read(() => !cancelled && setCount(null));
     // A new referral moves the number without a reload; a failed refresh leaves it as it was.
