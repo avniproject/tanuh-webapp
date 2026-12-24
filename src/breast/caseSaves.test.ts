@@ -421,6 +421,30 @@ describe("a save whose answer was lost", () => {
     expect(second.copy("assessment")).toBeNull();
   });
 
+  // A colleague had added to the draft after this window had read it, and the other window had built on that. This one would have taken off what it never showed.
+  it("was sent from another window on a newer version than the one shown here: the draft is not discarded, as a colleague's answers can be on it", async () => {
+    for (const [begun, way] of [[true, "lost"], [false, "lost"], [true, "on its way"]] as const) {
+      const avni = fakeAvni(begun ? [draftOf({ "PS Height cm": 158 })] : []);
+      const older = open(avni);
+      const theirs = draftOf({ "PS Height cm": 158, "PS Waist circumference cm": 90 });
+      avni.held[0] = { ...theirs, audit: { "Last modified at": "2026-12-22T09:00:00.000Z", "Last modified by": "dr.two" } } as EncounterApiResponse;
+      const newer = open(avni, older.storage);
+      newer.type("assessment", weight(60));
+      let looked = () => {};
+      if (way === "lost") newer.loseNext();
+      else newer.settled.mockImplementationOnce(() => new Promise<void>((done) => (looked = done)));
+      const sending = newer.saves.flush();
+      if (way === "lost") await sending;
+      else await vi.advanceTimersByTimeAsync(0);
+      const inAvni = structuredClone(avni.held);
+      expect(inAvni[0].observations).toMatchObject({ "PS Waist circumference cm": 90, "PS Weight kg": 60 });
+      expect(await older.saves.discard("assessment")).toMatchObject({ ok: false, stale: true, message: expect.stringContaining("so the draft was not discarded") });
+      expect(avni.held).toEqual(inAvni);
+      looked();
+      await sending;
+    }
+  });
+
   it("keeps the copy when the change is undone, and the old answer goes back to Avni", async () => {
     const avni = fakeAvni([draftOf({ "PS Height cm": 158 })]);
     const { saves, line, copy, type, loseNext } = open(avni);
